@@ -1,0 +1,362 @@
+/**
+ * src/network.js
+ * Client-side Auth & WebSocket networking for Type To Drive multiplayer.
+ */
+
+const STORAGE_TOKEN_KEY = 'ttd_auth_token';
+const STORAGE_GUEST_KEY = 'ttd_guest_name';
+const STORAGE_CLIENT_ID_KEY = 'ttd_client_id';
+const QUEUE_ACK_TIMEOUT_MS = 6000;
+
+function getOrCreateClientId() {
+  if (typeof localStorage === 'undefined') return `node-${Math.random().toString(36).slice(2, 10)}`;
+  let existing = localStorage.getItem(STORAGE_CLIENT_ID_KEY);
+  if (existing && existing.length >= 6) return existing;
+  const generated =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  localStorage.setItem(STORAGE_CLIENT_ID_KEY, generated);
+  return generated;
+}
+
+export class NetworkClient {
+  constructor() {
+    this.ws = null;
+    this.connected = false;
+    this.reconnectTimer = null;
+    this.pingTimer = null;
+    this.queueAckTimer = null;
+
+    this.clientId = getOrCreateClientId();
+    this.token = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_TOKEN_KEY) : null;
+    this.guestName = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_GUEST_KEY) : null;
+    this.user = null;
+
+    // Pending queue join buffered while socket is connecting
+    this.pendingJoinPayload = null;
+
+    // Active room session for reconnect recovery
+    this.activeSession = null; // { roomId, racerId, reconnectToken }
+
+    // Callbacks
+    this.onOnlineCount = null;
+    this.onQueueUpdate = null;
+    this.onQueueError = null;
+    this.onMatchFound = null;
+    this.onCountdown = null;
+    this.onRaceState = null;
+    this.onMatchEnd = null;
+    this.onRoomRestored = null;
+    this.onRoomLost = null;
+    this.onConnectionChange = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Auth & Profile Methods
+  // -------------------------------------------------------------------------
+  async restoreSession() {
+    if (!this.token || typeof fetch === 'undefined') return null;
+    try {
+      const res = await fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${this.token}` },
+      });
+      if (!res.ok) {
+        this.clearAuth();
+        return null;
+      }
+      const data = await res.json();
+      this.user = data.user || null;
+      return this.user;
+    } catch {
+      return null;
+    }
+  }
+
+  async register({ name, email, password }) {
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { error: data.error || 'Registration failed.' };
+      if (data.requiresConfirmation || !data.token) {
+        return {
+          requiresConfirmation: true,
+          message:
+            data.message ||
+            'Account created! Please check your email to confirm your address before signing in.',
+        };
+      }
+      this._saveAuth(data.token, data.user);
+      return { user: data.user };
+    } catch {
+      return { error: 'Network error while creating account. Please try again.' };
+    }
+  }
+
+  async login({ email, password }) {
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { error: data.error || 'Login failed.' };
+      if (!data.token || !data.user) {
+        return { error: 'Sign in did not return a valid session.' };
+      }
+      this._saveAuth(data.token, data.user);
+      return { user: data.user };
+    } catch {
+      return { error: 'Network error while signing in. Please try again.' };
+    }
+  }
+
+  setGuestName(name) {
+    const clean = String(name || 'Guest').trim().slice(0, 18) || 'Guest';
+    this.guestName = clean;
+    this.user = null;
+    this.token = null;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.setItem(STORAGE_GUEST_KEY, clean);
+    }
+    return clean;
+  }
+
+  getDisplayName() {
+    if (this.user && this.user.name) return this.user.name;
+    if (this.guestName) return this.guestName;
+    return 'Guest';
+  }
+
+  _saveAuth(token, user) {
+    this.token = token;
+    this.user = user;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_TOKEN_KEY, token);
+      localStorage.removeItem(STORAGE_GUEST_KEY);
+    }
+  }
+
+  clearAuth() {
+    this.token = null;
+    this.user = null;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_TOKEN_KEY);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // WebSocket Connection, Queue Buffering & Reconnect Recovery
+  // -------------------------------------------------------------------------
+  connect() {
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/ws?clientId=${encodeURIComponent(this.clientId)}`;
+
+    try {
+      this.ws = new WebSocket(wsUrl);
+    } catch {
+      this._scheduleReconnect();
+      return;
+    }
+
+    this.ws.onopen = () => {
+      this.connected = true;
+      if (this.onConnectionChange) this.onConnectionChange(true);
+      this._startPing();
+      this._send({ type: 'HELLO', clientId: this.clientId });
+
+      // Flush buffered queue join or attempt room restoration
+      if (this.pendingJoinPayload) {
+        const payload = this.pendingJoinPayload;
+        this.pendingJoinPayload = null;
+        this._send(payload);
+      } else if (this.activeSession) {
+        this._send({
+          type: 'REJOIN_ROOM',
+          clientId: this.clientId,
+          roomId: this.activeSession.roomId,
+          racerId: this.activeSession.racerId,
+          reconnectToken: this.activeSession.reconnectToken,
+        });
+      }
+    };
+
+    this.ws.onmessage = (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (!msg || !msg.type) return;
+
+      switch (msg.type) {
+        case 'ONLINE_COUNT':
+          if (this.onOnlineCount) {
+            this.onOnlineCount({
+              online: msg.online ?? msg.count ?? 1,
+              active: msg.active ?? 0,
+            });
+          }
+          break;
+        case 'QUEUE_UPDATE':
+          this._clearQueueAckTimer();
+          if (msg.roomId && msg.yourId && msg.yourReconnectToken) {
+            this.activeSession = {
+              roomId: msg.roomId,
+              racerId: msg.yourId,
+              reconnectToken: msg.yourReconnectToken,
+            };
+          }
+          if (this.onQueueUpdate) this.onQueueUpdate(msg);
+          break;
+        case 'MATCH_FOUND':
+          this._clearQueueAckTimer();
+          if (msg.roomId && msg.yourId && msg.yourReconnectToken) {
+            this.activeSession = {
+              roomId: msg.roomId,
+              racerId: msg.yourId,
+              reconnectToken: msg.yourReconnectToken,
+            };
+          }
+          if (this.onMatchFound) this.onMatchFound(msg);
+          break;
+        case 'COUNTDOWN':
+          if (this.onCountdown) this.onCountdown(msg.value);
+          break;
+        case 'RACE_STATE':
+          if (this.onRaceState) this.onRaceState(msg);
+          break;
+        case 'MATCH_END':
+          this.activeSession = null;
+          if (this.onMatchEnd) this.onMatchEnd(msg);
+          break;
+        case 'ROOM_RESTORED':
+          this._clearQueueAckTimer();
+          if (msg.roomId && msg.yourId && msg.yourReconnectToken) {
+            this.activeSession = {
+              roomId: msg.roomId,
+              racerId: msg.yourId,
+              reconnectToken: msg.yourReconnectToken,
+            };
+          }
+          if (this.onRoomRestored) this.onRoomRestored(msg);
+          break;
+        case 'ROOM_LOST':
+          this._clearQueueAckTimer();
+          this.activeSession = null;
+          if (this.onRoomLost) this.onRoomLost(msg);
+          break;
+      }
+    };
+
+    this.ws.onclose = () => {
+      this.connected = false;
+      this._stopPing();
+      if (this.onConnectionChange) this.onConnectionChange(false);
+      this._scheduleReconnect();
+    };
+
+    this.ws.onerror = () => {
+      // onclose handles reconnect
+    };
+  }
+
+  _clearQueueAckTimer() {
+    if (this.queueAckTimer) {
+      clearTimeout(this.queueAckTimer);
+      this.queueAckTimer = null;
+    }
+  }
+
+  _startPing() {
+    this._stopPing();
+    this.pingTimer = setInterval(() => {
+      this._send({ type: 'PING' });
+    }, 20000);
+  }
+
+  _stopPing() {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  _scheduleReconnect() {
+    if (this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, 1500);
+  }
+
+  _send(payload) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }
+
+  joinQueue({ carId, paintHex, mapId }) {
+    const payload = {
+      type: 'JOIN_QUEUE',
+      clientId: this.clientId,
+      name: this.getDisplayName(),
+      token: this.token,
+      carId,
+      paintHex,
+      mapId,
+    };
+
+    this.activeSession = null;
+    this._clearQueueAckTimer();
+    this.queueAckTimer = setTimeout(() => {
+      this.queueAckTimer = null;
+      this.pendingJoinPayload = null;
+      if (this.onQueueError) {
+        this.onQueueError('Matchmaking connection timed out. Please retry.');
+      }
+    }, QUEUE_ACK_TIMEOUT_MS);
+
+    this.connect();
+    if (!this._send(payload)) {
+      this.pendingJoinPayload = payload;
+    } else {
+      this.pendingJoinPayload = null;
+    }
+  }
+
+  leaveQueue() {
+    this.pendingJoinPayload = null;
+    this.activeSession = null;
+    this._clearQueueAckTimer();
+    return this._send({ type: 'LEAVE_QUEUE' });
+  }
+
+  startNow() {
+    return this._send({ type: 'START_NOW' });
+  }
+
+  sendPlayerState(state) {
+    return this._send({
+      type: 'PLAYER_STATE',
+      ...state,
+    });
+  }
+}

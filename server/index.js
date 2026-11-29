@@ -1,0 +1,255 @@
+import 'dotenv/config';
+import http from 'http';
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+import express from 'express';
+import { WebSocketServer } from 'ws';
+import { AuthStore } from './authStore.js';
+import { RoomManager } from './roomManager.js';
+
+export function createAppServer({
+  port = Number(process.env.PORT || 3001),
+  dataDir = path.join(process.cwd(), 'server', 'data'),
+  distDir = path.join(process.cwd(), 'dist'),
+  queueWaitSeconds,
+  reconnectGraceMs,
+  raceTimeoutSec,
+} = {}) {
+  const app = express();
+  app.use(express.json());
+
+  const authStore = new AuthStore(dataDir);
+
+  // Deduplicated client tracking: clientId -> Set<ws>
+  const clientSockets = new Map();
+  const wsToClientId = new Map();
+
+  let wss;
+  let roomManager;
+
+  const getPlayerCounts = () => {
+    const online = clientSockets.size;
+    const activeClients = new Set();
+    if (roomManager) {
+      for (const ws of roomManager.clientToRoom.keys()) {
+        const cid = wsToClientId.get(ws);
+        if (cid) activeClients.add(cid);
+      }
+    }
+    return { online, active: activeClients.size };
+  };
+
+  const broadcastOnlineCount = () => {
+    if (!wss) return;
+    const { online, active } = getPlayerCounts();
+    const msg = JSON.stringify({
+      type: 'ONLINE_COUNT',
+      count: online,
+      online,
+      active,
+    });
+    for (const client of wss.clients) {
+      if (client.readyState === 1) client.send(msg);
+    }
+  };
+
+  roomManager = new RoomManager({
+    authStore,
+    queueWaitSeconds,
+    reconnectGraceMs,
+    raceTimeoutSec,
+    onRoomActivityChange: broadcastOnlineCount,
+  });
+
+  // -------------------------------------------------------------------------
+  // Auth & Health REST Endpoints
+  // -------------------------------------------------------------------------
+  app.get('/api/health', (_req, res) => {
+    const { online, active } = getPlayerCounts();
+    res.json({ ok: true, online, active });
+  });
+
+  app.post('/api/auth/register', async (req, res) => {
+    try {
+      const result = await authStore.register(req.body || {});
+      if (result.error) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Server] Register error:', err.message);
+      return res.status(500).json({ error: 'Registration failed due to a server error.' });
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const result = await authStore.login(req.body || {});
+      if (result.error) return res.status(401).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Server] Login error:', err.message);
+      return res.status(500).json({ error: 'Sign in failed due to a server error.' });
+    }
+  });
+
+  app.get('/api/auth/me', async (req, res) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+    const user = await authStore.verifyToken(token);
+    if (!user) return res.status(401).json({ error: 'Invalid or expired session.' });
+    return res.json({ user });
+  });
+
+  // Serve built Vite static website in production
+  if (fs.existsSync(distDir)) {
+    app.use(express.static(distDir));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+        return next();
+      }
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const server = http.createServer(app);
+  wss = new WebSocketServer({ server, path: '/ws' });
+
+  const registerClientId = (ws, rawClientId) => {
+    const cleanId =
+      typeof rawClientId === 'string' && rawClientId.trim().length > 0
+        ? rawClientId.trim().slice(0, 64)
+        : `anon-${crypto.randomUUID()}`;
+
+    const prevId = wsToClientId.get(ws);
+    if (prevId && prevId !== cleanId) {
+      const prevSet = clientSockets.get(prevId);
+      if (prevSet) {
+        prevSet.delete(ws);
+        if (prevSet.size === 0) clientSockets.delete(prevId);
+      }
+    }
+
+    wsToClientId.set(ws, cleanId);
+    if (!clientSockets.has(cleanId)) {
+      clientSockets.set(cleanId, new Set());
+    }
+    clientSockets.get(cleanId).add(ws);
+  };
+
+  wss.on('connection', (ws, req) => {
+    let urlClientId = null;
+    try {
+      const parsed = new URL(req.url || '/ws', 'http://localhost');
+      urlClientId = parsed.searchParams.get('clientId');
+    } catch {
+      urlClientId = null;
+    }
+
+    registerClientId(ws, urlClientId);
+    broadcastOnlineCount();
+
+    ws.on('message', async (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+
+      if (!msg || typeof msg.type !== 'string') return;
+
+      switch (msg.type) {
+        case 'HELLO':
+          if (msg.clientId) {
+            registerClientId(ws, msg.clientId);
+            broadcastOnlineCount();
+          }
+          break;
+        case 'JOIN_QUEUE': {
+          let userId = null;
+          if (msg.token) {
+            const verified = await authStore.verifyToken(msg.token);
+            if (verified) userId = verified.id;
+          }
+          if (msg.clientId) {
+            registerClientId(ws, msg.clientId);
+          }
+          roomManager.joinQueue(ws, {
+            name: msg.name,
+            carId: msg.carId,
+            paintHex: msg.paintHex,
+            mapId: msg.mapId,
+            userId,
+          });
+          break;
+        }
+        case 'REJOIN_ROOM':
+          if (msg.clientId) registerClientId(ws, msg.clientId);
+          roomManager.rejoinRoom(ws, {
+            roomId: msg.roomId,
+            racerId: msg.racerId,
+            reconnectToken: msg.reconnectToken,
+          });
+          break;
+        case 'LEAVE_QUEUE':
+          roomManager.leaveRoom(ws);
+          break;
+        case 'START_NOW':
+          roomManager.startNow(ws);
+          break;
+        case 'PLAYER_STATE':
+          roomManager.updatePlayerState(ws, msg);
+          break;
+        case 'PING':
+          if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'PONG' }));
+          break;
+      }
+    });
+
+    ws.on('close', () => {
+      const cid = wsToClientId.get(ws);
+      wsToClientId.delete(ws);
+      if (cid && clientSockets.has(cid)) {
+        const set = clientSockets.get(cid);
+        set.delete(ws);
+        if (set.size === 0) clientSockets.delete(cid);
+      }
+      roomManager.handleDisconnect(ws);
+      broadcastOnlineCount();
+    });
+  });
+
+  return {
+    app,
+    server,
+    wss,
+    authStore,
+    roomManager,
+    start: () =>
+      new Promise((resolve) => {
+        server.listen(port, () => {
+          const addr = server.address();
+          resolve({ port: typeof addr === 'object' && addr ? addr.port : port });
+        });
+      }),
+    close: () =>
+      new Promise((resolve) => {
+        roomManager.destroyAll();
+        wss.close(() => {
+          server.close(() => resolve());
+        });
+      }),
+  };
+}
+
+// Auto-start when invoked directly (`node server/index.js`)
+const isMain =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  const srv = createAppServer();
+  srv.start().then(({ port }) => {
+    console.log(`🚀 Type To Drive Multiplayer Server running on http://localhost:${port}`);
+  });
+}

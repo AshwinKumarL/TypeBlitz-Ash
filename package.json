@@ -4,15 +4,25 @@
   "description": "A polished low-poly 3D single-player indie arcade racing game built with Three.js",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node -e \"import('fs').then(fs => fs.copyFileSync('dist/index.html', 'low_poly_racer.html'))\"",
-    "preview": "vite preview"
+    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "node server/index.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "build:single": "node -e \"import('child_process').then(async cp => { cp.execSync('npx vite build', { stdio: 'inherit', env: { ...process.env, SINGLE_FILE: 'true' } }); const fs = await import('fs'); fs.copyFileSync('dist/index.html', 'low_poly_racer.html'); })\"",
+    "start": "node server/index.js",
+    "preview": "vite preview",
+    "test": "node scripts/verify_matchmaking.js && node scripts/verify_type_to_drive.js && node scripts/verify_speed_penalties.js && node scripts/verify_3_maps.js"
   },
   "devDependencies": {
+    "concurrently": "^10.0.7",
     "vite": "^5.0.0",
     "vite-plugin-singlefile": "^2.3.4"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "@supabase/supabase-js": "^2.119.2",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "three": "^0.187.0",
+    "ws": "^8.23.1"
   }
 }

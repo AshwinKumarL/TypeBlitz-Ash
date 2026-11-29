@@ -20,10 +20,11 @@ export class StraightChaseCamera {
 
   snap() {
     if (!this.car) return;
+    const carX = this.car.position.x ?? PLAYER_LANE_X;
     const carZ = this.car.position.z;
 
-    this.camera.position.set(PLAYER_LANE_X, this.height, carZ - this.baseDistance);
-    this.camera.lookAt(PLAYER_LANE_X, this.lookTargetY, carZ + this.lookAhead);
+    this.camera.position.set(carX, this.height, carZ - this.baseDistance);
+    this.camera.lookAt(carX, this.lookTargetY, carZ + this.lookAhead);
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
   }
@@ -31,13 +32,14 @@ export class StraightChaseCamera {
   update(dt, speedKmh = 0) {
     if (!this.car) return;
 
+    const carX = this.car.position.x ?? PLAYER_LANE_X;
     const carZ = this.car.position.z;
     const speedRatio = THREE.MathUtils.clamp(speedKmh / 150.0, 0, 1);
 
     const dynDistance = this.baseDistance + speedRatio * 1.5;
     const dynHeight = this.height + speedRatio * 0.35;
 
-    // Follow smoothly along Z, locked in center lane horizontally
+    // Follow smoothly along Z, aligned with player's assigned lane X
     const targetZ = carZ - dynDistance;
     const lerpFactor = 1.0 - Math.exp(-15.0 * dt);
 
@@ -48,12 +50,12 @@ export class StraightChaseCamera {
       shakeY = (Math.random() - 0.5) * shakeAmt;
     }
 
-    this.camera.position.x = PLAYER_LANE_X;
+    this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, carX, lerpFactor);
     this.camera.position.y = dynHeight + shakeY;
     this.camera.position.z = THREE.MathUtils.lerp(this.camera.position.z, targetZ, lerpFactor);
 
     // Look ahead down the straight highway toward the horizon, keeping cars in upper screen
-    this.camera.lookAt(PLAYER_LANE_X, this.lookTargetY, carZ + this.lookAhead);
+    this.camera.lookAt(this.camera.position.x, this.lookTargetY, carZ + this.lookAhead);
 
     // Dynamic FOV for speed sensation
     const targetFov = this.baseFov + speedRatio * (this.maxFov - this.baseFov);

@@ -1,4 +1,5 @@
 // ui.js — Modern Type To Drive UI & HUD Controller
+import { buildAuthOverlay, buildCarSelectorUI, buildLobbyOverlay } from './uiAuthLobby.js';
 
 const CYAN = '#38bdf8';
 const EMERALD = '#10b981';
@@ -75,10 +76,27 @@ export class UIController {
 
     // Callbacks
     this.onPlay = null;
+    this.onQuickMatch = null;
+    this.onStartNow = null;
+    this.onCancelQueue = null;
+    this.onRetryQueue = null;
+    this.onLeaveMatch = null;
     this.onResume = null;
     this.onRestart = null;
     this.onPauseClick = null;
     this.onMuteToggle = null;
+    this.onSelectMap = null;
+    this.onSelectCar = null;
+    this.onGuestSubmit = null;
+    this.onRegister = null;
+    this.onLogin = null;
+    this.onOpenAuth = null;
+
+    // Track / Map & Car Selection
+    this.selectedMapId = 'alpine';
+    this.selectedCarId = 'race-car';
+    this.selectedPaintHex = 0xdc2626;
+    this.mapButtons = [];
 
     this._init();
   }
@@ -100,8 +118,12 @@ export class UIController {
       },
     });
 
+    this._createNameplatesLayer();
     this._createHUD();
     this._createMenuOverlay();
+    this._createAuthOverlay();
+    this._createLobbyOverlay();
+    this._createCountdownOverlay();
     this._createPauseOverlay();
     this._createFinishOverlay();
 
@@ -406,26 +428,25 @@ export class UIController {
     this.typingContainerEl = el('div', {
       id: 'typing-box',
       style: {
-        width: 'auto',
-        maxWidth: '540px',
-        height: '46px',
-        maxHeight: '46px',
+        width: '100%',
+        maxWidth: '740px',
+        height: '68px',
+        maxHeight: '68px',
         overflow: 'hidden',
         background: 'rgba(15, 23, 42, 0.78)',
-        border: '1px solid rgba(56, 189, 248, 0.4)',
-        borderRadius: '23px',
-        padding: '0 24px',
-        backdropFilter: 'blur(16px)',
-        boxShadow: '0 8px 24px rgba(0,0,0,0.5), 0 0 16px rgba(56, 189, 248, 0.15)',
+        border: '1px solid rgba(56, 189, 248, 0.35)',
+        borderRadius: '12px',
+        padding: '9px 22px',
+        backdropFilter: 'blur(14px)',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.5), 0 0 16px rgba(56, 189, 248, 0.12)',
         fontFamily: FONT_MONO,
-        fontSize: '22px',
-        lineHeight: '46px',
-        letterSpacing: '0.8px',
-        whiteSpace: 'nowrap',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        textAlign: 'center',
+        fontSize: '20px',
+        lineHeight: '25px',
+        letterSpacing: '0.6px',
+        textAlign: 'left',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+        userSelect: 'none',
         transition: 'border-color 0.12s ease, box-shadow 0.12s ease',
       },
     });
@@ -576,87 +597,480 @@ export class UIController {
     });
 
     const subTitleEl = el('p', {
-      textContent: 'Highway Drag Race • 1-Minute Typing Championship',
+      textContent: 'Multiplayer 3D Typing Game • Quick Match Championship',
       style: {
-        fontSize: '18px',
+        fontSize: '15px',
         color: '#94a3b8',
-        letterSpacing: '3px',
+        letterSpacing: '2.5px',
         margin: '0',
         textTransform: 'uppercase',
       },
     });
 
-    const card = el('div', {
+    // Top Status Bar: Online Count + Player Profile Pill
+    const topBar = el('div', {
       style: {
-        background: 'rgba(30, 41, 59, 0.75)',
-        border: '1px solid rgba(56, 189, 248, 0.25)',
-        borderRadius: '16px',
-        padding: '24px 36px',
-        maxWidth: '580px',
-        textAlign: 'center',
+        position: 'absolute',
+        top: '18px',
+        left: '24px',
+        right: '24px',
         display: 'flex',
-        flexDirection: 'column',
-        gap: '14px',
-        boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
+        justifyContent: 'space-between',
+        alignItems: 'center',
       },
     });
 
-    const inst1 = el('div', {
-      textContent: '⌨️ Type the 1-minute passage accurately to accelerate your car.',
-      style: { fontSize: '15px', color: '#e2e8f0', lineHeight: '1.5' },
-    });
-    const inst2 = el('div', {
-      textContent: '⚡ Higher WPM generates blazing top speeds to overtake AI rival supercars.',
-      style: { fontSize: '15px', color: '#38bdf8', lineHeight: '1.5' },
-    });
-    const inst3 = el('div', {
-      textContent: '🏁 Race ends when all words are typed and you cross the finish line arch.',
-      style: { fontSize: '14px', color: '#94a3b8', lineHeight: '1.5' },
+    this.onlineBadgeEl = el('div', {
+      textContent: '🟢 1 Online',
+      style: {
+        padding: '7px 14px',
+        borderRadius: '999px',
+        background: 'rgba(15, 23, 42, 0.8)',
+        border: '1px solid rgba(16, 185, 129, 0.45)',
+        fontSize: '12px',
+        fontWeight: '700',
+        color: EMERALD,
+        fontFamily: FONT_MONO,
+      },
     });
 
-    card.appendChild(inst1);
-    card.appendChild(inst2);
-    card.appendChild(inst3);
+    this.profilePillEl = el('button', {
+      textContent: '👤 Guest • Switch / Account',
+      style: {
+        padding: '7px 14px',
+        borderRadius: '999px',
+        background: 'rgba(15, 23, 42, 0.8)',
+        border: '1px solid rgba(56, 189, 248, 0.4)',
+        fontSize: '12px',
+        fontWeight: '700',
+        color: '#f8fafc',
+        fontFamily: FONT_MONO,
+        cursor: 'pointer',
+      },
+      onclick: () => this.onOpenAuth && this.onOpenAuth(),
+    });
 
-    const startBtn = el('button', {
-      textContent: 'START RACE',
+    topBar.appendChild(this.onlineBadgeEl);
+    topBar.appendChild(this.profilePillEl);
+
+    // Home Car & Paint Selector
+    this.carSelector = buildCarSelectorUI(this.selectedCarId, this.selectedPaintHex, (carId, paintHex) => {
+      this.selectedCarId = carId;
+      this.selectedPaintHex = paintHex;
+      if (this.onSelectCar) this.onSelectCar(carId, paintHex);
+    });
+
+    // Map Selector Component
+    const mapSelector = this._createMapSelectorUI();
+
+    const btnRow = el('div', {
+      style: { display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' },
+    });
+
+    const quickMatchBtn = el('button', {
+      textContent: '⚡ QUICK MATCH',
       style: {
         fontFamily: FONT_ORBITRON,
-        fontSize: '20px',
+        fontSize: '18px',
         fontWeight: '900',
-        letterSpacing: '3px',
+        letterSpacing: '2px',
         color: '#020617',
         background: 'linear-gradient(135deg, #38bdf8, #10b981)',
         border: 'none',
         borderRadius: '12px',
-        padding: '16px 48px',
+        padding: '14px 36px',
         cursor: 'pointer',
         boxShadow: '0 0 24px rgba(56, 189, 248, 0.5)',
         transition: 'all 0.15s ease',
       },
+      onclick: () => this.onQuickMatch && this.onQuickMatch(),
+    });
+    quickMatchBtn.onmouseenter = () => { quickMatchBtn.style.transform = 'scale(1.04)'; };
+    quickMatchBtn.onmouseleave = () => { quickMatchBtn.style.transform = 'scale(1)'; };
+
+    const soloBtn = el('button', {
+      textContent: 'SOLO PRACTICE',
+      style: {
+        fontFamily: FONT_ORBITRON,
+        fontSize: '14px',
+        fontWeight: '800',
+        letterSpacing: '1.5px',
+        color: '#e2e8f0',
+        background: 'rgba(30, 41, 59, 0.85)',
+        border: '1px solid rgba(255, 255, 255, 0.22)',
+        borderRadius: '12px',
+        padding: '14px 26px',
+        cursor: 'pointer',
+        transition: 'all 0.15s ease',
+      },
       onclick: () => this.onPlay && this.onPlay(),
     });
-    startBtn.onmouseenter = () => {
-      startBtn.style.transform = 'scale(1.05)';
-      startBtn.style.boxShadow = '0 0 36px rgba(16, 185, 129, 0.7)';
-    };
-    startBtn.onmouseleave = () => {
-      startBtn.style.transform = 'scale(1)';
-      startBtn.style.boxShadow = '0 0 24px rgba(56, 189, 248, 0.5)';
-    };
+    soloBtn.onmouseenter = () => { soloBtn.style.borderColor = CYAN; };
+    soloBtn.onmouseleave = () => { soloBtn.style.borderColor = 'rgba(255, 255, 255, 0.22)'; };
+
+    btnRow.appendChild(quickMatchBtn);
+    btnRow.appendChild(soloBtn);
 
     const keyHint = el('div', {
-      textContent: 'Press any key or click above to begin',
-      style: { fontSize: '13px', color: '#64748b', letterSpacing: '1px' },
+      textContent: 'Type accurately for speed • Clean streaks trigger Nitro Boost',
+      style: { fontSize: '12px', color: '#64748b', letterSpacing: '1px' },
     });
 
+    this.menuOverlay.appendChild(topBar);
     this.menuOverlay.appendChild(titleEl);
     this.menuOverlay.appendChild(subTitleEl);
-    this.menuOverlay.appendChild(card);
-    this.menuOverlay.appendChild(startBtn);
+    this.menuOverlay.appendChild(this.carSelector.el);
+    this.menuOverlay.appendChild(mapSelector);
+    this.menuOverlay.appendChild(btnRow);
     this.menuOverlay.appendChild(keyHint);
 
     this.container.appendChild(this.menuOverlay);
+  }
+
+  // -------------------------------------------------------------------------
+  // Map Selector UI Component
+  // -------------------------------------------------------------------------
+  _createMapSelectorUI() {
+    const wrapper = el('div', {
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: '10px',
+        width: '100%',
+        maxWidth: '580px',
+      },
+    });
+
+    const header = el('div', {
+      textContent: 'SELECT RACING ENVIRONMENT',
+      style: {
+        fontSize: '11px',
+        fontWeight: '800',
+        color: '#94a3b8',
+        letterSpacing: '2px',
+        textTransform: 'uppercase',
+      },
+    });
+    wrapper.appendChild(header);
+
+    const cardsRow = el('div', {
+      style: {
+        display: 'flex',
+        gap: '12px',
+        width: '100%',
+      },
+    });
+
+    const maps = [
+      { id: 'alpine', name: 'Alpine Valley', icon: '🏔️', badge: 'Default', desc: 'Sunny mountain pass' },
+      { id: 'forest', name: 'Redwood Forest', icon: '🌲', badge: 'Dense Foliage', desc: 'Misty giant canopy' },
+      { id: 'nightcity', name: 'Neon Metropolis', icon: '🌆', badge: 'Night City', desc: 'Cyberpunk midnight' },
+    ];
+
+    maps.forEach(m => {
+      const isSelected = this.selectedMapId === m.id;
+      const card = el('div', {
+        style: {
+          flex: '1',
+          background: isSelected ? 'rgba(56, 189, 248, 0.22)' : 'rgba(15, 23, 42, 0.65)',
+          border: isSelected ? '2px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.12)',
+          borderRadius: '12px',
+          padding: '12px 8px',
+          cursor: 'pointer',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '5px',
+          backdropFilter: 'blur(8px)',
+          boxShadow: isSelected ? '0 0 16px rgba(56, 189, 248, 0.35)' : 'none',
+          transform: isSelected ? 'scale(1.03)' : 'scale(1.0)',
+          transition: 'all 0.15s ease',
+        },
+        onclick: (e) => {
+          e.stopPropagation();
+          this.setSelectedMap(m.id);
+          if (this.onSelectMap) this.onSelectMap(m.id);
+        },
+      });
+
+      card.onmouseenter = () => {
+        if (this.selectedMapId !== m.id) {
+          card.style.borderColor = 'rgba(56, 189, 248, 0.5)';
+          card.style.background = 'rgba(30, 41, 59, 0.7)';
+        }
+      };
+      card.onmouseleave = () => {
+        if (this.selectedMapId !== m.id) {
+          card.style.borderColor = 'rgba(255, 255, 255, 0.12)';
+          card.style.background = 'rgba(15, 23, 42, 0.65)';
+        }
+      };
+
+      const iconEl = el('div', {
+        textContent: m.icon,
+        style: { fontSize: '24px' },
+      });
+
+      const nameEl = el('div', {
+        textContent: m.name,
+        style: {
+          fontFamily: FONT_ORBITRON,
+          fontSize: '12px',
+          fontWeight: '800',
+          color: '#f8fafc',
+          letterSpacing: '0.5px',
+          textAlign: 'center',
+        },
+      });
+
+      const badgeEl = el('div', {
+        textContent: m.badge,
+        style: {
+          fontSize: '9px',
+          fontWeight: '800',
+          letterSpacing: '1px',
+          textTransform: 'uppercase',
+          padding: '2px 6px',
+          borderRadius: '4px',
+          background: isSelected ? '#38bdf8' : 'rgba(255, 255, 255, 0.12)',
+          color: isSelected ? '#020617' : '#94a3b8',
+        },
+      });
+
+      const descEl = el('div', {
+        textContent: m.desc,
+        style: {
+          fontSize: '10px',
+          color: '#64748b',
+          textAlign: 'center',
+          marginTop: '2px',
+        },
+      });
+
+      card.appendChild(iconEl);
+      card.appendChild(nameEl);
+      card.appendChild(badgeEl);
+      card.appendChild(descEl);
+
+      cardsRow.appendChild(card);
+      this.mapButtons.push({ id: m.id, el: card, badgeEl });
+    });
+
+    wrapper.appendChild(cardsRow);
+    return wrapper;
+  }
+
+  setSelectedMap(mapId) {
+    this.selectedMapId = mapId;
+    if (this.mapButtons && this.mapButtons.length) {
+      this.mapButtons.forEach(item => {
+        const isSelected = item.id === mapId;
+        item.el.style.background = isSelected ? 'rgba(56, 189, 248, 0.22)' : 'rgba(15, 23, 42, 0.65)';
+        item.el.style.border = isSelected ? '2px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.12)';
+        item.el.style.boxShadow = isSelected ? '0 0 16px rgba(56, 189, 248, 0.35)' : 'none';
+        item.el.style.transform = isSelected ? 'scale(1.03)' : 'scale(1.0)';
+        if (item.badgeEl) {
+          item.badgeEl.style.background = isSelected ? '#38bdf8' : 'rgba(255, 255, 255, 0.12)';
+          item.badgeEl.style.color = isSelected ? '#020617' : '#94a3b8';
+        }
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Multiplayer Overlays: Nameplates, Auth Gate, Quick Match Lobby, Countdown
+  // -------------------------------------------------------------------------
+  _createNameplatesLayer() {
+    this.nameplatesLayer = el('div', {
+      id: 'nameplates-layer',
+      style: {
+        position: 'absolute',
+        inset: '0',
+        pointerEvents: 'none',
+        overflow: 'hidden',
+        zIndex: '90',
+      },
+    });
+    this.nameplateEls = new Map();
+    this.container.appendChild(this.nameplatesLayer);
+  }
+
+  _createAuthOverlay() {
+    this.authView = buildAuthOverlay({
+      onGuestSubmit: (name) => this.onGuestSubmit && this.onGuestSubmit(name),
+      onRegister: (payload) => this.onRegister ? this.onRegister(payload) : { error: 'Not ready' },
+      onLogin: (payload) => this.onLogin ? this.onLogin(payload) : { error: 'Not ready' },
+    });
+    this.container.appendChild(this.authView.el);
+  }
+
+  _createLobbyOverlay() {
+    this.lobbyView = buildLobbyOverlay({
+      onStartNow: () => this.onStartNow && this.onStartNow(),
+      onCancel: () => this.onCancelQueue && this.onCancelQueue(),
+      onRetry: () => this.onRetryQueue && this.onRetryQueue(),
+    });
+    this.container.appendChild(this.lobbyView.el);
+
+    this.connectionBannerEl = el('div', {
+      id: 'connection-notice',
+      style: {
+        position: 'absolute',
+        top: '18px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        padding: '9px 18px',
+        borderRadius: '999px',
+        background: 'rgba(15, 23, 42, 0.92)',
+        border: '1px solid rgba(245, 158, 11, 0.7)',
+        color: '#fde68a',
+        fontFamily: FONT_MONO,
+        fontSize: '12px',
+        fontWeight: '700',
+        display: 'none',
+        zIndex: '130',
+        backdropFilter: 'blur(8px)',
+      },
+    });
+    this.container.appendChild(this.connectionBannerEl);
+  }
+
+  _createCountdownOverlay() {
+    this.countdownOverlay = el('div', {
+      id: 'countdown-overlay',
+      style: {
+        position: 'absolute',
+        inset: '0',
+        display: 'none',
+        alignItems: 'center',
+        justifyContent: 'center',
+        pointerEvents: 'none',
+        zIndex: '112',
+      },
+    });
+    this.countdownTextEl = el('div', {
+      textContent: '3',
+      style: {
+        fontSize: '120px',
+        fontWeight: '900',
+        color: '#ffffff',
+        textShadow: '0 0 40px rgba(56, 189, 248, 0.9), 0 8px 24px rgba(0,0,0,0.8)',
+      },
+    });
+    this.countdownOverlay.appendChild(this.countdownTextEl);
+    this.container.appendChild(this.countdownOverlay);
+  }
+
+  showAuth(initialName = '') {
+    if (this.authView) {
+      this.authView.setInitialName(initialName);
+      this.authView.el.style.display = 'flex';
+    }
+  }
+
+  hideAuth() {
+    if (this.authView) this.authView.el.style.display = 'none';
+  }
+
+  showLobby() {
+    if (this.lobbyView) this.lobbyView.el.style.display = 'flex';
+  }
+
+  hideLobby() {
+    if (this.lobbyView) this.lobbyView.el.style.display = 'none';
+  }
+
+  setLobbyConnecting() {
+    if (this.lobbyView) this.lobbyView.setConnecting();
+  }
+
+  setLobbyError(msg) {
+    if (this.lobbyView) this.lobbyView.setError(msg);
+  }
+
+  updateLobby(data) {
+    if (this.lobbyView) this.lobbyView.update(data);
+  }
+
+  showConnectionNotice(msg) {
+    if (this.connectionBannerEl) {
+      this.connectionBannerEl.textContent = msg;
+      this.connectionBannerEl.style.display = 'block';
+    }
+  }
+
+  hideConnectionNotice() {
+    if (this.connectionBannerEl) {
+      this.connectionBannerEl.style.display = 'none';
+    }
+  }
+
+  showCountdown(val) {
+    if (!this.countdownOverlay || !this.countdownTextEl) return;
+    this.countdownOverlay.style.display = 'flex';
+    this.countdownTextEl.textContent = val > 0 ? String(val) : 'GO!';
+    this.countdownTextEl.style.color = val > 0 ? '#ffffff' : EMERALD;
+  }
+
+  hideCountdown() {
+    if (this.countdownOverlay) this.countdownOverlay.style.display = 'none';
+  }
+
+  updateOnlineCount(counts) {
+    if (!this.onlineBadgeEl) return;
+    if (typeof counts === 'object' && counts !== null) {
+      const online = counts.online ?? counts.count ?? 1;
+      const active = counts.active ?? 0;
+      this.onlineBadgeEl.textContent =
+        active > 0 ? `🟢 ${online} Online • ${active} In Race` : `🟢 ${online} Online`;
+    } else {
+      this.onlineBadgeEl.textContent = `🟢 ${counts || 1} Online`;
+    }
+  }
+
+  updateProfileBadge(name, user = null) {
+    if (this.profilePillEl) {
+      const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : ' (Guest)';
+      this.profilePillEl.textContent = `👤 ${name}${statsHint}`;
+    }
+  }
+
+  updateNameplates(plates = []) {
+    if (!this.nameplatesLayer) return;
+    const seen = new Set();
+    for (const p of plates) {
+      seen.add(p.id);
+      let badge = this.nameplateEls.get(p.id);
+      if (!badge) {
+        badge = el('div', {
+          style: {
+            position: 'absolute',
+            transform: 'translate(-50%, -100%)',
+            padding: '4px 10px',
+            borderRadius: '999px',
+            background: 'rgba(15, 23, 42, 0.78)',
+            border: '1px solid rgba(56, 189, 248, 0.45)',
+            color: '#f8fafc',
+            fontFamily: FONT_MONO,
+            fontSize: '11px',
+            fontWeight: '700',
+            whiteSpace: 'nowrap',
+            backdropFilter: 'blur(6px)',
+          },
+        });
+        this.nameplatesLayer.appendChild(badge);
+        this.nameplateEls.set(p.id, badge);
+      }
+      badge.style.display = 'block';
+      badge.style.left = `${p.x}px`;
+      badge.style.top = `${p.y}px`;
+      badge.style.borderColor = p.isBoosting ? '#f59e0b' : 'rgba(56, 189, 248, 0.45)';
+      badge.textContent = `${p.name} • ${Math.round(p.wpm || 0)} WPM`;
+    }
+    for (const [id, badge] of this.nameplateEls.entries()) {
+      if (!seen.has(id)) badge.style.display = 'none';
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -690,6 +1104,22 @@ export class UIController {
       },
     });
 
+    this.pauseLiveNoticeEl = el('div', {
+      textContent: 'LIVE MATCH — Race clock continues.',
+      style: {
+        display: 'none',
+        padding: '8px 18px',
+        borderRadius: '999px',
+        background: 'rgba(245, 158, 11, 0.16)',
+        border: '1px solid rgba(245, 158, 11, 0.55)',
+        color: '#fde68a',
+        fontFamily: FONT_MONO,
+        fontSize: '12px',
+        fontWeight: '700',
+        letterSpacing: '0.5px',
+      },
+    });
+
     const resumeBtn = el('button', {
       textContent: 'RESUME (ESC)',
       style: {
@@ -708,7 +1138,7 @@ export class UIController {
       onclick: () => this.onResume && this.onResume(),
     });
 
-    const restartBtn = el('button', {
+    this.pauseRestartBtn = el('button', {
       textContent: 'RESTART RACE',
       style: {
         fontFamily: FONT_ORBITRON,
@@ -725,9 +1155,32 @@ export class UIController {
       onclick: () => this.onRestart && this.onRestart(),
     });
 
+    this.pauseLeaveBtn = el('button', {
+      textContent: 'LEAVE MATCH',
+      style: {
+        display: 'none',
+        fontFamily: FONT_ORBITRON,
+        fontSize: '15px',
+        fontWeight: '800',
+        letterSpacing: '2px',
+        color: '#fecaca',
+        background: 'rgba(239, 68, 68, 0.18)',
+        border: '1px solid rgba(239, 68, 68, 0.5)',
+        borderRadius: '10px',
+        padding: '12px 32px',
+        cursor: 'pointer',
+      },
+      onclick: () => this.onLeaveMatch && this.onLeaveMatch(),
+    });
+
+    this.pauseMapSelectorEl = this._createMapSelectorUI();
+
     this.pauseOverlay.appendChild(titleEl);
+    this.pauseOverlay.appendChild(this.pauseLiveNoticeEl);
     this.pauseOverlay.appendChild(resumeBtn);
-    this.pauseOverlay.appendChild(restartBtn);
+    this.pauseOverlay.appendChild(this.pauseMapSelectorEl);
+    this.pauseOverlay.appendChild(this.pauseRestartBtn);
+    this.pauseOverlay.appendChild(this.pauseLeaveBtn);
 
     this.container.appendChild(this.pauseOverlay);
   }
@@ -825,8 +1278,21 @@ export class UIController {
     if (this.hudRoot) this.hudRoot.style.display = 'none';
   }
 
-  showPause() {
-    if (this.pauseOverlay) this.pauseOverlay.style.display = 'flex';
+  showPause(isOnline = false) {
+    if (!this.pauseOverlay) return;
+    if (this.pauseLiveNoticeEl) {
+      this.pauseLiveNoticeEl.style.display = isOnline ? 'block' : 'none';
+    }
+    if (this.pauseLeaveBtn) {
+      this.pauseLeaveBtn.style.display = isOnline ? 'inline-block' : 'none';
+    }
+    if (this.pauseRestartBtn) {
+      this.pauseRestartBtn.style.display = isOnline ? 'none' : 'inline-block';
+    }
+    if (this.pauseMapSelectorEl) {
+      this.pauseMapSelectorEl.style.display = isOnline ? 'none' : 'flex';
+    }
+    this.pauseOverlay.style.display = 'flex';
   }
 
   hidePause() {
@@ -895,6 +1361,45 @@ export class UIController {
       this.finishStatsContainer.appendChild(box);
     });
 
+    if (Array.isArray(stats.standings) && stats.standings.length > 0) {
+      const podiumBox = el('div', {
+        style: {
+          gridColumn: '1 / -1',
+          marginTop: '8px',
+          paddingTop: '14px',
+          borderTop: '1px solid rgba(255,255,255,0.12)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
+        },
+      });
+      podiumBox.appendChild(el('div', {
+        textContent: 'RACE STANDINGS',
+        style: { fontSize: '11px', color: '#94a3b8', letterSpacing: '2px', marginBottom: '4px', textAlign: 'center' },
+      }));
+      stats.standings.forEach(s => {
+        const row = el('div', {
+          style: {
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '6px 12px',
+            borderRadius: '8px',
+            background: s.isLocal ? 'rgba(56, 189, 248, 0.18)' : 'rgba(15, 23, 42, 0.6)',
+            border: s.isLocal ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid rgba(255,255,255,0.06)',
+            fontFamily: FONT_MONO,
+            fontSize: '12px',
+          },
+        });
+        const left = el('span', { textContent: `#${s.rank}  ${s.name} (${s.carName || 'Racer'})`, style: { fontWeight: '700', color: '#f8fafc' } });
+        const right = el('span', { textContent: `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : 'Racing'}`, style: { color: CYAN } });
+        row.appendChild(left);
+        row.appendChild(right);
+        podiumBox.appendChild(row);
+      });
+      this.finishStatsContainer.appendChild(podiumBox);
+    }
+
     this.finishOverlay.style.display = 'flex';
   }
 
@@ -903,35 +1408,15 @@ export class UIController {
   }
 
   // -------------------------------------------------------------------------
-  // Update Live Sentence Text (Focused Sliding Window: Only 3-4 Words At A Time)
-  // Keeps the typing ribbon ultra-clean, minimal, and uncluttered on a single line!
+  // Update Live Sentence Text (Static & Normal Layout Like Typing Websites)
+  // Words remain fixed in place without sliding; the cursor advances across them!
   // -------------------------------------------------------------------------
   updateSentenceText(sentence, charIndex) {
     if (!this.typedSpan || !this.cursorSpan || !this.remainingSpan) return;
 
-    // Find the start index of the currently active word
-    let wordStart = 0;
-    if (charIndex > 0) {
-      const prevSpace = sentence.lastIndexOf(' ', charIndex - 1);
-      wordStart = prevSpace === -1 ? 0 : prevSpace + 1;
-    }
-
-    // Look ahead 3 to 4 words from the active character
-    let spacesFound = 0;
-    let windowEnd = sentence.length;
-    for (let i = charIndex; i < sentence.length; i++) {
-      if (sentence[i] === ' ') {
-        spacesFound++;
-        if (spacesFound >= 4) {
-          windowEnd = i;
-          break;
-        }
-      }
-    }
-
-    const typedPart = sentence.slice(wordStart, charIndex);
+    const typedPart = sentence.slice(0, charIndex);
     const cursorChar = charIndex < sentence.length ? sentence[charIndex] : '';
-    const remainingPart = charIndex < sentence.length ? sentence.slice(charIndex + 1, windowEnd) : '';
+    const remainingPart = charIndex < sentence.length ? sentence.slice(charIndex + 1) : '';
 
     this.typedSpan.textContent = typedPart;
 
@@ -942,6 +1427,17 @@ export class UIController {
     }
 
     this.remainingSpan.textContent = remainingPart;
+
+    // Smooth discrete vertical auto-scroll only when advancing past line 2
+    if (this.typingContainerEl && this.cursorSpan) {
+      const cursorOffsetTop = this.cursorSpan.offsetTop;
+      const singleLineH = 25;
+      if (cursorOffsetTop > singleLineH + 14) {
+        this.typingContainerEl.scrollTop = cursorOffsetTop - 10;
+      } else {
+        this.typingContainerEl.scrollTop = 0;
+      }
+    }
 
     // Update progress bar
     if (this.progressBarFillEl && sentence.length > 0) {
@@ -1016,7 +1512,7 @@ export class UIController {
       this.speedValueEl.textContent = Math.round(speedKmh);
     }
     if (this.speedBarEl) {
-      const pct = Math.min(100, (speedKmh / 160.0) * 100);
+      const pct = Math.min(100, (speedKmh / 220.0) * 100);
       this.speedBarEl.style.width = `${pct}%`;
     }
 

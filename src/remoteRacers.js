@@ -1,0 +1,232 @@
+import * as THREE from 'three';
+import { LANE_CENTERS } from '../shared/raceConfig.js';
+import { CAR_CATALOG, getCarMesh } from './carCatalog.js';
+import { disposeObjectResources } from './dispose.js';
+
+/**
+ * RemoteRacerManager
+ * Renders and smoothly interpolates all opponent cars in an online race,
+ * including dual turbo flames, stumble wobble, brake smoke, and 2D projected nameplates.
+ */
+export class RemoteRacerManager {
+  constructor(scene) {
+    this.scene = scene;
+    this.racers = new Map(); // id -> racer entity
+    this.active = false;
+  }
+
+  clear() {
+    for (const r of this.racers.values()) {
+      if (r.mesh) {
+        if (r.mesh.parent) {
+          this.scene.remove(r.mesh);
+        }
+        disposeObjectResources(r.mesh, { disposeGeometry: true, disposeMaterial: true });
+      }
+    }
+    this.racers.clear();
+    this.active = false;
+  }
+
+  setupMatchRacers(racersList, localId) {
+    this.clear();
+    this.active = true;
+
+    for (const info of racersList) {
+      if (info.id === localId) continue;
+
+      const def = CAR_CATALOG.find(c => c.id === info.carId) || CAR_CATALOG[0];
+      const paintHex = typeof info.paintHex === 'number' ? info.paintHex : def.defaultColor;
+      const mesh = getCarMesh(def, paintHex);
+      if (!mesh) continue;
+
+      const laneX = LANE_CENTERS[info.laneIndex] ?? 0;
+      mesh.position.set(laneX, 0, info.z || 0);
+      this.scene.add(mesh);
+
+      const { flameGroup, flamePipes } = this._createDualFlames(def, mesh);
+
+      this.racers.set(info.id, {
+        id: info.id,
+        name: info.name,
+        carName: def.name,
+        laneIndex: info.laneIndex,
+        laneX,
+        mesh,
+        flameGroup,
+        flamePipes,
+        sparkLevel: def.sparkLevel || 2,
+        wheelRadius: mesh.userData.wheelRadius || 0.295,
+        wheelSpin: 0,
+        z: info.z || 0,
+        targetZ: info.z || 0,
+        speed: info.speed || 0,
+        wpm: info.wpm || 0,
+        isBoosting: false,
+        isStumbling: false,
+        wasStumbling: false,
+        finished: false,
+        finishTime: null,
+      });
+    }
+  }
+
+  _createDualFlames(def, carMesh) {
+    const flameGroup = new THREE.Group();
+    const flamePipes = [];
+
+    const rawOffsets = def.tailpipeOffsets;
+    const offsets =
+      Array.isArray(rawOffsets) && rawOffsets.length >= 2
+        ? rawOffsets
+        : [
+            { x: -0.36, y: 0.30, z: -2.25 },
+            { x: 0.36, y: 0.30, z: -2.25 },
+          ];
+
+    const flameColors = def.flameColors || { inner: 0xfffbeb, outer: 0xf59e0b, emissive: 0xd97706 };
+
+    offsets.forEach(pos => {
+      const pipeGroup = new THREE.Group();
+      pipeGroup.position.set(pos.x, pos.y, pos.z);
+
+      const coreGeo = new THREE.ConeGeometry(0.12, 1.2, 7);
+      coreGeo.rotateX(-Math.PI / 2);
+      coreGeo.translate(0, 0, -0.6);
+      const coreMesh = new THREE.Mesh(
+        coreGeo,
+        new THREE.MeshBasicMaterial({ color: flameColors.inner, transparent: true, opacity: 0.95 })
+      );
+      pipeGroup.add(coreMesh);
+
+      const outerGeo = new THREE.ConeGeometry(0.25, 1.75, 7);
+      outerGeo.rotateX(-Math.PI / 2);
+      outerGeo.translate(0, 0, -0.875);
+      const outerMesh = new THREE.Mesh(
+        outerGeo,
+        new THREE.MeshStandardMaterial({
+          color: flameColors.outer,
+          emissive: flameColors.emissive,
+          emissiveIntensity: 4.8,
+          flatShading: true,
+          transparent: true,
+          opacity: 0.9,
+        })
+      );
+      pipeGroup.add(outerMesh);
+
+      flameGroup.add(pipeGroup);
+      flamePipes.push({ group: pipeGroup, core: coreMesh, outer: outerMesh, pos });
+    });
+
+    flameGroup.visible = false;
+    carMesh.add(flameGroup);
+    return { flameGroup, flamePipes };
+  }
+
+  applyServerState(racersList) {
+    if (!Array.isArray(racersList)) return;
+    for (const s of racersList) {
+      const r = this.racers.get(s.id);
+      if (!r) continue;
+      r.targetZ = s.z ?? r.targetZ;
+      r.speed = s.speed ?? r.speed;
+      r.wpm = s.wpm ?? r.wpm;
+      r.isBoosting = Boolean(s.isBoosting);
+      r.isStumbling = Boolean(s.isStumbling);
+      r.finished = Boolean(s.finished);
+      r.finishTime = s.finishTime;
+    }
+  }
+
+  update(dt, raceTimeSec, speedEffects = null) {
+    if (!this.active) return;
+
+    const lerpFactor = 1.0 - Math.exp(-12.0 * dt);
+
+    for (const r of this.racers.values()) {
+      // Smoothly advance and reconcile with server targetZ
+      const predictedZ = r.z + r.speed * dt;
+      r.z = THREE.MathUtils.lerp(predictedZ, r.targetZ, lerpFactor);
+      r.mesh.position.z = r.z;
+
+      // Lateral wobble & brake smoke when stumbling
+      if (r.isStumbling) {
+        if (!r.wasStumbling && speedEffects && speedEffects.spawnBrakePuff) {
+          speedEffects.spawnBrakePuff(r.laneX, r.z);
+        }
+        r.mesh.position.x = r.laneX + Math.sin(raceTimeSec * 24) * 0.14;
+      } else {
+        r.mesh.position.x = r.laneX;
+      }
+      r.wasStumbling = r.isStumbling;
+
+      // Dual exhaust turbo flame animation
+      if (r.flameGroup) {
+        r.flameGroup.visible = r.isBoosting;
+        if (r.isBoosting) {
+          r.flamePipes.forEach(pipe => {
+            const flickerZ = 1.0 + Math.random() * 0.65;
+            const flickerXY = 0.85 + Math.random() * 0.35;
+            pipe.outer.scale.set(flickerXY, flickerXY, flickerZ);
+            pipe.core.scale.set(flickerXY * 0.9, flickerXY * 0.9, flickerZ * 1.1);
+            if (speedEffects && Math.random() < 0.5) {
+              speedEffects.spawnSpark(
+                r.mesh.position.x + pipe.pos.x,
+                r.mesh.position.y + pipe.pos.y,
+                r.mesh.position.z + pipe.pos.z,
+                r.sparkLevel
+              );
+            }
+          });
+        }
+      }
+
+      // Spin wheels
+      r.wheelSpin += (r.speed * dt) / r.wheelRadius;
+      const wheels = r.mesh.userData.wheels;
+      if (wheels) {
+        if (Array.isArray(wheels)) {
+          wheels.forEach(w => { if (w) w.rotation.x = r.wheelSpin; });
+        } else if (typeof wheels === 'object') {
+          Object.values(wheels).forEach(w => { if (w && w.rotation) w.rotation.x = r.wheelSpin; });
+        }
+      }
+    }
+  }
+
+  getLiveRank(playerZ) {
+    let rank = 1;
+    for (const r of this.racers.values()) {
+      if (r.z > playerZ) rank++;
+    }
+    return rank;
+  }
+
+  getAllRacers() {
+    return Array.from(this.racers.values());
+  }
+
+  getProjectedNameplates(camera, width, height) {
+    const plates = [];
+    const vec = new THREE.Vector3();
+    for (const r of this.racers.values()) {
+      vec.set(r.mesh.position.x, 2.15, r.mesh.position.z);
+      vec.project(camera);
+      // Only show if in front of camera
+      if (vec.z > 1 || vec.z < -1) continue;
+      const x = (vec.x * 0.5 + 0.5) * width;
+      const y = (-vec.y * 0.5 + 0.5) * height;
+      if (x < -80 || x > width + 80 || y < -40 || y > height + 40) continue;
+      plates.push({
+        id: r.id,
+        name: r.name,
+        wpm: r.wpm,
+        isBoosting: r.isBoosting,
+        x,
+        y,
+      });
+    }
+    return plates;
+  }
+}

@@ -1,4 +1,7 @@
 node_modules/
 dist/
+.env
+server/data/
+blender_workspace/
 .DS_Store
 *.log

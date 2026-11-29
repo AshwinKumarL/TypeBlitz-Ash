@@ -9,16 +9,27 @@ import { WPMCalculator } from './wpmCalculator.js';
 import { AudioManager } from './audio.js';
 import { UIController } from './ui.js';
 import { BotManager } from './bots.js';
-import { getRandomFleet, getCarMesh, preloadAllCarModels } from './carCatalog.js';
+import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels } from './carCatalog.js';
+import { NetworkClient } from './network.js';
+import { RemoteRacerManager } from './remoteRacers.js';
+import { LANE_CENTERS } from '../shared/raceConfig.js';
 
 export class Game {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
-    this.state = 'MENU'; // 'MENU' | 'PLAYING' | 'PAUSED' | 'FINISHED'
+    this.state = 'MENU'; // 'MENU' | 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'FINISHED'
+    this.mode = 'SOLO';  // 'SOLO' | 'ONLINE'
 
     // Race Timing & Progress
     this.elapsedTimeSec = 0;
     this.sessionStartTime = 0;
+    this.lastNetSendMs = 0;
+    this.localRacerId = null;
+    this.latestStandings = null;
+
+    // Selected Player Car & Paint (from Home Garage)
+    this.selectedCarId = 'race-car';
+    this.selectedPaintHex = 0xdc2626;
 
     // 1. Scene & Three.js Renderer
     this._initScene();
@@ -34,8 +45,10 @@ export class Game {
     this.car = new VehicleController(this.carMesh);
     this.car.reset();
 
-    // 4. Competitor Bot Cars (Lamborghini, Mercedes-Benz AMG, Porsche 911)
+    // 4. Competitor Bot Cars (Solo mode) & Remote Racer Manager (Online mode)
     this.botManager = new BotManager(this.scene);
+    this.remoteRacers = new RemoteRacerManager(this.scene);
+    this.network = new NetworkClient();
 
     // 5. Chase Camera
     this.chaseCamera = new StraightChaseCamera(this.camera, this.car);
@@ -54,46 +67,72 @@ export class Game {
     // 9. Modern UI Controller
     this.ui = new UIController();
 
-    // 10. Clock
-    this.clock = new THREE.Clock();
+    // 10. Timer
+    this.timer = new THREE.Timer();
+    this.serverElapsedSec = 0;
 
     // Bindings
     this._setupTypingHooks();
     this._setupUIHooks();
+    this._setupNetworkHooks();
     this._bindWindowEvents();
 
-    // Initialize 3D Low-Poly Car Fleet (Selected at random for each car everytime!)
+    // Initialize 3D Low-Poly Car Fleet & apply player's chosen car
     preloadAllCarModels().then(() => {
       this.setupRandomRaceFleet();
+      this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
     }).catch(err => {
       console.warn('Car models preloading fallback:', err);
     });
 
-    // Show starting screen
-    this.ui.showMenu();
+    // Connect WebSocket & restore auth/guest profile
+    this.network.connect();
+    this._initAuthAndMenu();
+
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
 
     // Start Animation Loop
     this._loop();
   }
 
+  async _initAuthAndMenu() {
+    const user = await this.network.restoreSession();
+    if (user) {
+      this.ui.updateProfileBadge(user.name, user);
+      this.ui.hideAuth();
+      this.ui.showMenu();
+    } else if (this.network.guestName) {
+      this.ui.updateProfileBadge(this.network.guestName, null);
+      this.ui.hideAuth();
+      this.ui.showMenu();
+    } else {
+      this.ui.showMenu();
+      this.ui.showAuth('');
+    }
+  }
+
+  applySelectedPlayerCar(carId, paintHex) {
+    this.selectedCarId = carId;
+    this.selectedPaintHex = paintHex;
+    const def = CAR_CATALOG.find(c => c.id === carId) || CAR_CATALOG[0];
+    const mesh = getCarMesh(def, paintHex);
+    if (mesh && this.car) {
+      this.car.setCarMesh(mesh);
+      this.playerCarDef = def;
+      if (this.speedEffects && def.tailpipeOffsets) {
+        this.speedEffects.setTailpipeOffsets(def.tailpipeOffsets);
+      }
+    }
+  }
+
   // -------------------------------------------------------------------------
-  // Randomize Race Fleet (Player & Rival Bots selected at random every time!)
+  // Randomize Race Fleet (Player uses chosen car; Solo Bots randomized)
   // -------------------------------------------------------------------------
   setupRandomRaceFleet() {
     const fleet = getRandomFleet(4);
     if (!fleet || fleet.length < 4) return;
 
-    // 0: Player Car
-    const playerItem = fleet[0];
-    const playerMesh = getCarMesh(playerItem.def, playerItem.paintHex);
-    if (playerMesh && this.car) {
-      this.car.setCarMesh(playerMesh);
-      this.playerCarDef = playerItem.def;
-      if (this.speedEffects && playerItem.def.tailpipeOffsets) {
-        this.speedEffects.setTailpipeOffsets(playerItem.def.tailpipeOffsets);
-      }
-    }
+    this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
 
     // 1, 2, 3: Competitor Bots
     if (this.botManager) {
@@ -117,10 +156,11 @@ export class Game {
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 0.98;
   }
 
   // -------------------------------------------------------------------------
@@ -180,7 +220,8 @@ export class Game {
     };
 
     this.typingEngine.onFirstKey = () => {
-      if (this.state === 'MENU') {
+      const authOpen = this.ui.authView && this.ui.authView.el.style.display !== 'none';
+      if (this.state === 'MENU' && !authOpen) {
         this.startGame();
       }
     };
@@ -193,8 +234,19 @@ export class Game {
   // -------------------------------------------------------------------------
   _setupUIHooks() {
     this.ui.onPlay = () => this.startGame();
+    this.ui.onQuickMatch = () => this.enterQuickMatch();
+    this.ui.onStartNow = () => this.network.startNow();
+    this.ui.onCancelQueue = () => this.cancelQuickMatch();
+    this.ui.onRetryQueue = () => this.enterQuickMatch();
+    this.ui.onLeaveMatch = () => this.leaveOnlineMatch();
     this.ui.onResume = () => this.resumeGame();
-    this.ui.onRestart = () => this.restartGame();
+    this.ui.onRestart = () => {
+      if (this.mode === 'ONLINE') {
+        this.enterQuickMatch();
+      } else {
+        this.restartGame();
+      }
+    };
     this.ui.onPauseClick = () => this.togglePause();
     this.ui.onMuteToggle = (muted) => this.audio.setMuted(muted);
     this.ui.onSelectMap = (mapId) => {
@@ -204,6 +256,269 @@ export class Game {
         this.audio.playKeyClick(true);
       }
     };
+    this.ui.onSelectCar = (carId, paintHex) => {
+      this.applySelectedPlayerCar(carId, paintHex);
+      if (this.audio && this.audio.playKeyClick) {
+        this.audio.playKeyClick(false);
+      }
+    };
+    this.ui.onOpenAuth = () => {
+      this.ui.showAuth(this.network.getDisplayName());
+    };
+    this.ui.onGuestSubmit = (name) => {
+      const clean = this.network.setGuestName(name);
+      this.ui.updateProfileBadge(clean, null);
+      this.ui.hideAuth();
+      this.ui.showMenu();
+    };
+    this.ui.onRegister = async (payload) => {
+      const res = await this.network.register(payload);
+      if (res.user) {
+        this.ui.updateProfileBadge(res.user.name, res.user);
+        this.ui.hideAuth();
+        this.ui.showMenu();
+      }
+      return res;
+    };
+    this.ui.onLogin = async (payload) => {
+      const res = await this.network.login(payload);
+      if (res.user) {
+        this.ui.updateProfileBadge(res.user.name, res.user);
+        this.ui.hideAuth();
+        this.ui.showMenu();
+      }
+      return res;
+    };
+  }
+
+  _setupNetworkHooks() {
+    this.network.onOnlineCount = (counts) => {
+      this.ui.updateOnlineCount(counts);
+    };
+
+    this.network.onConnectionChange = (connected) => {
+      if (!connected && this.mode === 'ONLINE' && ['LOBBY', 'COUNTDOWN', 'PLAYING', 'PAUSED'].includes(this.state)) {
+        this.ui.showConnectionNotice('Connection lost — Reconnecting...');
+      } else if (connected && !this.network.activeSession) {
+        this.ui.hideConnectionNotice();
+      }
+    };
+
+    this.network.onQueueUpdate = (msg) => {
+      this.state = 'LOBBY';
+      this.ui.hideConnectionNotice();
+      this.ui.hideMenu();
+      this.ui.hideFinish();
+      this.ui.showLobby();
+      this.ui.updateLobby(msg);
+    };
+
+    this.network.onQueueError = (errMsg) => {
+      if (this.state === 'LOBBY') {
+        this.ui.setLobbyError(errMsg);
+      }
+    };
+
+    this.network.onMatchFound = (msg) => {
+      this.mode = 'ONLINE';
+      this.state = 'COUNTDOWN';
+      this.localRacerId = msg.yourId;
+      this.latestStandings = null;
+      this.serverElapsedSec = 0;
+
+      this.audio.init();
+      this.ui.hideConnectionNotice();
+      this.ui.hideLobby();
+      this.ui.hideMenu();
+      this.ui.hideFinish();
+
+      this.currentMapId = msg.mapId || 'alpine';
+      this.world.setMap(this.currentMapId);
+      this.ui.setSelectedMap(this.currentMapId);
+
+      this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = false; });
+
+      const laneX = LANE_CENTERS[msg.yourLaneIndex] ?? 0;
+      this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
+      this.car.reset(laneX);
+      this.world.reset();
+      this.chaseCamera.snap();
+      this.speedEffects.reset();
+
+      this.remoteRacers.setupMatchRacers(msg.racers, msg.yourId);
+
+      this.typingEngine.reset(msg.passage);
+      this.typingEngine.isRaceMode = true;
+      this.typingEngine.setActive(false); // Locked until GO!
+      this.wpmCalc.reset();
+
+      this.ui.showHUD();
+      this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
+    };
+
+    this.network.onCountdown = (val) => {
+      if (val > 0) {
+        this.ui.showCountdown(val);
+        this.audio.playKeyClick(false);
+      } else {
+        this.ui.showCountdown(0);
+        setTimeout(() => this.ui.hideCountdown(), 700);
+        this.state = 'PLAYING';
+        this.elapsedTimeSec = 0;
+        this.serverElapsedSec = 0;
+        this.sessionStartTime = performance.now();
+        this.wpmCalc.reset();
+        this.wpmCalc.start(this.sessionStartTime);
+        this.typingEngine.setActive(true);
+        this.audio.startEngine();
+        this.audio.playBoostSound(1);
+      }
+    };
+
+    this.network.onRaceState = (msg) => {
+      if (this.mode !== 'ONLINE') return;
+      if (typeof msg.elapsedSec === 'number') {
+        this.serverElapsedSec = msg.elapsedSec;
+        if (this.state === 'PLAYING' || this.state === 'PAUSED') {
+          this.elapsedTimeSec = msg.elapsedSec;
+        }
+      }
+      this.remoteRacers.applyServerState(msg.racers);
+    };
+
+    this.network.onRoomRestored = (msg) => {
+      this.ui.hideConnectionNotice();
+      this.mode = 'ONLINE';
+      this.localRacerId = msg.yourId;
+
+      if (msg.mapId && msg.mapId !== this.currentMapId) {
+        this.currentMapId = msg.mapId;
+        this.world.setMap(this.currentMapId);
+        this.ui.setSelectedMap(this.currentMapId);
+      }
+
+      if (msg.status === 'WAITING') {
+        this.state = 'LOBBY';
+        this.ui.showLobby();
+        this.ui.updateLobby({ countdown: msg.countdown, racers: msg.racers });
+        return;
+      }
+
+      this.ui.hideLobby();
+      this.ui.hideMenu();
+      this.ui.hideFinish();
+      this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = false; });
+
+      const laneX = LANE_CENTERS[msg.yourLaneIndex] ?? 0;
+      this.car.setLaneX(laneX);
+      if (typeof msg.yourZ === 'number' && msg.yourZ > this.car.position.z) {
+        this.car.position.z = msg.yourZ;
+      }
+      this.chaseCamera.snap();
+
+      this.remoteRacers.setupMatchRacers(msg.racers, msg.yourId);
+      this.remoteRacers.applyServerState(msg.racers);
+
+      if (this.typingEngine.getCurrentSentence() !== msg.passage) {
+        this.typingEngine.reset(msg.passage);
+      }
+      if (typeof msg.yourCharIndex === 'number' && msg.yourCharIndex > this.typingEngine.getCharIndex()) {
+        this.typingEngine.charIndex = msg.yourCharIndex;
+      }
+      this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), this.typingEngine.getCharIndex());
+      this.ui.showHUD();
+
+      if (msg.status === 'COUNTDOWN') {
+        this.state = 'COUNTDOWN';
+        this.typingEngine.setActive(false);
+        this.ui.showCountdown(msg.countdown || 1);
+      } else {
+        this.state = 'PLAYING';
+        this.elapsedTimeSec = msg.elapsedSec || this.elapsedTimeSec;
+        this.serverElapsedSec = this.elapsedTimeSec;
+        this.typingEngine.setActive(true);
+        this.ui.hideCountdown();
+        this.audio.startEngine();
+      }
+    };
+
+    this.network.onRoomLost = (msg) => {
+      this.ui.hideConnectionNotice();
+      this.typingEngine.setActive(false);
+      this.audio.updateEngine(0, false);
+      this.remoteRacers.clear();
+      this.ui.updateNameplates([]);
+      this.ui.hideLobby();
+      this.ui.hideCountdown();
+      this.ui.hidePause();
+      this.ui.hideHUD();
+      if (this.state !== 'FINISHED') {
+        this.mode = 'SOLO';
+        this.state = 'MENU';
+        this.ui.showMenu();
+        this.ui.showConnectionNotice(msg?.reason || 'Match connection lost.');
+        setTimeout(() => this.ui.hideConnectionNotice(), 4000);
+      }
+    };
+
+    this.network.onMatchEnd = (msg) => {
+      if (this.mode !== 'ONLINE') return;
+      this.latestStandings = (msg.standings || []).map(s => ({
+        ...s,
+        isLocal: s.id === this.localRacerId,
+      }));
+      this.matchEndReason = msg.reason || 'completed';
+      this.typingEngine.setActive(false);
+      this.audio.updateEngine(0, false);
+      this.ui.hideLobby();
+      this.ui.hideCountdown();
+      this.ui.hidePause();
+
+      if (this.state !== 'FINISHED') {
+        this.state = 'FINISHED';
+        this.audio.playLapComplete();
+      }
+      this._renderFinishScreen();
+    };
+  }
+
+  enterQuickMatch() {
+    this.mode = 'ONLINE';
+    this.state = 'LOBBY';
+    this.ui.hideMenu();
+    this.ui.hideFinish();
+    this.ui.hidePause();
+    this.ui.showLobby();
+    this.ui.setLobbyConnecting();
+    this.network.joinQueue({
+      carId: this.selectedCarId,
+      paintHex: this.selectedPaintHex,
+      mapId: this.currentMapId,
+    });
+  }
+
+  cancelQuickMatch() {
+    this.network.leaveQueue();
+    this.ui.hideConnectionNotice();
+    this.ui.hideLobby();
+    this.state = 'MENU';
+    this.mode = 'SOLO';
+    this.ui.showMenu();
+  }
+
+  leaveOnlineMatch() {
+    this.network.leaveQueue();
+    this.typingEngine.setActive(false);
+    this.audio.updateEngine(0, false);
+    this.remoteRacers.clear();
+    this.ui.updateNameplates([]);
+    this.ui.hideConnectionNotice();
+    this.ui.hidePause();
+    this.ui.hideCountdown();
+    this.ui.hideHUD();
+    this.mode = 'SOLO';
+    this.state = 'MENU';
+    this.ui.showMenu();
   }
 
   _bindWindowEvents() {
@@ -217,10 +532,12 @@ export class Game {
       if (e.key === 'Escape') {
         this.togglePause();
       } else if (e.key === 'Enter') {
-        if (this.state === 'MENU') {
+        const authOpen = this.ui.authView && this.ui.authView.el.style.display !== 'none';
+        if (this.state === 'MENU' && !authOpen) {
           this.startGame();
         } else if (this.state === 'FINISHED') {
-          this.restartGame();
+          if (this.mode === 'ONLINE') this.enterQuickMatch();
+          else this.restartGame();
         }
       }
     });
@@ -232,6 +549,11 @@ export class Game {
   startGame() {
     if (this.state === 'PLAYING') return;
 
+    this.mode = 'SOLO';
+    this.remoteRacers.clear();
+    this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = true; });
+    this.ui.updateNameplates([]);
+
     this.audio.init();
     this.audio.startEngine();
 
@@ -239,8 +561,10 @@ export class Game {
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    // Select random cars for player and bots for this race
+    // Use player's chosen car; randomize Solo bots
     this.setupRandomRaceFleet();
+    this.car.reset(PLAYER_LANE_X);
+    this.chaseCamera.snap();
 
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
@@ -267,12 +591,15 @@ export class Game {
     this.state = 'PAUSED';
     this.typingEngine.setActive(false);
     this.audio.updateEngine(0, false);
-    this.ui.showPause();
+    this.ui.showPause(this.mode === 'ONLINE');
   }
 
   resumeGame() {
     if (this.state !== 'PAUSED') return;
     this.state = 'PLAYING';
+    if (this.mode === 'ONLINE' && this.serverElapsedSec > 0) {
+      this.elapsedTimeSec = this.serverElapsedSec;
+    }
     this.typingEngine.setActive(true);
     this.ui.hidePause();
   }
@@ -312,24 +639,57 @@ export class Game {
     this.typingEngine.setActive(false);
     this.audio.playLapComplete();
 
+    if (this.mode === 'ONLINE') {
+      const now = performance.now();
+      this.network.sendPlayerState({
+        charIndex: this.typingEngine.getCharIndex(),
+        z: this.car.position.z,
+        speed: this.car.speed,
+        wpm: this.wpmCalc.getAverageWpm(now),
+        accuracy: this.wpmCalc.getAccuracy(),
+        isBoosting: false,
+        isStumbling: false,
+      });
+    }
+
+    this._renderFinishScreen();
+  }
+
+  _renderFinishScreen() {
     const now = performance.now();
     const avgWpm = this.wpmCalc.getAverageWpm(now);
     const peakWpm = this.wpmCalc.getPeakWpm();
     const accuracy = this.wpmCalc.getAccuracy();
     const distance = this.car.position.z;
     const progress = this.typingEngine.getProgress();
-    const rank = this.botManager.getLiveRank(distance);
+
+    let rank =
+      this.mode === 'ONLINE'
+        ? this.remoteRacers.getLiveRank(distance)
+        : this.botManager.getLiveRank(distance);
+    let finishTimeSec = this.elapsedTimeSec;
+
+    if (this.mode === 'ONLINE' && Array.isArray(this.latestStandings)) {
+      const myStanding = this.latestStandings.find(s => s.id === this.localRacerId);
+      if (myStanding) {
+        rank = myStanding.rank;
+        if (typeof myStanding.finishTime === 'number') {
+          finishTimeSec = myStanding.finishTime;
+        }
+      }
+    }
 
     this.ui.showFinish({
       position: rank,
       placement: rank,
-      finishTimeSec: this.elapsedTimeSec,
+      finishTimeSec,
       avgWpm,
       peakWpm,
       accuracy,
       wordsTyped: progress.wordsTyped,
       totalWords: progress.totalWords,
       distance,
+      standings: this.mode === 'ONLINE' ? this.latestStandings : null,
     });
   }
 
@@ -339,11 +699,12 @@ export class Game {
   _loop() {
     requestAnimationFrame(this._loop.bind(this));
 
-    const rawDt = this.clock.getDelta();
+    this.timer.update();
+    const rawDt = this.timer.getDelta();
     const dt = Math.min(rawDt, 0.05);
     const now = performance.now();
 
-    if (this.state === 'MENU') {
+    if (this.state === 'MENU' || this.state === 'LOBBY') {
       // Gentle cinematic camera orbiting the parked car
       this.menuAngle += dt * 0.25;
       const radius = 9.5;
@@ -353,6 +714,46 @@ export class Game {
         Math.sin(this.menuAngle) * radius
       );
       this.camera.lookAt(0, 0.8, 0);
+    } else if (this.state === 'COUNTDOWN') {
+      this.chaseCamera.update(dt, 0);
+      this.ui.updateNameplates(
+        this.remoteRacers.getProjectedNameplates(this.camera, window.innerWidth, window.innerHeight)
+      );
+    } else if (this.state === 'PAUSED' && this.mode === 'ONLINE') {
+      // Local-only pause: remote racers and shared race clock continue advancing
+      this.elapsedTimeSec += dt;
+      this.car.updateTargetSpeed(0, 100);
+      this.car.step(dt);
+      this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects);
+      this.world.update(this.car.position.z);
+      this.chaseCamera.update(dt, this.car.getSpeedKmh());
+      this.ui.updateNameplates(
+        this.remoteRacers.getProjectedNameplates(this.camera, window.innerWidth, window.innerHeight)
+      );
+      if (now - this.lastNetSendMs >= 50) {
+        this.lastNetSendMs = now;
+        this.network.sendPlayerState({
+          charIndex: this.typingEngine.getCharIndex(),
+          z: this.car.position.z,
+          speed: this.car.speed,
+          wpm: 0,
+          accuracy: this.wpmCalc.getAccuracy(),
+          isBoosting: false,
+          isStumbling: false,
+        });
+      }
+      const progress = this.typingEngine.getProgress();
+      this.ui.updateHUD({
+        liveWpm: 0,
+        accuracy: this.wpmCalc.getAccuracy(),
+        speedKmh: this.car.getSpeedKmh(),
+        elapsedTimeSec: this.elapsedTimeSec,
+        wordsTyped: progress.wordsTyped,
+        totalWords: progress.totalWords,
+        position: this.remoteRacers.getLiveRank(this.car.position.z),
+        finishDistanceM: Math.max(0, FINISH_LINE_Z - this.car.position.z),
+        distanceM: this.car.position.z,
+      });
     } else if (this.state === 'PLAYING') {
       // 1. Elapsed Time Progression
       this.elapsedTimeSec += dt;
@@ -368,11 +769,30 @@ export class Game {
       const playerZ = this.car.position.z;
       const speedKmh = this.car.getSpeedKmh();
 
-      // 4. Update Competitor Bots (Dynamic Adaptive Pacing & Bot Turbo Boosts)
-      this.botManager.update(dt, this.elapsedTimeSec, true, playerZ, this.car.speed, liveWpm, this.speedEffects);
-
-      // 5. Calculate Live Race Placement (1st, 2nd, 3rd, 4th)
-      const rank = this.botManager.getLiveRank(playerZ);
+      // 4. Update Opponents (Online Remote Racers vs Solo Bots)
+      let rank = 1;
+      if (this.mode === 'ONLINE') {
+        this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects);
+        rank = this.remoteRacers.getLiveRank(playerZ);
+        this.ui.updateNameplates(
+          this.remoteRacers.getProjectedNameplates(this.camera, window.innerWidth, window.innerHeight)
+        );
+        if (now - this.lastNetSendMs >= 50) {
+          this.lastNetSendMs = now;
+          this.network.sendPlayerState({
+            charIndex: this.typingEngine.getCharIndex(),
+            z: playerZ,
+            speed: this.car.speed,
+            wpm: liveWpm,
+            accuracy,
+            isBoosting: this.car.boostTimeRemaining > 0,
+            isStumbling: Math.abs(this.car.suspensionPitch || 0) > 0.01,
+          });
+        }
+      } else {
+        this.botManager.update(dt, this.elapsedTimeSec, true, playerZ, this.car.speed, liveWpm, this.speedEffects);
+        rank = this.botManager.getLiveRank(playerZ);
+      }
 
       // 6. Update Straight Road & Continuous Scenery (including Finish Line Arch)
       this.world.update(playerZ);

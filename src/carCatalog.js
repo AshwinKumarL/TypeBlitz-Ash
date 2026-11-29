@@ -299,14 +299,15 @@ export function getCarMesh(carDef, customPaintHex = null) {
     if (child.isMesh) {
       child.castShadow = true;
       child.receiveShadow = true;
+      child.userData.usesSharedGeometry = true;
 
       // Clone material so recoloring one car doesn't affect others
       if (child.material) {
         child.material = child.material.clone();
         if (child.material.name === 'Paint' && chosenPaint !== undefined) {
           child.material.color.setHex(chosenPaint);
-          child.material.roughness = 0.3;
-          child.material.metalness = 0.45;
+          child.material.roughness = 0.28;
+          child.material.metalness = 0.38;
         }
       }
     }

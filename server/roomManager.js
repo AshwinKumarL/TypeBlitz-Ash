@@ -1,0 +1,641 @@
+import crypto from 'crypto';
+import {
+  CAR_SUMMARY_LIST,
+  FINISH_LINE_Z,
+  MATCH_SIZE,
+  QUEUE_WAIT_SECONDS,
+  generateRandomPassage,
+} from '../shared/raceConfig.js';
+import { createSimulatedRacer, stepSimulatedRacer } from './botSimulator.js';
+
+const TICK_MS = 50; // 20 Hz server tick
+const MAX_CHARS_PER_SEC = 28; // ~336 WPM ceiling
+const MAX_PLAUSIBLE_SPEED_MS = 65.0; // ~234 km/h
+const DEFAULT_RECONNECT_GRACE_MS = 20000;
+const DEFAULT_RACE_TIMEOUT_SEC = 120;
+
+export class RoomManager {
+  constructor({
+    authStore = null,
+    queueWaitSeconds = QUEUE_WAIT_SECONDS,
+    reconnectGraceMs = DEFAULT_RECONNECT_GRACE_MS,
+    raceTimeoutSec = DEFAULT_RACE_TIMEOUT_SEC,
+    onRoomActivityChange = null,
+  } = {}) {
+    this.authStore = authStore;
+    this.queueWaitSeconds = queueWaitSeconds;
+    this.reconnectGraceMs = reconnectGraceMs;
+    this.raceTimeoutSec = raceTimeoutSec;
+    this.onRoomActivityChange = onRoomActivityChange;
+    this.rooms = new Map(); // roomId -> room
+    this.clientToRoom = new Map(); // ws -> roomId
+    this.reconnectGrants = new Map(); // token -> { roomId, racerId, expiresAt }
+  }
+
+  _send(ws, payload) {
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  _broadcast(room, payload) {
+    const raw = JSON.stringify(payload);
+    for (const r of room.racers) {
+      if (r.ws && r.ws.readyState === 1) {
+        r.ws.send(raw);
+      }
+    }
+  }
+
+  _notifyActivity() {
+    if (typeof this.onRoomActivityChange === 'function') {
+      this.onRoomActivityChange();
+    }
+  }
+
+  _issueReconnectToken(roomId, racer) {
+    if (racer.reconnectToken) {
+      this.reconnectGrants.delete(racer.reconnectToken);
+    }
+    const token = crypto.randomBytes(24).toString('hex');
+    racer.reconnectToken = token;
+    this.reconnectGrants.set(token, {
+      roomId,
+      racerId: racer.id,
+      expiresAt: Date.now() + this.reconnectGraceMs * 6,
+    });
+    return token;
+  }
+
+  _invalidateReconnectToken(racer) {
+    if (racer && racer.reconnectToken) {
+      this.reconnectGrants.delete(racer.reconnectToken);
+      racer.reconnectToken = null;
+    }
+  }
+
+  _publicRacerSummary(r) {
+    return {
+      id: r.id,
+      laneIndex: r.laneIndex,
+      name: r.name,
+      carId: r.carId,
+      carName: r.carName,
+      paintHex: r.paintHex,
+      z: Number((r.z || 0).toFixed(2)),
+      speed: Number((r.speed || 0).toFixed(2)),
+      wpm: Math.round(r.wpm || 0),
+      accuracy: Math.round(r.accuracy ?? 100),
+      isBoosting: Boolean(r.isBoosting),
+      isStumbling: Boolean(r.isStumbling),
+      finished: Boolean(r.finished),
+      finishTime:
+        r.finishTime !== null && r.finishTime !== undefined ? Number(r.finishTime.toFixed(2)) : null,
+    };
+  }
+
+  _findOpenWaitingRoom(mapId) {
+    for (const room of this.rooms.values()) {
+      if (room.status === 'WAITING' && room.mapId === mapId && room.racers.length < MATCH_SIZE) {
+        return room;
+      }
+    }
+    return null;
+  }
+
+  joinQueue(ws, { name, carId, paintHex, mapId, userId = null } = {}) {
+    // Explicit queue join leaves any prior room immediately
+    this.leaveRoom(ws);
+
+    const cleanName = String(name || 'Guest').trim().slice(0, 18) || 'Guest';
+    const validCar = CAR_SUMMARY_LIST.find(c => c.id === carId) || CAR_SUMMARY_LIST[0];
+    const cleanPaint = typeof paintHex === 'number' ? paintHex : validCar.defaultColor;
+    const validMap = ['alpine', 'forest', 'nightcity'].includes(mapId) ? mapId : 'alpine';
+
+    let room = this._findOpenWaitingRoom(validMap);
+    if (!room) {
+      const roomId = crypto.randomUUID().slice(0, 8);
+      room = {
+        id: roomId,
+        status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
+        mapId: validMap,
+        passage: generateRandomPassage(55),
+        racers: [],
+        queueRemaining: this.queueWaitSeconds,
+        currentCountdown: 3,
+        queueTimer: null,
+        countdownTimer: null,
+        tickTimer: null,
+        raceStartMs: 0,
+      };
+      this.rooms.set(roomId, room);
+      this._startQueueTimer(room);
+    }
+
+    const usedLanes = new Set(room.racers.map(r => r.laneIndex));
+    const laneOrder = [1, 2, 0, 3];
+    const laneIndex = laneOrder.find(l => !usedLanes.has(l)) ?? room.racers.length;
+
+    const racer = {
+      id: crypto.randomUUID().slice(0, 8),
+      ws,
+      userId,
+      laneIndex,
+      name: cleanName,
+      carId: validCar.id,
+      carName: validCar.name,
+      paintHex: cleanPaint,
+      isSimulated: false,
+      charIndex: 0,
+      z: 0,
+      speed: 0,
+      wpm: 0,
+      accuracy: 100,
+      isBoosting: false,
+      isStumbling: false,
+      finished: false,
+      finishTime: null,
+      lastUpdateMs: 0,
+      statsRecorded: false,
+      reconnectToken: null,
+      disconnectTimer: null,
+    };
+
+    this._issueReconnectToken(room.id, racer);
+    room.racers.push(racer);
+    this.clientToRoom.set(ws, room.id);
+
+    this._broadcastQueueUpdate(room);
+    this._notifyActivity();
+
+    if (room.racers.length >= MATCH_SIZE) {
+      this._launchRoom(room);
+    }
+  }
+
+  _startQueueTimer(room) {
+    room.queueTimer = setInterval(() => {
+      if (room.status !== 'WAITING') {
+        clearInterval(room.queueTimer);
+        room.queueTimer = null;
+        return;
+      }
+      room.queueRemaining -= 1;
+      if (room.queueRemaining <= 0) {
+        this._launchRoom(room);
+      } else {
+        this._broadcastQueueUpdate(room);
+      }
+    }, 1000);
+  }
+
+  _broadcastQueueUpdate(room) {
+    const publicRacers = room.racers.map(r => this._publicRacerSummary(r));
+    for (const r of room.racers) {
+      if (r.ws) {
+        this._send(r.ws, {
+          type: 'QUEUE_UPDATE',
+          roomId: room.id,
+          mapId: room.mapId,
+          countdown: Math.max(0, room.queueRemaining),
+          yourId: r.id,
+          yourReconnectToken: r.reconnectToken,
+          racers: publicRacers,
+        });
+      }
+    }
+  }
+
+  startNow(ws) {
+    const roomId = this.clientToRoom.get(ws);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    if (!room || room.status !== 'WAITING') return;
+    this._launchRoom(room);
+  }
+
+  _launchRoom(room) {
+    if (room.status !== 'WAITING') return;
+    room.status = 'COUNTDOWN';
+    room.currentCountdown = 3;
+    if (room.queueTimer) {
+      clearInterval(room.queueTimer);
+      room.queueTimer = null;
+    }
+
+    const usedLanes = new Set(room.racers.map(r => r.laneIndex));
+    const usedNames = new Set(room.racers.map(r => r.name.toLowerCase()));
+    const allLanes = [0, 1, 2, 3];
+
+    for (const laneIndex of allLanes) {
+      if (!usedLanes.has(laneIndex)) {
+        const simId = `racer-${crypto.randomUUID().slice(0, 6)}`;
+        const simRacer = createSimulatedRacer(simId, laneIndex, usedNames);
+        room.racers.push(simRacer);
+        usedLanes.add(laneIndex);
+      }
+    }
+
+    room.racers.sort((a, b) => a.laneIndex - b.laneIndex);
+    const publicRacers = room.racers.map(r => this._publicRacerSummary(r));
+
+    for (const r of room.racers) {
+      if (r.ws || !r.isSimulated) {
+        const token = r.reconnectToken || this._issueReconnectToken(room.id, r);
+        if (r.ws) {
+          this._send(r.ws, {
+            type: 'MATCH_FOUND',
+            roomId: room.id,
+            mapId: room.mapId,
+            passage: room.passage,
+            yourId: r.id,
+            yourLaneIndex: r.laneIndex,
+            yourReconnectToken: token,
+            racers: publicRacers,
+          });
+        }
+      }
+    }
+
+    this._broadcast(room, { type: 'COUNTDOWN', value: room.currentCountdown });
+
+    room.countdownTimer = setInterval(() => {
+      room.currentCountdown -= 1;
+      if (room.currentCountdown > 0) {
+        this._broadcast(room, { type: 'COUNTDOWN', value: room.currentCountdown });
+      } else {
+        clearInterval(room.countdownTimer);
+        room.countdownTimer = null;
+        this._startRace(room);
+      }
+    }, 1000);
+  }
+
+  _startRace(room) {
+    if (room.status !== 'COUNTDOWN') return;
+    room.status = 'RACING';
+    room.raceStartMs = Date.now();
+    for (const r of room.racers) {
+      r.lastUpdateMs = room.raceStartMs;
+    }
+    this._broadcast(room, { type: 'COUNTDOWN', value: 0 }); // 0 = GO!
+
+    let lastTickMs = Date.now();
+    room.tickTimer = setInterval(() => {
+      if (room.status !== 'RACING') {
+        clearInterval(room.tickTimer);
+        room.tickTimer = null;
+        return;
+      }
+
+      const now = Date.now();
+      const dt = Math.min(0.1, (now - lastTickMs) / 1000);
+      lastTickMs = now;
+      const elapsedSec = (now - room.raceStartMs) / 1000;
+
+      // Active non-simulated humans (either connected or within 20s grace window)
+      const humanSlots = room.racers.filter(r => !r.isSimulated);
+      const connectedHumans = humanSlots.filter(r => r.ws);
+      let refHuman = null;
+      for (const h of connectedHumans) {
+        if (!refHuman || h.z > refHuman.z) refHuman = h;
+      }
+
+      for (const r of room.racers) {
+        if (r.isSimulated) {
+          stepSimulatedRacer(r, dt, elapsedSec, refHuman);
+        } else if (!r.ws && !r.finished) {
+          // Coast gently while awaiting reconnect during 20s grace window
+          r.speed = Math.max(0, r.speed - 5.0 * dt);
+          r.z += r.speed * dt;
+        }
+      }
+
+      this._broadcast(room, {
+        type: 'RACE_STATE',
+        elapsedSec: Number(elapsedSec.toFixed(2)),
+        racers: room.racers.map(r => this._publicRacerSummary(r)),
+      });
+
+      const allHumansFinished =
+        humanSlots.length === 0 || humanSlots.every(h => h.finished);
+      if (allHumansFinished || elapsedSec >= this.raceTimeoutSec) {
+        const reason = elapsedSec >= this.raceTimeoutSec ? 'timeout' : 'completed';
+        this._finishRoom(room, elapsedSec, reason);
+      }
+    }, TICK_MS);
+  }
+
+  updatePlayerState(ws, state) {
+    const roomId = this.clientToRoom.get(ws);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    if (!room || room.status !== 'RACING') return;
+
+    const racer = room.racers.find(r => r.ws === ws);
+    if (!racer || racer.finished) return;
+
+    const now = Date.now();
+    const dt = Math.max(0.02, (now - (racer.lastUpdateMs || room.raceStartMs)) / 1000);
+    const elapsedSec = Math.max(0.05, (now - room.raceStartMs) / 1000);
+    racer.lastUpdateMs = now;
+
+    // 1. Validate typing progress (charIndex) monotonically with rate limit
+    if (typeof state.charIndex === 'number' && Number.isFinite(state.charIndex)) {
+      const requestedIdx = Math.floor(state.charIndex);
+      if (requestedIdx >= racer.charIndex) {
+        const maxDeltaChars = Math.ceil(dt * MAX_CHARS_PER_SEC + 12);
+        const maxTotalChars = Math.ceil(elapsedSec * MAX_CHARS_PER_SEC + 15);
+        const clampedIdx = Math.min(
+          room.passage.length,
+          requestedIdx,
+          racer.charIndex + maxDeltaChars,
+          maxTotalChars
+        );
+        racer.charIndex = Math.max(racer.charIndex, clampedIdx);
+      }
+    }
+
+    // 2. Validate forward Z & speed against plausible physics bounds
+    const incomingZ = Number(state.z);
+    if (Number.isFinite(incomingZ) && incomingZ >= racer.z) {
+      const maxDeltaZ = MAX_PLAUSIBLE_SPEED_MS * dt + 6.0;
+      const maxTotalZ = MAX_PLAUSIBLE_SPEED_MS * elapsedSec + 10.0;
+      const untypedZCap = racer.charIndex === 0 ? 5.0 : FINISH_LINE_Z + 100;
+      const clampedZ = Math.min(incomingZ, racer.z + maxDeltaZ, maxTotalZ, untypedZCap);
+      racer.z = Math.max(racer.z, clampedZ);
+    }
+
+    const incomingSpeed = Number(state.speed);
+    racer.speed = Number.isFinite(incomingSpeed)
+      ? Math.max(0, Math.min(MAX_PLAUSIBLE_SPEED_MS, incomingSpeed))
+      : racer.speed;
+
+    // 3. Derive server-authoritative WPM from validated progress & elapsed server time
+    racer.wpm = racer.charIndex > 0 ? Math.round((racer.charIndex / 5) / (elapsedSec / 60)) : 0;
+
+    const incomingAcc = Number(state.accuracy);
+    if (Number.isFinite(incomingAcc)) {
+      racer.accuracy = Math.min(100, Math.max(0, incomingAcc));
+    }
+
+    racer.isBoosting = Boolean(state.isBoosting);
+    racer.isStumbling = Boolean(state.isStumbling);
+
+    // 4. Ignore client `finished` flag; finish only on validated passage completion or line crossing
+    if (racer.charIndex >= room.passage.length || racer.z >= FINISH_LINE_Z) {
+      racer.finished = true;
+      racer.finishTime = Math.max(0.1, elapsedSec);
+      racer.isBoosting = false;
+      racer.isStumbling = false;
+    }
+  }
+
+  _finishRoom(room, elapsedSec, reason = 'completed') {
+    if (room.status === 'FINISHED') return;
+    room.status = 'FINISHED';
+
+    if (room.tickTimer) {
+      clearInterval(room.tickTimer);
+      room.tickTimer = null;
+    }
+
+    for (const r of room.racers) {
+      if (r.disconnectTimer) {
+        clearTimeout(r.disconnectTimer);
+        r.disconnectTimer = null;
+      }
+      this._invalidateReconnectToken(r);
+    }
+
+    const sorted = [...room.racers].sort((a, b) => {
+      if (a.finished && b.finished) return (a.finishTime || 999) - (b.finishTime || 999);
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.z - a.z;
+    });
+
+    const standings = sorted.map((r, idx) => ({
+      rank: idx + 1,
+      ...this._publicRacerSummary(r),
+    }));
+
+    if (this.authStore) {
+      standings.forEach(entry => {
+        const orig = room.racers.find(r => r.id === entry.id);
+        if (orig && orig.userId && !orig.statsRecorded) {
+          orig.statsRecorded = true;
+          this.authStore.recordRaceResult(orig.userId, {
+            won: entry.rank === 1,
+            wpm: entry.wpm,
+          });
+        }
+      });
+    }
+
+    this._broadcast(room, {
+      type: 'MATCH_END',
+      reason,
+      elapsedSec: Number(elapsedSec.toFixed(2)),
+      standings,
+    });
+
+    this._notifyActivity();
+    setTimeout(() => this._cleanupRoom(room.id), 15000);
+  }
+
+  rejoinRoom(ws, { roomId, racerId, reconnectToken } = {}) {
+    if (!reconnectToken || typeof reconnectToken !== 'string') {
+      this._send(ws, { type: 'ROOM_LOST', reason: 'Missing reconnect token.' });
+      return;
+    }
+
+    const grant = this.reconnectGrants.get(reconnectToken);
+    if (
+      !grant ||
+      grant.roomId !== roomId ||
+      grant.racerId !== racerId ||
+      grant.expiresAt <= Date.now()
+    ) {
+      if (grant) this.reconnectGrants.delete(reconnectToken);
+      this._send(ws, { type: 'ROOM_LOST', reason: 'Reconnect session expired.' });
+      return;
+    }
+
+    const room = this.rooms.get(roomId);
+    if (!room || room.status === 'FINISHED') {
+      this.reconnectGrants.delete(reconnectToken);
+      this._send(ws, { type: 'ROOM_LOST', reason: 'That race has already finished.' });
+      return;
+    }
+
+    const racer = room.racers.find(r => r.id === racerId && r.reconnectToken === reconnectToken);
+    if (!racer || racer.isSimulated) {
+      this.reconnectGrants.delete(reconnectToken);
+      this._send(ws, { type: 'ROOM_LOST', reason: 'Seat is no longer available.' });
+      return;
+    }
+
+    if (racer.disconnectTimer) {
+      clearTimeout(racer.disconnectTimer);
+      racer.disconnectTimer = null;
+    }
+
+    // Detach old ws mapping if any and rotate token immediately (one-time use)
+    if (racer.ws && racer.ws !== ws) {
+      this.clientToRoom.delete(racer.ws);
+    }
+    racer.ws = ws;
+    racer.lastUpdateMs = Date.now();
+    this.clientToRoom.set(ws, room.id);
+
+    const newToken = this._issueReconnectToken(room.id, racer);
+    const elapsedSec =
+      room.status === 'RACING' && room.raceStartMs
+        ? Number(((Date.now() - room.raceStartMs) / 1000).toFixed(2))
+        : 0;
+
+    this._send(ws, {
+      type: 'ROOM_RESTORED',
+      roomId: room.id,
+      status: room.status,
+      mapId: room.mapId,
+      passage: room.passage,
+      countdown:
+        room.status === 'WAITING'
+          ? Math.max(0, room.queueRemaining)
+          : room.status === 'COUNTDOWN'
+          ? Math.max(1, room.currentCountdown)
+          : 0,
+      elapsedSec,
+      yourId: racer.id,
+      yourLaneIndex: racer.laneIndex,
+      yourReconnectToken: newToken,
+      yourCharIndex: racer.charIndex || 0,
+      yourZ: Number((racer.z || 0).toFixed(2)),
+      racers: room.racers.map(r => this._publicRacerSummary(r)),
+    });
+    this._notifyActivity();
+  }
+
+  handleDisconnect(ws) {
+    const roomId = this.clientToRoom.get(ws);
+    if (!roomId) return;
+    this.clientToRoom.delete(ws);
+
+    const room = this.rooms.get(roomId);
+    if (!room || room.status === 'FINISHED') return;
+
+    const racer = room.racers.find(r => r.ws === ws);
+    if (!racer) return;
+
+    racer.ws = null;
+    if (racer.disconnectTimer) clearTimeout(racer.disconnectTimer);
+
+    // Refresh grant expiration for the 20s reconnect grace period
+    if (racer.reconnectToken && this.reconnectGrants.has(racer.reconnectToken)) {
+      this.reconnectGrants.get(racer.reconnectToken).expiresAt =
+        Date.now() + this.reconnectGraceMs;
+    }
+
+    racer.disconnectTimer = setTimeout(() => {
+      racer.disconnectTimer = null;
+      this._invalidateReconnectToken(racer);
+
+      if (room.status === 'WAITING') {
+        room.racers = room.racers.filter(r => r.id !== racer.id);
+        if (room.racers.length === 0) {
+          this._cleanupRoom(roomId);
+        } else {
+          this._broadcastQueueUpdate(room);
+        }
+      } else if (room.status !== 'FINISHED') {
+        racer.isSimulated = true;
+        racer.baseSpeed = racer.baseSpeed || 12.5;
+        racer.minFloorSpeed = racer.minFloorSpeed || 10.0;
+        racer.acceleration = racer.acceleration || 8.5;
+        racer.leadOffset = racer.leadOffset || 0;
+        racer.variationAmp = racer.variationAmp || 1.2;
+        racer.variationFreq = racer.variationFreq || 0.8;
+        racer.variationPhase = racer.variationPhase || 0;
+        racer.boostCooldown = 999;
+        racer.mistakeCooldown = 999;
+
+        const anyHumansLeft = room.racers.some(r => !r.isSimulated);
+        if (!anyHumansLeft) {
+          this._cleanupRoom(roomId);
+        }
+      }
+      this._notifyActivity();
+    }, this.reconnectGraceMs);
+
+    this._notifyActivity();
+  }
+
+  leaveRoom(ws) {
+    const roomId = this.clientToRoom.get(ws);
+    if (!roomId) return;
+    this.clientToRoom.delete(ws);
+
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+
+    const racer = room.racers.find(r => r.ws === ws);
+    if (racer) {
+      if (racer.disconnectTimer) {
+        clearTimeout(racer.disconnectTimer);
+        racer.disconnectTimer = null;
+      }
+      this._invalidateReconnectToken(racer);
+    }
+
+    if (room.status === 'WAITING') {
+      room.racers = room.racers.filter(r => r.ws !== ws);
+      if (room.racers.length === 0) {
+        this._cleanupRoom(roomId);
+      } else {
+        this._broadcastQueueUpdate(room);
+      }
+    } else if (racer) {
+      racer.ws = null;
+      racer.isSimulated = true;
+      racer.baseSpeed = racer.baseSpeed || 12.5;
+      racer.minFloorSpeed = racer.minFloorSpeed || 10.0;
+      racer.acceleration = racer.acceleration || 8.5;
+      racer.leadOffset = racer.leadOffset || 0;
+      racer.variationAmp = racer.variationAmp || 1.2;
+      racer.variationFreq = racer.variationFreq || 0.8;
+      racer.variationPhase = racer.variationPhase || 0;
+      racer.boostCooldown = 999;
+      racer.mistakeCooldown = 999;
+
+      const anyHumansLeft = room.racers.some(r => !r.isSimulated && r.ws);
+      if (!anyHumansLeft) {
+        this._cleanupRoom(roomId);
+      }
+    }
+    this._notifyActivity();
+  }
+
+  _cleanupRoom(roomId) {
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    if (room.queueTimer) clearInterval(room.queueTimer);
+    if (room.countdownTimer) clearInterval(room.countdownTimer);
+    if (room.tickTimer) clearInterval(room.tickTimer);
+    for (const r of room.racers) {
+      if (r.disconnectTimer) clearTimeout(r.disconnectTimer);
+      this._invalidateReconnectToken(r);
+      if (r.ws) this.clientToRoom.delete(r.ws);
+    }
+    this.rooms.delete(roomId);
+    this._notifyActivity();
+  }
+
+  destroyAll() {
+    for (const roomId of Array.from(this.rooms.keys())) {
+      this._cleanupRoom(roomId);
+    }
+    this.reconnectGrants.clear();
+  }
+}

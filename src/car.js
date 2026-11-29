@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeObjectResources } from './dispose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FORD_ANGLIA_GLB_BASE64 } from './fordAngliaModelData.js';
 import { wpmToTargetKmh } from './wpmCalculator.js';
@@ -163,8 +164,9 @@ export class VehicleController {
   constructor(carContainer) {
     this.container = carContainer;
 
-    // Movement state: centered at x = 0, sits flat at y = 0, facing forward +Z
-    this.position = new THREE.Vector3(PLAYER_LANE_X, 0, 0);
+    // Movement state: locked to assigned laneX (defaults to 0.0), sits flat at y = 0, facing +Z
+    this.laneX = PLAYER_LANE_X;
+    this.position = new THREE.Vector3(this.laneX, 0, 0);
     this.speed = 0; // m/s forward
     this.targetSpeed = 0; // m/s target derived from WPM
 
@@ -185,7 +187,11 @@ export class VehicleController {
   }
 
   setCarMesh(newCarMesh) {
-    this.container.clear();
+    while (this.container.children.length > 0) {
+      const prev = this.container.children[0];
+      this.container.remove(prev);
+      disposeObjectResources(prev, { disposeGeometry: false, disposeMaterial: true });
+    }
     this.container.add(newCarMesh);
     this.container.userData.wheels = newCarMesh.userData.wheels;
     this.container.userData.tailpipeOffsets = newCarMesh.userData.tailpipeOffsets;
@@ -214,8 +220,15 @@ export class VehicleController {
     this.suspensionPitch = -0.045; // brief visual nose dip
   }
 
-  reset() {
-    this.position.set(PLAYER_LANE_X, 0, 0);
+  setLaneX(x = PLAYER_LANE_X) {
+    this.laneX = x;
+    this.position.x = x;
+    this._syncMesh();
+  }
+
+  reset(laneX = null) {
+    if (typeof laneX === 'number') this.laneX = laneX;
+    this.position.set(this.laneX, 0, 0);
     this.speed = 0;
     this.targetSpeed = 0;
     this.wheelSpin = 0;
@@ -259,7 +272,7 @@ export class VehicleController {
 
     // Move strictly forward along +Z axis
     this.position.z += this.speed * dt;
-    this.position.x = PLAYER_LANE_X; // Guaranteed locked to center
+    this.position.x = this.laneX; // Guaranteed locked to assigned lane
     this.position.y = 0; // Flat on ground
 
     // Smooth recovery of suspension pitch

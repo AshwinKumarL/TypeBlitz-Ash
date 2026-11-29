@@ -1,4 +1,5 @@
 // ui.js — Modern Type To Drive UI & HUD Controller
+import { buildAuthOverlay, buildCarSelectorUI, buildLobbyOverlay } from './uiAuthLobby.js';
 
 const CYAN = '#38bdf8';
 const EMERALD = '#10b981';
@@ -75,14 +76,26 @@ export class UIController {
 
     // Callbacks
     this.onPlay = null;
+    this.onQuickMatch = null;
+    this.onStartNow = null;
+    this.onCancelQueue = null;
+    this.onRetryQueue = null;
+    this.onLeaveMatch = null;
     this.onResume = null;
     this.onRestart = null;
     this.onPauseClick = null;
     this.onMuteToggle = null;
     this.onSelectMap = null;
+    this.onSelectCar = null;
+    this.onGuestSubmit = null;
+    this.onRegister = null;
+    this.onLogin = null;
+    this.onOpenAuth = null;
 
-    // Track / Map Selection
+    // Track / Map & Car Selection
     this.selectedMapId = 'alpine';
+    this.selectedCarId = 'race-car';
+    this.selectedPaintHex = 0xdc2626;
     this.mapButtons = [];
 
     this._init();
@@ -105,8 +118,12 @@ export class UIController {
       },
     });
 
+    this._createNameplatesLayer();
     this._createHUD();
     this._createMenuOverlay();
+    this._createAuthOverlay();
+    this._createLobbyOverlay();
+    this._createCountdownOverlay();
     this._createPauseOverlay();
     this._createFinishOverlay();
 
@@ -580,88 +597,131 @@ export class UIController {
     });
 
     const subTitleEl = el('p', {
-      textContent: 'Highway Drag Race • 1-Minute Typing Championship',
+      textContent: 'Multiplayer 3D Typing Game • Quick Match Championship',
       style: {
-        fontSize: '18px',
+        fontSize: '15px',
         color: '#94a3b8',
-        letterSpacing: '3px',
+        letterSpacing: '2.5px',
         margin: '0',
         textTransform: 'uppercase',
       },
     });
 
-    const card = el('div', {
+    // Top Status Bar: Online Count + Player Profile Pill
+    const topBar = el('div', {
       style: {
-        background: 'rgba(30, 41, 59, 0.75)',
-        border: '1px solid rgba(56, 189, 248, 0.25)',
-        borderRadius: '16px',
-        padding: '24px 36px',
-        maxWidth: '580px',
-        textAlign: 'center',
+        position: 'absolute',
+        top: '18px',
+        left: '24px',
+        right: '24px',
         display: 'flex',
-        flexDirection: 'column',
-        gap: '14px',
-        boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
+        justifyContent: 'space-between',
+        alignItems: 'center',
       },
     });
 
-    const inst1 = el('div', {
-      textContent: '⌨️ Type the 1-minute passage accurately to accelerate your car.',
-      style: { fontSize: '15px', color: '#e2e8f0', lineHeight: '1.5' },
-    });
-    const inst2 = el('div', {
-      textContent: '⚡ Higher WPM generates blazing top speeds to overtake AI rival supercars.',
-      style: { fontSize: '15px', color: '#38bdf8', lineHeight: '1.5' },
-    });
-    const inst3 = el('div', {
-      textContent: '🏁 Race ends when all words are typed and you cross the finish line arch.',
-      style: { fontSize: '14px', color: '#94a3b8', lineHeight: '1.5' },
+    this.onlineBadgeEl = el('div', {
+      textContent: '🟢 1 Online',
+      style: {
+        padding: '7px 14px',
+        borderRadius: '999px',
+        background: 'rgba(15, 23, 42, 0.8)',
+        border: '1px solid rgba(16, 185, 129, 0.45)',
+        fontSize: '12px',
+        fontWeight: '700',
+        color: EMERALD,
+        fontFamily: FONT_MONO,
+      },
     });
 
-    card.appendChild(inst1);
-    card.appendChild(inst2);
-    card.appendChild(inst3);
+    this.profilePillEl = el('button', {
+      textContent: '👤 Guest • Switch / Account',
+      style: {
+        padding: '7px 14px',
+        borderRadius: '999px',
+        background: 'rgba(15, 23, 42, 0.8)',
+        border: '1px solid rgba(56, 189, 248, 0.4)',
+        fontSize: '12px',
+        fontWeight: '700',
+        color: '#f8fafc',
+        fontFamily: FONT_MONO,
+        cursor: 'pointer',
+      },
+      onclick: () => this.onOpenAuth && this.onOpenAuth(),
+    });
+
+    topBar.appendChild(this.onlineBadgeEl);
+    topBar.appendChild(this.profilePillEl);
+
+    // Home Car & Paint Selector
+    this.carSelector = buildCarSelectorUI(this.selectedCarId, this.selectedPaintHex, (carId, paintHex) => {
+      this.selectedCarId = carId;
+      this.selectedPaintHex = paintHex;
+      if (this.onSelectCar) this.onSelectCar(carId, paintHex);
+    });
 
     // Map Selector Component
     const mapSelector = this._createMapSelectorUI();
 
-    const startBtn = el('button', {
-      textContent: 'START RACE',
+    const btnRow = el('div', {
+      style: { display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' },
+    });
+
+    const quickMatchBtn = el('button', {
+      textContent: '⚡ QUICK MATCH',
       style: {
         fontFamily: FONT_ORBITRON,
-        fontSize: '20px',
+        fontSize: '18px',
         fontWeight: '900',
-        letterSpacing: '3px',
+        letterSpacing: '2px',
         color: '#020617',
         background: 'linear-gradient(135deg, #38bdf8, #10b981)',
         border: 'none',
         borderRadius: '12px',
-        padding: '16px 48px',
+        padding: '14px 36px',
         cursor: 'pointer',
         boxShadow: '0 0 24px rgba(56, 189, 248, 0.5)',
         transition: 'all 0.15s ease',
       },
+      onclick: () => this.onQuickMatch && this.onQuickMatch(),
+    });
+    quickMatchBtn.onmouseenter = () => { quickMatchBtn.style.transform = 'scale(1.04)'; };
+    quickMatchBtn.onmouseleave = () => { quickMatchBtn.style.transform = 'scale(1)'; };
+
+    const soloBtn = el('button', {
+      textContent: 'SOLO PRACTICE',
+      style: {
+        fontFamily: FONT_ORBITRON,
+        fontSize: '14px',
+        fontWeight: '800',
+        letterSpacing: '1.5px',
+        color: '#e2e8f0',
+        background: 'rgba(30, 41, 59, 0.85)',
+        border: '1px solid rgba(255, 255, 255, 0.22)',
+        borderRadius: '12px',
+        padding: '14px 26px',
+        cursor: 'pointer',
+        transition: 'all 0.15s ease',
+      },
       onclick: () => this.onPlay && this.onPlay(),
     });
-    startBtn.onmouseenter = () => {
-      startBtn.style.transform = 'scale(1.05)';
-      startBtn.style.boxShadow = '0 0 36px rgba(16, 185, 129, 0.7)';
-    };
-    startBtn.onmouseleave = () => {
-      startBtn.style.transform = 'scale(1)';
-      startBtn.style.boxShadow = '0 0 24px rgba(56, 189, 248, 0.5)';
-    };
+    soloBtn.onmouseenter = () => { soloBtn.style.borderColor = CYAN; };
+    soloBtn.onmouseleave = () => { soloBtn.style.borderColor = 'rgba(255, 255, 255, 0.22)'; };
+
+    btnRow.appendChild(quickMatchBtn);
+    btnRow.appendChild(soloBtn);
 
     const keyHint = el('div', {
-      textContent: 'Press any key or click above to begin',
-      style: { fontSize: '13px', color: '#64748b', letterSpacing: '1px' },
+      textContent: 'Type accurately for speed • Clean streaks trigger Nitro Boost',
+      style: { fontSize: '12px', color: '#64748b', letterSpacing: '1px' },
     });
 
+    this.menuOverlay.appendChild(topBar);
     this.menuOverlay.appendChild(titleEl);
     this.menuOverlay.appendChild(subTitleEl);
-    this.menuOverlay.appendChild(card);
+    this.menuOverlay.appendChild(this.carSelector.el);
     this.menuOverlay.appendChild(mapSelector);
-    this.menuOverlay.appendChild(startBtn);
+    this.menuOverlay.appendChild(btnRow);
     this.menuOverlay.appendChild(keyHint);
 
     this.container.appendChild(this.menuOverlay);
@@ -819,6 +879,201 @@ export class UIController {
   }
 
   // -------------------------------------------------------------------------
+  // Multiplayer Overlays: Nameplates, Auth Gate, Quick Match Lobby, Countdown
+  // -------------------------------------------------------------------------
+  _createNameplatesLayer() {
+    this.nameplatesLayer = el('div', {
+      id: 'nameplates-layer',
+      style: {
+        position: 'absolute',
+        inset: '0',
+        pointerEvents: 'none',
+        overflow: 'hidden',
+        zIndex: '90',
+      },
+    });
+    this.nameplateEls = new Map();
+    this.container.appendChild(this.nameplatesLayer);
+  }
+
+  _createAuthOverlay() {
+    this.authView = buildAuthOverlay({
+      onGuestSubmit: (name) => this.onGuestSubmit && this.onGuestSubmit(name),
+      onRegister: (payload) => this.onRegister ? this.onRegister(payload) : { error: 'Not ready' },
+      onLogin: (payload) => this.onLogin ? this.onLogin(payload) : { error: 'Not ready' },
+    });
+    this.container.appendChild(this.authView.el);
+  }
+
+  _createLobbyOverlay() {
+    this.lobbyView = buildLobbyOverlay({
+      onStartNow: () => this.onStartNow && this.onStartNow(),
+      onCancel: () => this.onCancelQueue && this.onCancelQueue(),
+      onRetry: () => this.onRetryQueue && this.onRetryQueue(),
+    });
+    this.container.appendChild(this.lobbyView.el);
+
+    this.connectionBannerEl = el('div', {
+      id: 'connection-notice',
+      style: {
+        position: 'absolute',
+        top: '18px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        padding: '9px 18px',
+        borderRadius: '999px',
+        background: 'rgba(15, 23, 42, 0.92)',
+        border: '1px solid rgba(245, 158, 11, 0.7)',
+        color: '#fde68a',
+        fontFamily: FONT_MONO,
+        fontSize: '12px',
+        fontWeight: '700',
+        display: 'none',
+        zIndex: '130',
+        backdropFilter: 'blur(8px)',
+      },
+    });
+    this.container.appendChild(this.connectionBannerEl);
+  }
+
+  _createCountdownOverlay() {
+    this.countdownOverlay = el('div', {
+      id: 'countdown-overlay',
+      style: {
+        position: 'absolute',
+        inset: '0',
+        display: 'none',
+        alignItems: 'center',
+        justifyContent: 'center',
+        pointerEvents: 'none',
+        zIndex: '112',
+      },
+    });
+    this.countdownTextEl = el('div', {
+      textContent: '3',
+      style: {
+        fontSize: '120px',
+        fontWeight: '900',
+        color: '#ffffff',
+        textShadow: '0 0 40px rgba(56, 189, 248, 0.9), 0 8px 24px rgba(0,0,0,0.8)',
+      },
+    });
+    this.countdownOverlay.appendChild(this.countdownTextEl);
+    this.container.appendChild(this.countdownOverlay);
+  }
+
+  showAuth(initialName = '') {
+    if (this.authView) {
+      this.authView.setInitialName(initialName);
+      this.authView.el.style.display = 'flex';
+    }
+  }
+
+  hideAuth() {
+    if (this.authView) this.authView.el.style.display = 'none';
+  }
+
+  showLobby() {
+    if (this.lobbyView) this.lobbyView.el.style.display = 'flex';
+  }
+
+  hideLobby() {
+    if (this.lobbyView) this.lobbyView.el.style.display = 'none';
+  }
+
+  setLobbyConnecting() {
+    if (this.lobbyView) this.lobbyView.setConnecting();
+  }
+
+  setLobbyError(msg) {
+    if (this.lobbyView) this.lobbyView.setError(msg);
+  }
+
+  updateLobby(data) {
+    if (this.lobbyView) this.lobbyView.update(data);
+  }
+
+  showConnectionNotice(msg) {
+    if (this.connectionBannerEl) {
+      this.connectionBannerEl.textContent = msg;
+      this.connectionBannerEl.style.display = 'block';
+    }
+  }
+
+  hideConnectionNotice() {
+    if (this.connectionBannerEl) {
+      this.connectionBannerEl.style.display = 'none';
+    }
+  }
+
+  showCountdown(val) {
+    if (!this.countdownOverlay || !this.countdownTextEl) return;
+    this.countdownOverlay.style.display = 'flex';
+    this.countdownTextEl.textContent = val > 0 ? String(val) : 'GO!';
+    this.countdownTextEl.style.color = val > 0 ? '#ffffff' : EMERALD;
+  }
+
+  hideCountdown() {
+    if (this.countdownOverlay) this.countdownOverlay.style.display = 'none';
+  }
+
+  updateOnlineCount(counts) {
+    if (!this.onlineBadgeEl) return;
+    if (typeof counts === 'object' && counts !== null) {
+      const online = counts.online ?? counts.count ?? 1;
+      const active = counts.active ?? 0;
+      this.onlineBadgeEl.textContent =
+        active > 0 ? `🟢 ${online} Online • ${active} In Race` : `🟢 ${online} Online`;
+    } else {
+      this.onlineBadgeEl.textContent = `🟢 ${counts || 1} Online`;
+    }
+  }
+
+  updateProfileBadge(name, user = null) {
+    if (this.profilePillEl) {
+      const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : ' (Guest)';
+      this.profilePillEl.textContent = `👤 ${name}${statsHint}`;
+    }
+  }
+
+  updateNameplates(plates = []) {
+    if (!this.nameplatesLayer) return;
+    const seen = new Set();
+    for (const p of plates) {
+      seen.add(p.id);
+      let badge = this.nameplateEls.get(p.id);
+      if (!badge) {
+        badge = el('div', {
+          style: {
+            position: 'absolute',
+            transform: 'translate(-50%, -100%)',
+            padding: '4px 10px',
+            borderRadius: '999px',
+            background: 'rgba(15, 23, 42, 0.78)',
+            border: '1px solid rgba(56, 189, 248, 0.45)',
+            color: '#f8fafc',
+            fontFamily: FONT_MONO,
+            fontSize: '11px',
+            fontWeight: '700',
+            whiteSpace: 'nowrap',
+            backdropFilter: 'blur(6px)',
+          },
+        });
+        this.nameplatesLayer.appendChild(badge);
+        this.nameplateEls.set(p.id, badge);
+      }
+      badge.style.display = 'block';
+      badge.style.left = `${p.x}px`;
+      badge.style.top = `${p.y}px`;
+      badge.style.borderColor = p.isBoosting ? '#f59e0b' : 'rgba(56, 189, 248, 0.45)';
+      badge.textContent = `${p.name} • ${Math.round(p.wpm || 0)} WPM`;
+    }
+    for (const [id, badge] of this.nameplateEls.entries()) {
+      if (!seen.has(id)) badge.style.display = 'none';
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // 3. Pause Overlay
   // -------------------------------------------------------------------------
   _createPauseOverlay() {
@@ -849,6 +1104,22 @@ export class UIController {
       },
     });
 
+    this.pauseLiveNoticeEl = el('div', {
+      textContent: 'LIVE MATCH — Race clock continues.',
+      style: {
+        display: 'none',
+        padding: '8px 18px',
+        borderRadius: '999px',
+        background: 'rgba(245, 158, 11, 0.16)',
+        border: '1px solid rgba(245, 158, 11, 0.55)',
+        color: '#fde68a',
+        fontFamily: FONT_MONO,
+        fontSize: '12px',
+        fontWeight: '700',
+        letterSpacing: '0.5px',
+      },
+    });
+
     const resumeBtn = el('button', {
       textContent: 'RESUME (ESC)',
       style: {
@@ -867,7 +1138,7 @@ export class UIController {
       onclick: () => this.onResume && this.onResume(),
     });
 
-    const restartBtn = el('button', {
+    this.pauseRestartBtn = el('button', {
       textContent: 'RESTART RACE',
       style: {
         fontFamily: FONT_ORBITRON,
@@ -884,12 +1155,32 @@ export class UIController {
       onclick: () => this.onRestart && this.onRestart(),
     });
 
-    const pauseMapSelector = this._createMapSelectorUI();
+    this.pauseLeaveBtn = el('button', {
+      textContent: 'LEAVE MATCH',
+      style: {
+        display: 'none',
+        fontFamily: FONT_ORBITRON,
+        fontSize: '15px',
+        fontWeight: '800',
+        letterSpacing: '2px',
+        color: '#fecaca',
+        background: 'rgba(239, 68, 68, 0.18)',
+        border: '1px solid rgba(239, 68, 68, 0.5)',
+        borderRadius: '10px',
+        padding: '12px 32px',
+        cursor: 'pointer',
+      },
+      onclick: () => this.onLeaveMatch && this.onLeaveMatch(),
+    });
+
+    this.pauseMapSelectorEl = this._createMapSelectorUI();
 
     this.pauseOverlay.appendChild(titleEl);
+    this.pauseOverlay.appendChild(this.pauseLiveNoticeEl);
     this.pauseOverlay.appendChild(resumeBtn);
-    this.pauseOverlay.appendChild(pauseMapSelector);
-    this.pauseOverlay.appendChild(restartBtn);
+    this.pauseOverlay.appendChild(this.pauseMapSelectorEl);
+    this.pauseOverlay.appendChild(this.pauseRestartBtn);
+    this.pauseOverlay.appendChild(this.pauseLeaveBtn);
 
     this.container.appendChild(this.pauseOverlay);
   }
@@ -987,8 +1278,21 @@ export class UIController {
     if (this.hudRoot) this.hudRoot.style.display = 'none';
   }
 
-  showPause() {
-    if (this.pauseOverlay) this.pauseOverlay.style.display = 'flex';
+  showPause(isOnline = false) {
+    if (!this.pauseOverlay) return;
+    if (this.pauseLiveNoticeEl) {
+      this.pauseLiveNoticeEl.style.display = isOnline ? 'block' : 'none';
+    }
+    if (this.pauseLeaveBtn) {
+      this.pauseLeaveBtn.style.display = isOnline ? 'inline-block' : 'none';
+    }
+    if (this.pauseRestartBtn) {
+      this.pauseRestartBtn.style.display = isOnline ? 'none' : 'inline-block';
+    }
+    if (this.pauseMapSelectorEl) {
+      this.pauseMapSelectorEl.style.display = isOnline ? 'none' : 'flex';
+    }
+    this.pauseOverlay.style.display = 'flex';
   }
 
   hidePause() {
@@ -1056,6 +1360,45 @@ export class UIController {
       box.appendChild(val);
       this.finishStatsContainer.appendChild(box);
     });
+
+    if (Array.isArray(stats.standings) && stats.standings.length > 0) {
+      const podiumBox = el('div', {
+        style: {
+          gridColumn: '1 / -1',
+          marginTop: '8px',
+          paddingTop: '14px',
+          borderTop: '1px solid rgba(255,255,255,0.12)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
+        },
+      });
+      podiumBox.appendChild(el('div', {
+        textContent: 'RACE STANDINGS',
+        style: { fontSize: '11px', color: '#94a3b8', letterSpacing: '2px', marginBottom: '4px', textAlign: 'center' },
+      }));
+      stats.standings.forEach(s => {
+        const row = el('div', {
+          style: {
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '6px 12px',
+            borderRadius: '8px',
+            background: s.isLocal ? 'rgba(56, 189, 248, 0.18)' : 'rgba(15, 23, 42, 0.6)',
+            border: s.isLocal ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid rgba(255,255,255,0.06)',
+            fontFamily: FONT_MONO,
+            fontSize: '12px',
+          },
+        });
+        const left = el('span', { textContent: `#${s.rank}  ${s.name} (${s.carName || 'Racer'})`, style: { fontWeight: '700', color: '#f8fafc' } });
+        const right = el('span', { textContent: `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : 'Racing'}`, style: { color: CYAN } });
+        row.appendChild(left);
+        row.appendChild(right);
+        podiumBox.appendChild(row);
+      });
+      this.finishStatsContainer.appendChild(podiumBox);
+    }
 
     this.finishOverlay.style.display = 'flex';
   }
@@ -1169,7 +1512,7 @@ export class UIController {
       this.speedValueEl.textContent = Math.round(speedKmh);
     }
     if (this.speedBarEl) {
-      const pct = Math.min(100, (speedKmh / 160.0) * 100);
+      const pct = Math.min(100, (speedKmh / 220.0) * 100);
       this.speedBarEl.style.width = `${pct}%`;
     }
 

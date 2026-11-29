@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeObjectResources } from './dispose.js';
 
 // ---------------------------------------------------------------------------
 // STRAIGHT ROAD CONSTANTS & 4-LANE HIGHWAY GEOMETRY
@@ -20,22 +21,26 @@ export const MAP_PRESETS = {
     subtitle: 'Sunny Mountain Pass',
     badge: 'Default',
     icon: '🏔️',
-    skyTop: '#1d4ed8',
-    skyMid1: '#38bdf8',
-    skyMid2: '#93c5fd',
-    skyBottom: '#dbeafe',
-    fogColor: 0xcbe6fd,
-    fogNear: 250,
-    fogFar: 1400,
-    hemiSky: 0xe0f2fe,
-    hemiGround: 0x4d7c0f,
-    hemiIntensity: 0.75,
-    sunColor: 0xfffbeb,
-    sunIntensity: 1.35,
-    groundColor: 0x4ade80,
-    asphaltColor: 0x1f242c,
-    whiteLineColor: 0xffffff,
-    shoulderColor: 0x524e46,
+    skyTop: '#3b7dd8',
+    skyMid1: '#6ca8e8',
+    skyMid2: '#b3d6f5',
+    skyBottom: '#dceaf7',
+    fogColor: 0xd8e8f6,
+    fogNear: 130,
+    fogFar: 950,
+    hemiSky: 0xdbeafe,
+    hemiGround: 0x6b7f58,
+    hemiIntensity: 0.90,
+    sunColor: 0xfff7e6,
+    sunIntensity: 1.05,
+    rimColor: 0xe0f2fe,
+    rimIntensity: 0.38,
+    groundColor: 0x5a8f52,
+    asphaltColor: 0x2b313c,
+    asphaltRoughness: 0.72,
+    asphaltMetalness: 0.12,
+    whiteLineColor: 0xf8fafc,
+    shoulderColor: 0x6b655b,
     hasGuardrails: false,
     neonGlow: false,
   },
@@ -45,22 +50,26 @@ export const MAP_PRESETS = {
     subtitle: 'Misty Ancient Canopy',
     badge: 'Dense Foliage',
     icon: '🌲',
-    skyTop: '#06170f',
-    skyMid1: '#0e2d1f',
-    skyMid2: '#1b4d36',
-    skyBottom: '#2d6a4f',
-    fogColor: 0x143425,
-    fogNear: 70,
-    fogFar: 500,
-    hemiSky: 0x86efac,
-    hemiGround: 0x14532d,
-    hemiIntensity: 0.65,
-    sunColor: 0xfef08a,
-    sunIntensity: 1.15,
-    groundColor: 0x143823,
-    asphaltColor: 0x18201a,
+    skyTop: '#0b2217',
+    skyMid1: '#153828',
+    skyMid2: '#23553e',
+    skyBottom: '#356f54',
+    fogColor: 0x1a3e2e,
+    fogNear: 60,
+    fogFar: 460,
+    hemiSky: 0x99e2b4,
+    hemiGround: 0x1b4332,
+    hemiIntensity: 0.75,
+    sunColor: 0xfef3c7,
+    sunIntensity: 0.95,
+    rimColor: 0xa7f3d0,
+    rimIntensity: 0.32,
+    groundColor: 0x1c422b,
+    asphaltColor: 0x242c27,
+    asphaltRoughness: 0.68,
+    asphaltMetalness: 0.15,
     whiteLineColor: 0xfef3c7,
-    shoulderColor: 0x2e2318,
+    shoulderColor: 0x3b2e22,
     hasGuardrails: true,
     guardrailType: 'timber',
     neonGlow: false,
@@ -71,22 +80,26 @@ export const MAP_PRESETS = {
     subtitle: 'Cyberpunk Night City',
     badge: 'Night City Vibe',
     icon: '🌆',
-    skyTop: '#04040c',
-    skyMid1: '#130826',
-    skyMid2: '#2a0e44',
-    skyBottom: '#101c36',
-    fogColor: 0x0a081c,
-    fogNear: 85,
-    fogFar: 700,
-    hemiSky: 0xa855f7,
-    hemiGround: 0x06b6d4,
-    hemiIntensity: 0.60,
-    sunColor: 0x38bdf8,
-    sunIntensity: 0.95,
-    groundColor: 0x080a10,
-    asphaltColor: 0x0c0f16,
+    skyTop: '#050611',
+    skyMid1: '#140b29',
+    skyMid2: '#271242',
+    skyBottom: '#14233d',
+    fogColor: 0x0d0b22,
+    fogNear: 75,
+    fogFar: 640,
+    hemiSky: 0x9d7bf2,
+    hemiGround: 0x0891b2,
+    hemiIntensity: 0.70,
+    sunColor: 0x7dd3fc,
+    sunIntensity: 0.85,
+    rimColor: 0xf472b6,
+    rimIntensity: 0.42,
+    groundColor: 0x0a0d14,
+    asphaltColor: 0x141923,
+    asphaltRoughness: 0.42,
+    asphaltMetalness: 0.35,
     whiteLineColor: 0x00f0ff, // glowing neon cyan
-    shoulderColor: 0x111622,
+    shoulderColor: 0x161c2a,
     hasGuardrails: true,
     guardrailType: 'neon',
     neonGlow: true,
@@ -159,6 +172,10 @@ export class StraightWorld {
   _applySky() {
     const preset = MAP_PRESETS[this.currentMapId] || MAP_PRESETS.alpine;
 
+    if (this.scene.background && typeof this.scene.background.dispose === 'function') {
+      this.scene.background.dispose();
+    }
+
     if (typeof document !== 'undefined') {
       const canvas = document.createElement('canvas');
       canvas.width = 32;
@@ -195,7 +212,7 @@ export class StraightWorld {
     this.scene.add(this.hemiLight);
 
     this.sun = new THREE.DirectionalLight(preset.sunColor, preset.sunIntensity);
-    this.sun.position.set(-60, 75, -40);
+    this.sun.position.set(-45, 90, -35);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.width = 2048;
     this.sun.shadow.mapSize.height = 2048;
@@ -206,12 +223,21 @@ export class StraightWorld {
     this.sun.shadow.camera.right = shadowSpan;
     this.sun.shadow.camera.top = shadowSpan;
     this.sun.shadow.camera.bottom = -shadowSpan;
-    this.sun.shadow.bias = -0.0003;
+    this.sun.shadow.bias = -0.0002;
+    this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.radius = 2.5;
     this.scene.add(this.sun);
 
     this.sunTarget = new THREE.Object3D();
     this.scene.add(this.sunTarget);
     this.sun.target = this.sunTarget;
+
+    // Lightweight rear/side fill light (no shadow map) so car facets & tails read clearly
+    this.rimLight = new THREE.DirectionalLight(preset.rimColor || 0xe0f2fe, preset.rimIntensity || 0.35);
+    this.rimLight.position.set(50, 35, 65);
+    this.rimLight.castShadow = false;
+    this.scene.add(this.rimLight);
+    this.rimLight.target = this.sunTarget;
   }
 
   _applyLighting() {
@@ -225,6 +251,10 @@ export class StraightWorld {
       this.sun.color.setHex(preset.sunColor);
       this.sun.intensity = preset.sunIntensity;
     }
+    if (this.rimLight) {
+      this.rimLight.color.setHex(preset.rimColor || 0xe0f2fe);
+      this.rimLight.intensity = preset.rimIntensity || 0.35;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -235,8 +265,8 @@ export class StraightWorld {
     const groundGeo = new THREE.PlaneGeometry(3200, 3200);
     const groundMat = new THREE.MeshStandardMaterial({
       color: preset.groundColor,
-      roughness: 0.9,
-      metalness: 0.05,
+      roughness: 0.96,
+      metalness: 0.0,
       flatShading: true,
     });
     this.ground = new THREE.Mesh(groundGeo, groundMat);
@@ -250,12 +280,14 @@ export class StraightWorld {
   // 4. Background Management (Mountains / Forest Ridges / Cyber Skyline)
   // -------------------------------------------------------------------------
   _buildBackground() {
-    // Clear existing background
+    // Clear existing background and dispose owned geometries & non-shared materials
     while (this.backgroundGroup.children.length > 0) {
       const child = this.backgroundGroup.children[0];
       this.backgroundGroup.remove(child);
-      child.traverse(obj => {
-        if (obj.geometry) obj.geometry.dispose();
+      disposeObjectResources(child, {
+        disposeGeometry: true,
+        disposeMaterial: true,
+        sharedMaterials: this.sharedMaterials,
       });
     }
 
@@ -503,6 +535,28 @@ export class StraightWorld {
     this.matCyberBarrier = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.5 });
     this.matCyberPole = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.8 });
 
+    this.sharedMaterials = new Set([
+      this.matAsphalt,
+      this.matWhiteLine,
+      this.matShoulder,
+      this.matTrunk,
+      this.matFoliage1,
+      this.matFoliage2,
+      this.matFoliageForest1,
+      this.matFoliageForest2,
+      this.matFern,
+      this.matLog,
+      this.matRock,
+      this.matMossRock,
+      this.matPole,
+      this.matReflector,
+      this.matNeonCyan,
+      this.matNeonMagenta,
+      this.matCyberBarrier,
+      this.matCyberPole,
+    ]);
+    this.sharedMaterials.forEach(mat => { mat.userData.isShared = true; });
+
     for (let i = 0; i < NUM_CHUNKS; i++) {
       const chunkZ = (i - 2) * CHUNK_LENGTH;
       const chunkGroup = this._createChunkMesh();
@@ -569,8 +623,10 @@ export class StraightWorld {
     const existing = chunkGroup.getObjectByName('scenery');
     if (existing) {
       chunkGroup.remove(existing);
-      existing.traverse(obj => {
-        if (obj.geometry) obj.geometry.dispose();
+      disposeObjectResources(existing, {
+        disposeGeometry: true,
+        disposeMaterial: true,
+        sharedMaterials: this.sharedMaterials,
       });
     }
 
@@ -994,8 +1050,10 @@ export class StraightWorld {
     while (this.finishLineGroup.children.length > 0) {
       const child = this.finishLineGroup.children[0];
       this.finishLineGroup.remove(child);
-      child.traverse(obj => {
-        if (obj.geometry) obj.geometry.dispose();
+      disposeObjectResources(child, {
+        disposeGeometry: true,
+        disposeMaterial: true,
+        sharedMaterials: this.sharedMaterials,
       });
     }
 
@@ -1201,7 +1259,11 @@ export class StraightWorld {
     }
 
     // 4. Road Shared Materials
-    if (this.matAsphalt) this.matAsphalt.color.setHex(preset.asphaltColor);
+    if (this.matAsphalt) {
+      this.matAsphalt.color.setHex(preset.asphaltColor);
+      this.matAsphalt.roughness = preset.asphaltRoughness ?? 0.72;
+      this.matAsphalt.metalness = preset.asphaltMetalness ?? 0.12;
+    }
     if (this.matWhiteLine) this.matWhiteLine.color.setHex(preset.whiteLineColor);
     if (this.matShoulder) this.matShoulder.color.setHex(preset.shoulderColor);
 
@@ -1229,8 +1291,11 @@ export class StraightWorld {
   update(carZ) {
     this.ground.position.z = carZ;
 
-    this.sun.position.z = carZ - 40;
+    this.sun.position.z = carZ - 35;
     this.sunTarget.position.z = carZ + 30;
+    if (this.rimLight) {
+      this.rimLight.position.z = carZ + 65;
+    }
 
     this.backgroundGroup.position.z = carZ * 0.35;
 

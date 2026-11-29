@@ -5,35 +5,13 @@
  * Tracks clean typing streaks (1-3 words fast without errors) to trigger NITRO BOOST.
  */
 
-export const RANDOM_WORD_POOL = [
-  'car', 'fast', 'run', 'go', 'race', 'red', 'hot', 'win', 'top', 'blue',
-  'fly', 'road', 'key', 'gear', 'shift', 'gas', 'rev', 'fuel', 'dash', 'push',
-  'turn', 'lap', 'spin', 'track', 'tire', 'drift', 'apex', 'flow', 'line', 'move',
-  'cool', 'beat', 'lead', 'pace', 'ride', 'neon', 'gold', 'burn', 'jump', 'play',
-  'easy', 'good', 'open', 'wide', 'fine', 'best', 'quick', 'fire', 'spark', 'blaze',
-  'zoom', 'rush', 'boost', 'turbo', 'speed', 'drive', 'swift', 'clean', 'power', 'motor',
-  'grip', 'pass', 'high', 'flash', 'star', 'tap', 'roll', 'time', 'air', 'fan',
-  'cool', 'bold', 'safe', 'rank', 'glow', 'beam', 'dash', 'wind', 'lane', 'flag'
-];
+import { RANDOM_WORD_POOL, generateRandomPassage } from '../shared/raceConfig.js';
+export { RANDOM_WORD_POOL, generateRandomPassage };
 
 export const TYPING_PASSAGES = [
   "The road ahead is open and clear accelerate with every key you press keep your eyes on the horizon fast fingers make fast engines run down the highway precision and rhythm build true velocity.",
   "Sunlight breaks across the long straightaway while four powerful supercars line up side by side your hands rest firmly on the controls ready to unleash maximum acceleration with swift typing.",
 ];
-
-export function generateRandomPassage(wordCount = 55) {
-  const chosen = [];
-  let lastWord = '';
-  for (let i = 0; i < wordCount; i++) {
-    let word;
-    do {
-      word = RANDOM_WORD_POOL[Math.floor(Math.random() * RANDOM_WORD_POOL.length)];
-    } while (word === lastWord && RANDOM_WORD_POOL.length > 1);
-    chosen.push(word);
-    lastWord = word;
-  }
-  return chosen.join(' ');
-}
 
 export class TypingEngine {
   constructor(initialText = null) {

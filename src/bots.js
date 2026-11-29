@@ -6,6 +6,7 @@ import {
 } from './carModels.js';
 import { LANE_CENTERS, FINISH_LINE_Z } from './straightRoad.js';
 import { getCarMesh } from './carCatalog.js';
+import { disposeObjectResources } from './dispose.js';
 
 export class BotManager {
   constructor(scene) {
@@ -216,9 +217,12 @@ export class BotManager {
       const def = item.def;
       const paintHex = item.paintHex;
 
-      // Remove existing mesh and attached flames from scene
-      if (bot.mesh && bot.mesh.parent) {
-        this.scene.remove(bot.mesh);
+      // Remove existing mesh and attached flames from scene and dispose owned resources
+      if (bot.mesh) {
+        if (bot.mesh.parent) {
+          this.scene.remove(bot.mesh);
+        }
+        disposeObjectResources(bot.mesh, { disposeGeometry: true, disposeMaterial: true });
       }
 
       // Build new 3D model mesh from catalog

@@ -1,6 +1,7 @@
 // ui.js — Modern Type To Drive UI & HUD Controller
 import { buildAuthOverlay, buildLobbyOverlay } from './uiAuthLobby.js';
 import { buildHomeOverlay } from './uiHome.js';
+import { buildGarageOverlay } from './uiGarage.js';
 
 const CYAN = '#38bdf8';
 const EMERALD = '#10b981';
@@ -77,6 +78,7 @@ export class UIController {
 
     // Callbacks
     this.onPlay = null;
+    this.onPlayEndless = null;
     this.onQuickMatch = null;
     this.onStartNow = null;
     this.onCancelQueue = null;
@@ -200,11 +202,11 @@ export class UIController {
     // 3. Position Badge Card
     const posCard = el('div', { style: { ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } });
     const posLeft = el('div');
-    const posLabel = el('div', {
+    this.posLabelEl = el('div', {
       textContent: 'POSITION',
       style: { fontSize: '10px', color: '#94a3b8', letterSpacing: '1.5px', marginBottom: '2px' },
     });
-    posLeft.appendChild(posLabel);
+    posLeft.appendChild(this.posLabelEl);
     this.positionBadgeEl = el('div', {
       textContent: '1st',
       style: {
@@ -220,7 +222,7 @@ export class UIController {
 
     // 4. Finish Distance Card
     const finishDistCard = el('div', { style: cardStyle });
-    const finishDistLabel = el('div', {
+    this.finishDistLabelEl = el('div', {
       textContent: 'FINISH DISTANCE',
       style: { fontSize: '10px', color: '#94a3b8', letterSpacing: '1.5px', marginBottom: '2px' },
     });
@@ -228,7 +230,7 @@ export class UIController {
       textContent: '1250 M',
       style: { fontSize: '18px', fontWeight: '800', color: EMERALD, letterSpacing: '1px' },
     });
-    finishDistCard.appendChild(finishDistLabel);
+    finishDistCard.appendChild(this.finishDistLabelEl);
     finishDistCard.appendChild(this.finishDistanceValueEl);
 
     topLeft.appendChild(elapsedCard);
@@ -240,7 +242,7 @@ export class UIController {
     // ───────────────────────────────────────────────────────────────────────
     // TOP CENTER: Massive Live WPM, Accuracy, and Progress
     // ───────────────────────────────────────────────────────────────────────
-    const topCenter = el('div', {
+    this.wpmBoxEl = el('div', {
       id: 'hud-top-center',
       style: {
         position: 'absolute',
@@ -257,6 +259,7 @@ export class UIController {
         padding: '14px 32px',
         backdropFilter: 'blur(14px)',
         boxShadow: '0 12px 32px rgba(0,0,0,0.4), 0 0 20px rgba(56, 189, 248, 0.12)',
+        transition: 'border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease, transform 0.22s ease',
       },
     });
 
@@ -285,11 +288,12 @@ export class UIController {
     wpmRow.appendChild(this.wpmValueEl);
     wpmRow.appendChild(wpmLabel);
 
-    // Stats line: Accuracy
+    // Stats line: Accuracy + Inline Boost Tag
     const statsRow = el('div', {
       style: {
         display: 'flex',
-        gap: '24px',
+        alignItems: 'center',
+        gap: '14px',
         fontSize: '13px',
         color: '#cbd5e1',
         fontWeight: '700',
@@ -297,7 +301,19 @@ export class UIController {
       },
     });
     this.accuracyValueEl = el('span', { textContent: 'ACCURACY: 100%' });
+    this.wpmBoostTagEl = el('span', {
+      textContent: '',
+      style: {
+        display: 'none',
+        padding: '2px 8px',
+        borderRadius: '999px',
+        fontSize: '10px',
+        fontWeight: '900',
+        letterSpacing: '1.2px',
+      },
+    });
     statsRow.appendChild(this.accuracyValueEl);
+    statsRow.appendChild(this.wpmBoostTagEl);
 
     // Sentence Progress Bar
     const progressBarBg = el('div', {
@@ -321,10 +337,10 @@ export class UIController {
     });
     progressBarBg.appendChild(this.progressBarFillEl);
 
-    topCenter.appendChild(wpmRow);
-    topCenter.appendChild(statsRow);
-    topCenter.appendChild(progressBarBg);
-    this.hudRoot.appendChild(topCenter);
+    this.wpmBoxEl.appendChild(wpmRow);
+    this.wpmBoxEl.appendChild(statsRow);
+    this.wpmBoxEl.appendChild(progressBarBg);
+    this.hudRoot.appendChild(this.wpmBoxEl);
 
     // ───────────────────────────────────────────────────────────────────────
     // TOP RIGHT: Controls (Pause, Sound)
@@ -356,7 +372,10 @@ export class UIController {
         backdropFilter: 'blur(8px)',
         transition: 'all 0.15s ease',
       },
-      onclick: () => this.onPauseClick && this.onPauseClick(),
+      onclick: (e) => {
+        e.currentTarget?.blur?.();
+        if (this.onPauseClick) this.onPauseClick();
+      },
     });
     pauseBtn.onmouseenter = () => pauseBtn.style.transform = 'scale(1.08)';
     pauseBtn.onmouseleave = () => pauseBtn.style.transform = 'scale(1)';
@@ -376,11 +395,44 @@ export class UIController {
         backdropFilter: 'blur(8px)',
         transition: 'all 0.15s ease',
       },
-      onclick: () => this._toggleSound(),
+      onclick: (e) => {
+        e.currentTarget?.blur?.();
+        this._toggleSound();
+      },
     });
     this.soundBtn.onmouseenter = () => this.soundBtn.style.transform = 'scale(1.08)';
     this.soundBtn.onmouseleave = () => this.soundBtn.style.transform = 'scale(1)';
 
+    this.leaveEndlessBtn = el('button', {
+      id: 'btn-hud-leave-endless',
+      textContent: 'LEAVE',
+      title: 'Leave Endless Run & View Summary',
+      style: {
+        display: 'none',
+        alignItems: 'center',
+        height: '44px',
+        padding: '0 16px',
+        borderRadius: '10px',
+        background: 'rgba(239, 68, 68, 0.22)',
+        border: '1px solid rgba(239, 68, 68, 0.55)',
+        color: '#fecaca',
+        fontFamily: FONT_ORBITRON,
+        fontSize: '12px',
+        fontWeight: '800',
+        letterSpacing: '1.5px',
+        cursor: 'pointer',
+        backdropFilter: 'blur(8px)',
+        transition: 'all 0.15s ease',
+      },
+      onclick: (e) => {
+        e.currentTarget?.blur?.();
+        if (this.onLeaveMatch) this.onLeaveMatch();
+      },
+    });
+    this.leaveEndlessBtn.onmouseenter = () => this.leaveEndlessBtn.style.transform = 'scale(1.05)';
+    this.leaveEndlessBtn.onmouseleave = () => this.leaveEndlessBtn.style.transform = 'scale(1)';
+
+    topRight.appendChild(this.leaveEndlessBtn);
     topRight.appendChild(pauseBtn);
     topRight.appendChild(this.soundBtn);
     this.hudRoot.appendChild(topRight);
@@ -433,34 +485,58 @@ export class UIController {
     this.typingContainerEl = el('div', {
       id: 'typing-box',
       style: {
+        position: 'relative',
         width: '100%',
-        maxWidth: '740px',
-        height: '68px',
-        maxHeight: '68px',
+        maxWidth: '780px',
+        height: '56px',
+        display: 'flex',
+        alignItems: 'center',
         overflow: 'hidden',
-        background: 'rgba(15, 23, 42, 0.78)',
-        border: '1px solid rgba(56, 189, 248, 0.35)',
-        borderRadius: '12px',
-        padding: '9px 22px',
-        backdropFilter: 'blur(14px)',
-        boxShadow: '0 8px 24px rgba(0,0,0,0.5), 0 0 16px rgba(56, 189, 248, 0.12)',
-        fontFamily: FONT_MONO,
-        fontSize: '20px',
-        lineHeight: '25px',
-        letterSpacing: '0.6px',
-        textAlign: 'left',
-        whiteSpace: 'pre-wrap',
-        wordBreak: 'break-word',
+        background: 'linear-gradient(180deg, rgba(11, 19, 40, 0.88) 0%, rgba(6, 11, 26, 0.94) 100%)',
+        border: '1px solid rgba(56, 189, 248, 0.42)',
+        borderRadius: '14px',
+        padding: '0 26px',
+        backdropFilter: 'blur(18px)',
+        boxShadow: '0 14px 36px rgba(0,0,0,0.55), 0 0 24px rgba(56, 189, 248, 0.14), inset 0 1px 0 rgba(255,255,255,0.10)',
         userSelect: 'none',
         transition: 'border-color 0.12s ease, box-shadow 0.12s ease',
       },
     });
 
+    this.typingViewportEl = el('div', {
+      style: {
+        width: '100%',
+        overflow: 'hidden',
+        position: 'relative',
+        WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%)',
+        maskImage: 'linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%)',
+      },
+    });
+
+    this.typingTrackEl = el('div', {
+      style: {
+        position: 'relative',
+        display: 'inline-block',
+        whiteSpace: 'nowrap',
+        fontFamily: FONT_MONO,
+        fontSize: '21px',
+        lineHeight: '32px',
+        letterSpacing: '0.8px',
+        textAlign: 'left',
+        willChange: 'transform',
+        transition: 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    });
+
+    this._trackOffsetPx = 0;
+    this._lastSentenceText = '';
+
     // 3 Visual states spans:
     this.typedSpan = el('span', {
       style: {
-        color: EMERALD,
-        textShadow: '0 0 10px rgba(16, 185, 129, 0.7)',
+        color: '#34d399',
+        opacity: '0.85',
+        textShadow: '0 0 10px rgba(16, 185, 129, 0.55)',
         fontWeight: '700',
       },
     });
@@ -468,25 +544,50 @@ export class UIController {
     this.cursorSpan = el('span', {
       style: {
         color: '#ffffff',
-        background: 'rgba(56, 189, 248, 0.38)',
+        background: 'rgba(56, 189, 248, 0.32)',
         borderBottom: `3px solid ${CYAN}`,
-        borderRadius: '3px',
-        padding: '1px 2px',
+        borderRadius: '5px',
+        padding: '2px 4px',
+        margin: '0 1px',
         fontWeight: '800',
-        boxShadow: '0 0 12px rgba(56, 189, 248, 0.8)',
+        boxShadow: '0 0 14px rgba(56, 189, 248, 0.75)',
       },
     });
 
     this.remainingSpan = el('span', {
       style: {
-        color: '#94a3b8',
-        fontWeight: '400',
+        color: '#e2e8f0',
+        fontWeight: '500',
       },
     });
 
-    this.typingContainerEl.appendChild(this.typedSpan);
-    this.typingContainerEl.appendChild(this.cursorSpan);
-    this.typingContainerEl.appendChild(this.remainingSpan);
+    this.typingTrackEl.appendChild(this.typedSpan);
+    this.typingTrackEl.appendChild(this.cursorSpan);
+    this.typingTrackEl.appendChild(this.remainingSpan);
+    this.typingViewportEl.appendChild(this.typingTrackEl);
+    this.typingContainerEl.appendChild(this.typingViewportEl);
+
+    const boxProgressBg = el('div', {
+      style: {
+        position: 'absolute',
+        left: '0',
+        right: '0',
+        bottom: '0',
+        height: '3px',
+        background: 'rgba(255, 255, 255, 0.06)',
+      },
+    });
+    this.boxProgressFillEl = el('div', {
+      style: {
+        width: '0%',
+        height: '100%',
+        background: 'linear-gradient(90deg, #38bdf8, #10b981)',
+        transition: 'width 0.12s ease-out',
+        boxShadow: '0 0 8px rgba(56, 189, 248, 0.7)',
+      },
+    });
+    boxProgressBg.appendChild(this.boxProgressFillEl);
+    this.typingContainerEl.appendChild(boxProgressBg);
 
     const hintEl = el('div', {
       textContent: 'TYPE SHORT EASY WORDS • STREAKS UNLOCK MULTI-LEVEL NITRO BOOST',
@@ -499,6 +600,27 @@ export class UIController {
       },
     });
 
+    this.zoneBannerEl = el('div', {
+      id: 'zone-banner',
+      style: {
+        display: 'none',
+        alignItems: 'center',
+        gap: '8px',
+        padding: '5px 18px',
+        background: 'linear-gradient(90deg, rgba(16, 185, 129, 0.92), rgba(56, 189, 248, 0.92))',
+        border: '1px solid #a7f3d0',
+        borderRadius: '20px',
+        boxShadow: '0 0 18px rgba(16, 185, 129, 0.7)',
+        color: '#020617',
+        fontFamily: FONT_ORBITRON,
+        fontSize: '11px',
+        fontWeight: '900',
+        letterSpacing: '2px',
+        textTransform: 'uppercase',
+      },
+    });
+
+    typingRibbonWrapper.appendChild(this.zoneBannerEl);
     typingRibbonWrapper.appendChild(this.boostBannerEl);
     typingRibbonWrapper.appendChild(this.typingContainerEl);
     typingRibbonWrapper.appendChild(hintEl);
@@ -578,7 +700,9 @@ export class UIController {
       initialMapId: this.selectedMapId,
       onQuickMatch: () => this.onQuickMatch && this.onQuickMatch(),
       onPlaySolo: () => this.onPlay && this.onPlay(),
+      onPlayEndless: () => this.onPlayEndless && this.onPlayEndless(),
       onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
+      onOpenGarage: () => this.showGarage(),
       onSelectCar: (carId, paintHex) => {
         this.selectedCarId = carId;
         this.selectedPaintHex = paintHex;
@@ -594,10 +718,50 @@ export class UIController {
     this.profilePillEl = this.homeView.profilePillEl;
     this.previewCanvas = this.homeView.previewCanvas;
     this.container.appendChild(this.menuOverlay);
+
+    this.garageView = buildGarageOverlay({
+      initialCarId: this.selectedCarId,
+      initialPaintHex: this.selectedPaintHex,
+      onSelectCar: (carId, paintHex) => {
+        this.selectedCarId = carId;
+        this.selectedPaintHex = paintHex;
+        if (this.homeView && this.homeView.setCarSelection) {
+          this.homeView.setCarSelection(carId, paintHex);
+        }
+        if (this.onSelectCar) this.onSelectCar(carId, paintHex);
+      },
+      onBackHome: () => this.hideGarage(),
+      onRaceNow: () => {
+        this.hideGarage();
+        if (this.onQuickMatch) this.onQuickMatch();
+      },
+    });
+    this.garageOverlay = this.garageView.el;
+    this.garagePreviewCanvas = this.garageView.showroomCanvas;
+    this.container.appendChild(this.garageOverlay);
   }
 
   getPreviewCanvas() {
     return this.previewCanvas || null;
+  }
+
+  getGaragePreviewCanvas() {
+    return this.garagePreviewCanvas || null;
+  }
+
+  showGarage() {
+    if (this.garageView && this.garageView.setSelectedCar) {
+      this.garageView.setSelectedCar(this.selectedCarId, this.selectedPaintHex);
+    }
+    if (this.garageOverlay) this.garageOverlay.style.display = 'flex';
+  }
+
+  hideGarage() {
+    if (this.garageOverlay) this.garageOverlay.style.display = 'none';
+  }
+
+  isGarageOpen() {
+    return Boolean(this.garageOverlay && this.garageOverlay.style.display !== 'none');
   }
 
   setSelectedMap(mapId) {
@@ -612,8 +776,8 @@ export class UIController {
   }
 
   setCarThumbnails(thumbsMap) {
-    if (this.homeView && this.homeView.setCarThumbnails) {
-      this.homeView.setCarThumbnails(thumbsMap);
+    if (this.garageView && this.garageView.setCarThumbnails) {
+      this.garageView.setCarThumbnails(thumbsMap);
     }
   }
 
@@ -829,6 +993,7 @@ export class UIController {
         justifyContent: 'center',
         pointerEvents: 'auto',
         gap: '20px',
+        zIndex: '150',
       },
     });
 
@@ -940,6 +1105,7 @@ export class UIController {
         overflowY: 'auto',
         padding: '24px 16px',
         gap: '20px',
+        zIndex: '160',
       },
     });
 
@@ -1041,16 +1207,52 @@ export class UIController {
     if (this.hudRoot) this.hudRoot.style.display = 'none';
   }
 
-  showPause(isOnline = false) {
+  setEndlessHUD(enabled) {
+    this._isEndlessHUD = Boolean(enabled);
+    if (this.leaveEndlessBtn) {
+      this.leaveEndlessBtn.style.display = enabled ? 'inline-flex' : 'none';
+    }
+    if (this.posLabelEl) {
+      this.posLabelEl.textContent = enabled ? 'MODE' : 'POSITION';
+    }
+    if (this.finishDistLabelEl) {
+      this.finishDistLabelEl.textContent = enabled ? 'DISTANCE' : 'FINISH DISTANCE';
+    }
+    if (enabled && this.positionBadgeEl) {
+      this.positionBadgeEl.textContent = '♾️ SOLO';
+      this.positionBadgeEl.style.color = EMERALD;
+      this.positionBadgeEl.style.textShadow = `0 0 12px ${EMERALD}88`;
+    }
+  }
+
+  showZoneBanner(mapId, distanceM = 0) {
+    if (!this.zoneBannerEl) return;
+    const names = {
+      nightcity: '🌆 NIGHT CITY',
+      forest: '🌲 REDWOOD FOREST',
+      alpine: '🏔️ ALPINE PASS',
+    };
+    const label = names[mapId] || mapId.toUpperCase();
+    this.zoneBannerEl.textContent = `🗺️ ${Math.round(distanceM)}M — ${label}`;
+    this.zoneBannerEl.style.display = 'flex';
+    clearTimeout(this._zoneBannerTimeout);
+    this._zoneBannerTimeout = setTimeout(() => {
+      if (this.zoneBannerEl) this.zoneBannerEl.style.display = 'none';
+    }, 2400);
+  }
+
+  showPause(isOnline = false, isEndless = false) {
     if (!this.pauseOverlay) return;
     if (this.pauseLiveNoticeEl) {
       this.pauseLiveNoticeEl.style.display = isOnline ? 'block' : 'none';
     }
     if (this.pauseLeaveBtn) {
-      this.pauseLeaveBtn.style.display = isOnline ? 'inline-block' : 'none';
+      this.pauseLeaveBtn.style.display = (isOnline || isEndless) ? 'inline-block' : 'none';
+      this.pauseLeaveBtn.textContent = isEndless ? 'LEAVE ENDLESS RUN' : 'LEAVE MATCH';
     }
     if (this.pauseRestartBtn) {
       this.pauseRestartBtn.style.display = isOnline ? 'none' : 'inline-block';
+      this.pauseRestartBtn.textContent = isEndless ? 'RESTART RUN' : 'RESTART RACE';
     }
     this.pauseOverlay.style.display = 'flex';
   }
@@ -1062,24 +1264,30 @@ export class UIController {
   showFinish(stats = {}) {
     if (!this.finishOverlay) return;
 
-    // Header based on placement/position
-    const pos = stats.position !== undefined ? stats.position : (stats.placement || 1);
-    if (pos === 1 || String(pos).includes('1')) {
-      this.finishPlacementHeader.textContent = '🏆 1st PLACE - RACE WINNER!';
-      this.finishPlacementHeader.style.color = GOLD;
-      this.finishPlacementHeader.style.textShadow = `0 0 30px ${GOLD}88`;
-    } else if (pos === 2 || String(pos).includes('2')) {
-      this.finishPlacementHeader.textContent = '🥈 2nd PLACE';
-      this.finishPlacementHeader.style.color = SILVER;
-      this.finishPlacementHeader.style.textShadow = `0 0 30px ${SILVER}88`;
-    } else if (pos === 3 || String(pos).includes('3')) {
-      this.finishPlacementHeader.textContent = '🥉 3rd PLACE';
-      this.finishPlacementHeader.style.color = BRONZE;
-      this.finishPlacementHeader.style.textShadow = `0 0 30px ${BRONZE}88`;
+    // Header based on placement/position or Endless Mode
+    if (stats.isEndless) {
+      this.finishPlacementHeader.textContent = '♾️ ENDLESS RUN COMPLETE';
+      this.finishPlacementHeader.style.color = EMERALD;
+      this.finishPlacementHeader.style.textShadow = `0 0 30px ${EMERALD}88`;
     } else {
-      this.finishPlacementHeader.textContent = `${pos}th PLACE`;
-      this.finishPlacementHeader.style.color = '#94a3b8';
-      this.finishPlacementHeader.style.textShadow = '0 0 20px rgba(148, 163, 184, 0.5)';
+      const pos = stats.position !== undefined ? stats.position : (stats.placement || 1);
+      if (pos === 1 || String(pos).includes('1')) {
+        this.finishPlacementHeader.textContent = '🏆 1st PLACE - RACE WINNER!';
+        this.finishPlacementHeader.style.color = GOLD;
+        this.finishPlacementHeader.style.textShadow = `0 0 30px ${GOLD}88`;
+      } else if (pos === 2 || String(pos).includes('2')) {
+        this.finishPlacementHeader.textContent = '🥈 2nd PLACE';
+        this.finishPlacementHeader.style.color = SILVER;
+        this.finishPlacementHeader.style.textShadow = `0 0 30px ${SILVER}88`;
+      } else if (pos === 3 || String(pos).includes('3')) {
+        this.finishPlacementHeader.textContent = '🥉 3rd PLACE';
+        this.finishPlacementHeader.style.color = BRONZE;
+        this.finishPlacementHeader.style.textShadow = `0 0 30px ${BRONZE}88`;
+      } else {
+        this.finishPlacementHeader.textContent = `${pos}th PLACE`;
+        this.finishPlacementHeader.style.color = '#94a3b8';
+        this.finishPlacementHeader.style.textShadow = '0 0 20px rgba(148, 163, 184, 0.5)';
+      }
     }
 
     this.finishStatsContainer.innerHTML = '';
@@ -1088,15 +1296,17 @@ export class UIController {
     const avgWpmVal = stats.avgWpm !== undefined ? stats.avgWpm.toFixed(1) : '0.0';
     const peakWpmVal = stats.peakWpm !== undefined ? stats.peakWpm.toFixed(1) : '0.0';
     const accuracyVal = stats.accuracy !== undefined ? `${stats.accuracy.toFixed(1)}%` : '100%';
-    const totalWordsVal = stats.wordsTyped !== undefined ? `${stats.wordsTyped} / ${stats.totalWords || stats.wordsTyped}` : (stats.totalWords || '60');
+    const totalWordsVal = stats.isEndless
+      ? `${stats.wordsTyped ?? 0}`
+      : (stats.wordsTyped !== undefined ? `${stats.wordsTyped} / ${stats.totalWords || stats.wordsTyped}` : (stats.totalWords || '60'));
 
     const statItems = [
-      { label: 'FINISH TIME', value: finishTimeStr, color: CYAN },
+      { label: stats.isEndless ? 'RUN TIME' : 'FINISH TIME', value: finishTimeStr, color: CYAN },
       { label: 'AVERAGE WPM', value: avgWpmVal, color: '#f8fafc' },
       { label: 'PEAK WPM', value: peakWpmVal, color: EMERALD },
       { label: 'ACCURACY', value: accuracyVal, color: '#f8fafc' },
       { label: 'TOTAL WORDS TYPED', value: `${totalWordsVal}`, color: '#cbd5e1' },
-      { label: 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance || 1250)} M`, color: '#cbd5e1' },
+      { label: stats.isEndless ? 'DISTANCE TRAVELED' : 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance ?? (stats.isEndless ? 0 : 1250))} M`, color: '#cbd5e1' },
     ];
 
     statItems.forEach(item => {
@@ -1168,11 +1378,28 @@ export class UIController {
   }
 
   // -------------------------------------------------------------------------
-  // Update Live Sentence Text (Static & Normal Layout Like Typing Websites)
-  // Words remain fixed in place without sliding; the cursor advances across them!
+  // Update Live Sentence Text (Single-Line Tape with Smooth Chunk Sliding)
+  // Shows one clean line; when 2-3 words remain, smoothly slides new words in!
   // -------------------------------------------------------------------------
   updateSentenceText(sentence, charIndex) {
     if (!this.typedSpan || !this.cursorSpan || !this.remainingSpan) return;
+
+    const isNewSentence = (sentence !== this._lastSentenceText) || (charIndex === 0 && this._trackOffsetPx > 0);
+    if (isNewSentence) {
+      this._lastSentenceText = sentence;
+      this._trackOffsetPx = 0;
+      if (this.typingTrackEl) {
+        this.typingTrackEl.style.transition = 'none';
+        this.typingTrackEl.style.transform = 'translateX(0px)';
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            if (this.typingTrackEl) {
+              this.typingTrackEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+            }
+          });
+        }
+      }
+    }
 
     const typedPart = sentence.slice(0, charIndex);
     const cursorChar = charIndex < sentence.length ? sentence[charIndex] : '';
@@ -1188,49 +1415,104 @@ export class UIController {
 
     this.remainingSpan.textContent = remainingPart;
 
-    // Smooth discrete vertical auto-scroll only when advancing past line 2
-    if (this.typingContainerEl && this.cursorSpan) {
-      const cursorOffsetTop = this.cursorSpan.offsetTop;
-      const singleLineH = 25;
-      if (cursorOffsetTop > singleLineH + 14) {
-        this.typingContainerEl.scrollTop = cursorOffsetTop - 10;
-      } else {
-        this.typingContainerEl.scrollTop = 0;
+    // Smoothly slide track left when cursor approaches the last 2-3 visible words
+    if (this.typingViewportEl && this.typingTrackEl && this.cursorSpan) {
+      const viewportWidth = this.typingViewportEl.clientWidth;
+      const cursorLeft = this.cursorSpan.offsetLeft;
+      const visibleX = cursorLeft - this._trackOffsetPx;
+
+      // Trigger slide when cursor is within ~2-3 words (~200px) of the right edge
+      if (viewportWidth > 120 && visibleX > viewportWidth - 200) {
+        const maxScroll = Math.max(0, this.typingTrackEl.scrollWidth - viewportWidth);
+        const nextOffset = Math.min(maxScroll, Math.max(0, cursorLeft - 42));
+        if (nextOffset > this._trackOffsetPx) {
+          this._trackOffsetPx = nextOffset;
+          this.typingTrackEl.style.transform = `translateX(-${this._trackOffsetPx}px)`;
+        }
       }
     }
 
-    // Update progress bar
-    if (this.progressBarFillEl && sentence.length > 0) {
-      const pct = Math.min(100, (charIndex / sentence.length) * 100);
+    // Update progress bars (HUD + Type Box bottom hairline)
+    const pct = sentence.length > 0 ? Math.min(100, (charIndex / sentence.length) * 100) : 0;
+    if (this.progressBarFillEl) {
       this.progressBarFillEl.style.width = `${pct}%`;
+    }
+    if (this.boxProgressFillEl) {
+      this.boxProgressFillEl.style.width = `${pct}%`;
     }
   }
 
   showBoostBanner(level = 1, durationSec = 3.0) {
-    if (!this.boostBannerEl) return;
-    this.boostBannerEl.style.display = 'flex';
+    // Keep the separate floating banner hidden; light up the WPM box instead!
+    if (this.boostBannerEl) {
+      this.boostBannerEl.style.display = 'none';
+    }
+    if (!this.wpmBoxEl) return;
 
     if (level === 1) {
-      this.boostBannerEl.innerHTML = '⚡ LEVEL 1: TURBO CHARGE!';
-      this.boostBannerEl.style.background = 'linear-gradient(90deg, rgba(14, 165, 233, 0.92), rgba(56, 189, 248, 0.92))';
-      this.boostBannerEl.style.boxShadow = '0 0 16px rgba(56, 189, 248, 0.8), 0 0 30px rgba(14, 165, 233, 0.6)';
-      this.boostBannerEl.style.borderColor = '#38bdf8';
+      this.wpmBoxEl.style.borderColor = '#38bdf8';
+      this.wpmBoxEl.style.background = 'rgba(14, 42, 74, 0.92)';
+      this.wpmBoxEl.style.boxShadow = '0 12px 36px rgba(0,0,0,0.45), 0 0 36px rgba(56, 189, 248, 0.58), inset 0 0 20px rgba(56, 189, 248, 0.2)';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.03)';
+      if (this.wpmValueEl) {
+        this.wpmValueEl.style.color = '#7dd3fc';
+        this.wpmValueEl.style.textShadow = '0 0 24px rgba(56, 189, 248, 0.95)';
+      }
+      if (this.wpmBoostTagEl) {
+        this.wpmBoostTagEl.textContent = '⚡ TURBO';
+        this.wpmBoostTagEl.style.display = 'inline-block';
+        this.wpmBoostTagEl.style.background = 'rgba(56, 189, 248, 0.22)';
+        this.wpmBoostTagEl.style.border = '1px solid #38bdf8';
+        this.wpmBoostTagEl.style.color = '#e0f2fe';
+      }
     } else if (level === 2) {
-      this.boostBannerEl.innerHTML = '🔥 LEVEL 2: TWIN NITRO SURGE! 🔥';
-      this.boostBannerEl.style.background = 'linear-gradient(90deg, rgba(239, 68, 68, 0.92), rgba(245, 158, 11, 0.92))';
-      this.boostBannerEl.style.boxShadow = '0 0 18px rgba(239, 68, 68, 0.85), 0 0 35px rgba(245, 158, 11, 0.7)';
-      this.boostBannerEl.style.borderColor = '#ffea00';
+      this.wpmBoxEl.style.borderColor = '#f59e0b';
+      this.wpmBoxEl.style.background = 'rgba(58, 24, 14, 0.92)';
+      this.wpmBoxEl.style.boxShadow = '0 12px 38px rgba(0,0,0,0.48), 0 0 42px rgba(245, 158, 11, 0.65), inset 0 0 24px rgba(239, 68, 68, 0.24)';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.05)';
+      if (this.wpmValueEl) {
+        this.wpmValueEl.style.color = '#fbbf24';
+        this.wpmValueEl.style.textShadow = '0 0 26px rgba(245, 158, 11, 0.95)';
+      }
+      if (this.wpmBoostTagEl) {
+        this.wpmBoostTagEl.textContent = '🔥 TWIN NITRO';
+        this.wpmBoostTagEl.style.display = 'inline-block';
+        this.wpmBoostTagEl.style.background = 'rgba(245, 158, 11, 0.25)';
+        this.wpmBoostTagEl.style.border = '1px solid #fbbf24';
+        this.wpmBoostTagEl.style.color = '#fef3c7';
+      }
     } else {
-      this.boostBannerEl.innerHTML = '💥 LEVEL 3: HYPER OVERDRIVE! 💥';
-      this.boostBannerEl.style.background = 'linear-gradient(90deg, rgba(168, 85, 247, 0.95), rgba(236, 72, 153, 0.95), rgba(245, 158, 11, 0.95))';
-      this.boostBannerEl.style.boxShadow = '0 0 24px rgba(168, 85, 247, 0.9), 0 0 45px rgba(236, 72, 153, 0.8)';
-      this.boostBannerEl.style.borderColor = '#f43f5e';
+      this.wpmBoxEl.style.borderColor = '#e879f9';
+      this.wpmBoxEl.style.background = 'rgba(48, 14, 64, 0.94)';
+      this.wpmBoxEl.style.boxShadow = '0 12px 42px rgba(0,0,0,0.5), 0 0 48px rgba(168, 85, 247, 0.78), 0 0 24px rgba(236, 72, 153, 0.6), inset 0 0 26px rgba(168, 85, 247, 0.3)';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.07)';
+      if (this.wpmValueEl) {
+        this.wpmValueEl.style.color = '#f472b6';
+        this.wpmValueEl.style.textShadow = '0 0 28px rgba(236, 72, 153, 0.95)';
+      }
+      if (this.wpmBoostTagEl) {
+        this.wpmBoostTagEl.textContent = '💥 HYPER OVERDRIVE';
+        this.wpmBoostTagEl.style.display = 'inline-block';
+        this.wpmBoostTagEl.style.background = 'rgba(236, 72, 153, 0.28)';
+        this.wpmBoostTagEl.style.border = '1px solid #f472b6';
+        this.wpmBoostTagEl.style.color = '#fdf2f8';
+      }
     }
 
     clearTimeout(this._boostTimeout);
     this._boostTimeout = setTimeout(() => {
-      if (this.boostBannerEl) {
-        this.boostBannerEl.style.display = 'none';
+      if (this.wpmBoxEl) {
+        this.wpmBoxEl.style.borderColor = 'rgba(56, 189, 248, 0.25)';
+        this.wpmBoxEl.style.background = BG_PANEL;
+        this.wpmBoxEl.style.boxShadow = '0 12px 32px rgba(0,0,0,0.4), 0 0 20px rgba(56, 189, 248, 0.12)';
+        this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1)';
+      }
+      if (this.wpmValueEl) {
+        this.wpmValueEl.style.color = '#38bdf8';
+        this.wpmValueEl.style.textShadow = '0 0 16px rgba(56, 189, 248, 0.6)';
+      }
+      if (this.wpmBoostTagEl) {
+        this.wpmBoostTagEl.style.display = 'none';
       }
     }, durationSec * 1000);
   }
@@ -1261,6 +1543,7 @@ export class UIController {
     finishDistanceM = 0,
     distanceM = 0,
     timeRemainingSec = undefined,
+    isEndless = false,
   } = {}) {
     if (this.wpmValueEl) {
       this.wpmValueEl.textContent = Math.round(liveWpm);
@@ -1283,34 +1566,44 @@ export class UIController {
 
     // 2. Words Counter
     if (this.wordsCounterValueEl) {
-      this.wordsCounterValueEl.textContent = `${wordsTyped} / ${totalWords}`;
+      this.wordsCounterValueEl.textContent = isEndless
+        ? `${wordsTyped} WORDS`
+        : `${wordsTyped} / ${totalWords}`;
     }
 
-    // 3. Position Badge
+    // 3. Position Badge (or Endless Mode indicator)
     if (this.positionBadgeEl) {
-      let posText = '1st';
-      let posColor = GOLD;
-      if (position === 1 || position === '1st') {
-        posText = '1st';
-        posColor = GOLD;
-      } else if (position === 2 || position === '2nd') {
-        posText = '2nd';
-        posColor = SILVER;
-      } else if (position === 3 || position === '3rd') {
-        posText = '3rd';
-        posColor = BRONZE;
+      if (isEndless) {
+        this.positionBadgeEl.textContent = '♾️ SOLO';
+        this.positionBadgeEl.style.color = EMERALD;
+        this.positionBadgeEl.style.textShadow = `0 0 12px ${EMERALD}88`;
       } else {
-        posText = typeof position === 'number' ? `${position}th` : position;
-        posColor = '#94a3b8';
+        let posText = '1st';
+        let posColor = GOLD;
+        if (position === 1 || position === '1st') {
+          posText = '1st';
+          posColor = GOLD;
+        } else if (position === 2 || position === '2nd') {
+          posText = '2nd';
+          posColor = SILVER;
+        } else if (position === 3 || position === '3rd') {
+          posText = '3rd';
+          posColor = BRONZE;
+        } else {
+          posText = typeof position === 'number' ? `${position}th` : position;
+          posColor = '#94a3b8';
+        }
+        this.positionBadgeEl.textContent = posText;
+        this.positionBadgeEl.style.color = posColor;
+        this.positionBadgeEl.style.textShadow = `0 0 12px ${posColor}88`;
       }
-      this.positionBadgeEl.textContent = posText;
-      this.positionBadgeEl.style.color = posColor;
-      this.positionBadgeEl.style.textShadow = `0 0 12px ${posColor}88`;
     }
 
-    // 4. Finish Distance
+    // 4. Finish Distance (or Distance Traveled in Endless)
     if (this.finishDistanceValueEl) {
-      const dist = Math.max(0, Math.round(finishDistanceM));
+      const dist = isEndless
+        ? Math.max(0, Math.round(distanceM))
+        : Math.max(0, Math.round(finishDistanceM));
       this.finishDistanceValueEl.textContent = `${dist} M`;
     }
   }

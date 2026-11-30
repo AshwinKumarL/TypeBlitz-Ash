@@ -23,7 +23,10 @@ export class Game {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
     this.state = 'MENU'; // 'MENU' | 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'FINISHED'
-    this.mode = 'SOLO';  // 'SOLO' | 'ONLINE'
+    this.mode = 'SOLO';  // 'SOLO' | 'ONLINE' | 'ENDLESS'
+    this.endlessMapOrder = ['nightcity', 'forest', 'alpine'];
+    this.endlessStartMapIndex = 0;
+    this.endlessLastZoneIndex = 0;
 
     // Race Timing & Progress
     this.elapsedTimeSec = 0;
@@ -76,10 +79,12 @@ export class Game {
     this.typingEngine = new TypingEngine();
     this.wpmCalc = new WPMCalculator(3.5);
 
-    // 9. Modern UI Controller + Hero 3D Car Turntable Showcase
+    // 9. Modern UI Controller + Hero 3D Car Turntable Showcase + Garage Showroom
     this.ui = new UIController();
     const previewCanvas = this.ui.getPreviewCanvas();
     this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas) : null;
+    const garageCanvas = this.ui.getGaragePreviewCanvas ? this.ui.getGaragePreviewCanvas() : null;
+    this.garagePreview = garageCanvas ? new CarPreviewShowcase(garageCanvas) : null;
 
     // 10. Timer
     this.timer = new THREE.Timer();
@@ -232,6 +237,7 @@ export class Game {
     const picked = maps[Math.floor(Math.random() * maps.length)];
     this.currentMapId = picked;
     this.world.setMap(picked);
+    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(picked);
     this.ui.setSelectedMap(picked);
     return picked;
   }
@@ -280,6 +286,9 @@ export class Game {
     }
     if (this.carPreview) {
       this.carPreview.setCar(def, paintHex);
+    }
+    if (this.garagePreview) {
+      this.garagePreview.setCar(def, paintHex);
     }
   }
 
@@ -436,16 +445,25 @@ export class Game {
   // -------------------------------------------------------------------------
   _setupUIHooks() {
     this.ui.onPlay = () => this.startGame();
+    this.ui.onPlayEndless = () => this.startEndlessGame();
     this.ui.onQuickMatch = () => this.enterQuickMatch();
     this.ui.onStartNow = () => this.network.startNow();
     this.ui.onCancelQueue = () => this.cancelQuickMatch();
     this.ui.onRetryQueue = () => this.enterQuickMatch();
-    this.ui.onLeaveMatch = () => this.leaveOnlineMatch();
+    this.ui.onLeaveMatch = () => {
+      if (this.mode === 'ENDLESS') {
+        this.leaveEndlessGame();
+      } else {
+        this.leaveOnlineMatch();
+      }
+    };
     this.ui.onReturnHome = () => this.returnToHome();
     this.ui.onResume = () => this.resumeGame();
     this.ui.onRestart = () => {
       if (this.mode === 'ONLINE') {
         this.enterQuickMatch();
+      } else if (this.mode === 'ENDLESS') {
+        this.startEndlessGame();
       } else {
         this.restartGame();
       }
@@ -461,6 +479,7 @@ export class Game {
     this.ui.onSelectMap = (mapId) => {
       this.currentMapId = mapId;
       this.world.setMap(mapId);
+      if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(mapId);
       this.ui.setSelectedMap(mapId);
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('ttd_selected_map', mapId);
@@ -514,7 +533,8 @@ export class Game {
     this.network.onQueueUpdate = (msg) => {
       this.state = 'LOBBY';
       this.ui.hideConnectionNotice();
-      this.ui.hideMenu();
+      this.ui.hideGarage();
+    this.ui.hideMenu();
       this.ui.hideFinish();
       this.ui.showLobby();
       this.ui.updateLobby(msg);
@@ -536,11 +556,15 @@ export class Game {
       this.audio.init();
       this.ui.hideConnectionNotice();
       this.ui.hideLobby();
+      this.ui.hideGarage();
       this.ui.hideMenu();
       this.ui.hideFinish();
 
       this.currentMapId = msg.mapId || 'alpine';
+      this.world.setEndlessMode(false);
+      this.ui.setEndlessHUD(false);
       this.world.setMap(this.currentMapId);
+      if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
       this.ui.setSelectedMap(this.currentMapId);
 
       this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = false; });
@@ -566,7 +590,9 @@ export class Game {
     this.network.onCountdown = (val) => {
       if (val > 0) {
         this.ui.showCountdown(val);
-        this.audio.playKeyClick(false);
+        if (this.audio.playCountdownBeep) {
+          this.audio.playCountdownBeep(false);
+        }
       } else {
         this.ui.showCountdown(0);
         setTimeout(() => this.ui.hideCountdown(), 700);
@@ -578,7 +604,9 @@ export class Game {
         this.wpmCalc.start(this.sessionStartTime);
         this.typingEngine.setActive(true);
         this.audio.startEngine();
-        this.audio.playBoostSound(1);
+        if (this.audio.playCountdownBeep) {
+          this.audio.playCountdownBeep(true);
+        }
       }
     };
 
@@ -612,7 +640,8 @@ export class Game {
       }
 
       this.ui.hideLobby();
-      this.ui.hideMenu();
+      this.ui.hideGarage();
+    this.ui.hideMenu();
       this.ui.hideFinish();
       this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = false; });
 
@@ -694,6 +723,7 @@ export class Game {
     this.mode = 'ONLINE';
     this.state = 'LOBBY';
     this.raceLogged = false;
+    this.ui.hideGarage();
     this.ui.hideMenu();
     this.ui.hideFinish();
     this.ui.hidePause();
@@ -786,23 +816,101 @@ export class Game {
 
     const mapToUse = this.currentMapId || 'nightcity';
     this.currentMapId = mapToUse;
+    this.world.setEndlessMode(false);
+    this.ui.setEndlessHUD(false);
     this.world.setMap(mapToUse);
+    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(mapToUse);
     this.ui.setSelectedMap(mapToUse);
     this.setupRandomRaceFleet();
     this.car.reset(PLAYER_LANE_X);
     this.world.reset();
     this.chaseCamera.snap();
 
+    this.typingEngine.reset();
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
+    this.wpmCalc.reset();
     this.wpmCalc.start(this.sessionStartTime);
     this.botManager.reset();
 
+    this.ui.hideGarage();
     this.ui.hideMenu();
     this.ui.hidePause();
     this.ui.hideFinish();
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), this.typingEngine.getCharIndex());
+  }
+
+  startEndlessGame() {
+    this.mode = 'ENDLESS';
+    this.raceLogged = false;
+    this.remoteRacers.clear();
+    // No bots in Endless Mode!
+    this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = false; });
+    this.ui.updateNameplates([]);
+
+    this.audio.init();
+    this.audio.startEngine();
+
+    this.state = 'PLAYING';
+    this.elapsedTimeSec = 0;
+    this.sessionStartTime = performance.now();
+
+    const startMap = this.currentMapId || 'nightcity';
+    this.currentMapId = startMap;
+    this.endlessStartMapIndex = Math.max(0, this.endlessMapOrder.indexOf(startMap));
+    this.endlessLastZoneIndex = 0;
+
+    this.world.setEndlessMode(true);
+    this.world.setMap(startMap);
+    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(startMap);
+    this.ui.setSelectedMap(startMap);
+
+    this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
+    this.car.reset(PLAYER_LANE_X);
+    this.world.reset();
+    this.chaseCamera.snap();
+    this.speedEffects.reset();
+
+    this.typingEngine.reset();
+    this.typingEngine.isRaceMode = false; // Endless continuous passages!
+    this.typingEngine.setActive(true);
+    this.wpmCalc.reset();
+    this.wpmCalc.start(this.sessionStartTime);
+
+    this.ui.hideGarage();
+    this.ui.hideMenu();
+    this.ui.hidePause();
+    this.ui.hideFinish();
+    this.ui.setEndlessHUD(true);
+    this.ui.showHUD();
+    this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
+  }
+
+  leaveEndlessGame() {
+    if (this.mode !== 'ENDLESS') return;
+    this.state = 'FINISHED';
+    this.typingEngine.setActive(false);
+    this.audio.updateEngine(0, false);
+
+    const now = performance.now();
+    const avgWpm = this.wpmCalc.getAverageWpm(now);
+    const peakWpm = this.wpmCalc.getPeakWpm();
+    const accuracy = this.wpmCalc.getAccuracy();
+    const progress = this.typingEngine.getProgress();
+
+    this.ui.hidePause();
+    this.ui.hideHUD();
+    this.ui.showFinish({
+      isEndless: true,
+      finishTimeSec: this.elapsedTimeSec,
+      avgWpm,
+      peakWpm,
+      accuracy,
+      wordsTyped: progress.wordsTyped,
+      totalWords: progress.wordsTyped,
+      distance: this.car.position.z,
+    });
   }
 
   togglePause() {
@@ -818,7 +926,7 @@ export class Game {
     this.state = 'PAUSED';
     this.typingEngine.setActive(false);
     this.audio.updateEngine(0, false);
-    this.ui.showPause(this.mode === 'ONLINE');
+    this.ui.showPause(this.mode === 'ONLINE', this.mode === 'ENDLESS');
   }
 
   resumeGame() {
@@ -832,6 +940,7 @@ export class Game {
   }
 
   restartGame() {
+    this.mode = 'SOLO';
     this.state = 'PLAYING';
     this.raceLogged = false;
     this.elapsedTimeSec = 0;
@@ -839,11 +948,15 @@ export class Game {
 
     const mapToUse = this.currentMapId || 'nightcity';
     this.currentMapId = mapToUse;
+    this.world.setEndlessMode(false);
+    this.ui.setEndlessHUD(false);
     this.world.setMap(mapToUse);
+    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(mapToUse);
     this.ui.setSelectedMap(mapToUse);
     this.setupRandomRaceFleet();
 
     this.car.reset(PLAYER_LANE_X);
+    this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = true; });
     this.botManager.reset();
     this.world.reset();
     this.chaseCamera.snap();
@@ -855,6 +968,7 @@ export class Game {
     this.wpmCalc.reset();
     this.wpmCalc.start(this.sessionStartTime);
 
+    this.ui.hideGarage();
     this.ui.hideMenu();
     this.ui.hidePause();
     this.ui.hideFinish();
@@ -985,6 +1099,9 @@ export class Game {
       if (this.carPreview && this.state === 'MENU') {
         this.carPreview.render(dt);
       }
+      if (this.garagePreview && this.state === 'MENU' && this.ui.isGarageOpen && this.ui.isGarageOpen()) {
+        this.garagePreview.render(dt);
+      }
     } else if (this.state === 'COUNTDOWN') {
       this.chaseCamera.update(dt, 0);
       this.ui.updateNameplates(
@@ -1040,7 +1157,7 @@ export class Game {
       const playerZ = this.car.position.z;
       const speedKmh = this.car.getSpeedKmh();
 
-      // 4. Update Opponents (Online Remote Racers vs Solo Bots)
+      // 4. Update Opponents (Online Remote Racers vs Solo Bots; none in Endless Mode)
       let rank = 1;
       if (this.mode === 'ONLINE') {
         this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects);
@@ -1060,9 +1177,29 @@ export class Game {
             isStumbling: Math.abs(this.car.suspensionPitch || 0) > 0.01,
           });
         }
-      } else {
+      } else if (this.mode === 'SOLO') {
         this.botManager.update(dt, this.elapsedTimeSec, true, playerZ, this.car.speed, liveWpm, this.speedEffects);
         rank = this.botManager.getLiveRank(playerZ);
+      }
+
+      // 5. Endless Mode: Smoothly blend into next biome every 400m
+      if (this.mode === 'ENDLESS') {
+        const biomeLengthM = 400;
+        const zoneIndex = Math.floor(Math.max(0, playerZ) / biomeLengthM);
+        if (zoneIndex !== this.endlessLastZoneIndex) {
+          this.endlessLastZoneIndex = zoneIndex;
+          const nextMapId = this.endlessMapOrder[(this.endlessStartMapIndex + zoneIndex) % this.endlessMapOrder.length];
+          if (nextMapId !== this.currentMapId) {
+            this.currentMapId = nextMapId;
+            if (typeof this.world.transitionToMap === 'function') {
+              this.world.transitionToMap(nextMapId, 4.0);
+            } else {
+              this.world.setMap(nextMapId);
+            }
+            if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(nextMapId);
+            this.ui.showZoneBanner(nextMapId, zoneIndex * biomeLengthM);
+          }
+        }
       }
 
       // 6. Update Straight Road & Continuous Scenery (including Finish Line Arch)
@@ -1074,8 +1211,8 @@ export class Game {
       // 8. Update High-Speed Wind Streaks, Smoke & Nitro Flames/Sparks
       this.speedEffects.update(dt, playerZ, speedKmh, this.car.position.x);
 
-      // 9. Update Engine Sound Pitch
-      this.audio.updateEngine(speedKmh, false);
+      // 9. Update Engine Sound Pitch, Gearbox & Aerodynamic Wind
+      this.audio.updateEngine(speedKmh, false, dt);
 
       // 10. Update HUD Metrics
       const progress = this.typingEngine.getProgress();
@@ -1091,11 +1228,11 @@ export class Game {
         position: rank,
         finishDistanceM: finishDistM,
         distanceM: playerZ,
+        isEndless: this.mode === 'ENDLESS',
       });
 
-      // 11. Race Completion Condition:
-      // Player finishes when all passage words are typed OR player crosses FINISH_LINE_Z
-      if (this.typingEngine.isFinished || playerZ >= FINISH_LINE_Z) {
+      // 11. Race Completion Condition (only for SOLO / ONLINE races, never ENDLESS):
+      if (this.mode !== 'ENDLESS' && (this.typingEngine.isFinished || playerZ >= FINISH_LINE_Z)) {
         this._finishChallenge();
       }
     } else if (this.state === 'FINISHED') {
@@ -1103,13 +1240,15 @@ export class Game {
       this.car.updateTargetSpeed(0, 100);
       this.car.step(dt);
 
-      // Bots continue coasting / finishing
-      this.botManager.update(dt, this.elapsedTimeSec, false, this.car.position.z, this.car.speed, 0);
+      // Bots continue coasting / finishing (only in SOLO mode)
+      if (this.mode === 'SOLO') {
+        this.botManager.update(dt, this.elapsedTimeSec, false, this.car.position.z, this.car.speed, 0);
+      }
 
       this.world.update(this.car.position.z);
       this.chaseCamera.update(dt, this.car.getSpeedKmh());
       this.speedEffects.update(dt, this.car.position.z, this.car.getSpeedKmh(), this.car.position.x);
-      this.audio.updateEngine(this.car.getSpeedKmh(), false);
+      this.audio.updateEngine(this.car.getSpeedKmh(), false, dt);
     }
 
     if (this.composer && this.bloomEnabled && this.currentMapId === 'nightcity') {

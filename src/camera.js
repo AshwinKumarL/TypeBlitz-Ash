@@ -6,11 +6,11 @@ export class StraightChaseCamera {
     this.camera = camera;
     this.car = carController;
 
-    // Camera parameters: Elevated and angled down so cars appear in upper-middle of screen
-    this.baseDistance = 9.6;
-    this.height = 4.4;
-    this.lookAhead = 38.0; // looks down the straight road
-    this.lookTargetY = 0.35; // centers cars higher on the viewport
+    // Camera parameters: Elevated and angled down so cars sit comfortably above the typing ribbon
+    this.baseDistance = 10.8;
+    this.height = 4.75;
+    this.lookAhead = 26.0; // looks down the straight road
+    this.lookTargetY = -1.2; // keeps car well clear of the bottom typing box
 
     this.baseFov = 58;
     this.maxFov = 74;

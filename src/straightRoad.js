@@ -244,6 +244,10 @@ export class StraightWorld {
   constructor(scene, initialMapId = 'alpine', options = {}) {
     this.scene = scene;
     this.finishLineZ = FINISH_LINE_Z;
+    this.endlessMode = false;
+    this._biomeTransition = null;
+    this._skyCanvas = null;
+    this._skyTexture = null;
     this.currentMapId = MAP_PRESETS[initialMapId] ? initialMapId : 'alpine';
     const lsFlag = typeof localStorage !== 'undefined' && localStorage.getItem('ttd_procedural_nightcity') === '1';
     const winFlag = typeof window !== 'undefined' && Boolean(window.__USE_PROCEDURAL_NIGHT_CITY);
@@ -592,31 +596,36 @@ export class StraightWorld {
     this._applySky();
   }
 
+  _drawSkyGradient(skyTop, skyMid1, skyMid2, skyBottom) {
+    if (typeof document === 'undefined') return;
+    if (!this._skyCanvas) {
+      this._skyCanvas = document.createElement('canvas');
+      this._skyCanvas.width = 32;
+      this._skyCanvas.height = 512;
+    }
+    const ctx = this._skyCanvas.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0.0, skyTop);
+    grad.addColorStop(0.35, skyMid1);
+    grad.addColorStop(0.75, skyMid2);
+    grad.addColorStop(1.0, skyBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 32, 512);
+
+    if (!this._skyTexture) {
+      this._skyTexture = new THREE.CanvasTexture(this._skyCanvas);
+      this._skyTexture.colorSpace = THREE.SRGBColorSpace;
+    } else {
+      this._skyTexture.needsUpdate = true;
+    }
+    this.scene.background = this._skyTexture;
+  }
+
   _applySky() {
     const preset = MAP_PRESETS[this.currentMapId] || MAP_PRESETS.alpine;
 
-    if (this.scene.background && typeof this.scene.background.dispose === 'function') {
-      this.scene.background.dispose();
-    }
-
     if (typeof document !== 'undefined') {
-      const canvas = document.createElement('canvas');
-      canvas.width = 32;
-      canvas.height = 512;
-      const ctx = canvas.getContext('2d');
-
-      const grad = ctx.createLinearGradient(0, 0, 0, 512);
-      grad.addColorStop(0.0, preset.skyTop);
-      grad.addColorStop(0.35, preset.skyMid1);
-      grad.addColorStop(0.75, preset.skyMid2);
-      grad.addColorStop(1.0, preset.skyBottom);
-
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 32, 512);
-
-      const bgTexture = new THREE.CanvasTexture(canvas);
-      bgTexture.colorSpace = THREE.SRGBColorSpace;
-      this.scene.background = bgTexture;
+      this._drawSkyGradient(preset.skyTop, preset.skyMid1, preset.skyMid2, preset.skyBottom);
     } else {
       this.scene.background = new THREE.Color(preset.fogColor);
     }
@@ -2379,6 +2388,14 @@ export class StraightWorld {
     } else {
       this._buildAlpineFinishLine();
     }
+    this.finishLineGroup.visible = !this.endlessMode;
+  }
+
+  setEndlessMode(enabled) {
+    this.endlessMode = Boolean(enabled);
+    if (this.finishLineGroup) {
+      this.finishLineGroup.visible = !this.endlessMode;
+    }
   }
 
   // A. Alpine Finish Line
@@ -2594,6 +2611,7 @@ export class StraightWorld {
   // -------------------------------------------------------------------------
   setMap(mapId = 'alpine') {
     if (!MAP_PRESETS[mapId]) mapId = 'alpine';
+    this._biomeTransition = null;
     this.currentMapId = mapId;
     const preset = MAP_PRESETS[mapId];
 
@@ -2668,6 +2686,160 @@ export class StraightWorld {
     return this.currentMapId;
   }
 
+  /**
+   * Smoothly blends into a new biome over `durationSec` seconds without
+   * popping existing roadside chunks next to the player.
+   * New chunks recycled ahead on the horizon naturally adopt the new biome.
+   */
+  transitionToMap(nextMapId, durationSec = 4.0) {
+    if (!MAP_PRESETS[nextMapId] || nextMapId === this.currentMapId) return;
+
+    const fromPreset = MAP_PRESETS[this.currentMapId] || MAP_PRESETS.alpine;
+    const toPreset = MAP_PRESETS[nextMapId];
+
+    // Capture live interpolated colors if already mid-transition
+    const fromState = {
+      skyTop: new THREE.Color(fromPreset.skyTop),
+      skyMid1: new THREE.Color(fromPreset.skyMid1),
+      skyMid2: new THREE.Color(fromPreset.skyMid2),
+      skyBottom: new THREE.Color(fromPreset.skyBottom),
+      fogColor: this.scene.fog ? this.scene.fog.color.clone() : new THREE.Color(fromPreset.fogColor),
+      fogNear: this.scene.fog ? this.scene.fog.near : fromPreset.fogNear,
+      fogFar: this.scene.fog ? this.scene.fog.far : fromPreset.fogFar,
+      hemiSky: this.hemiLight ? this.hemiLight.color.clone() : new THREE.Color(fromPreset.hemiSky),
+      hemiGround: this.hemiLight ? this.hemiLight.groundColor.clone() : new THREE.Color(fromPreset.hemiGround),
+      hemiIntensity: this.hemiLight ? this.hemiLight.intensity : fromPreset.hemiIntensity,
+      sunColor: this.sun ? this.sun.color.clone() : new THREE.Color(fromPreset.sunColor),
+      sunIntensity: this.sun ? this.sun.intensity : fromPreset.sunIntensity,
+      rimColor: this.rimLight ? this.rimLight.color.clone() : new THREE.Color(fromPreset.rimColor || 0xe0f2fe),
+      rimIntensity: this.rimLight ? this.rimLight.intensity : (fromPreset.rimIntensity || 0.35),
+      groundColor: (this.ground && this.ground.material) ? this.ground.material.color.clone() : new THREE.Color(fromPreset.groundColor),
+      asphaltColor: this.matAsphalt ? this.matAsphalt.color.clone() : new THREE.Color(fromPreset.asphaltColor),
+      asphaltRoughness: this.matAsphalt ? this.matAsphalt.roughness : (fromPreset.asphaltRoughness ?? 0.72),
+      asphaltMetalness: this.matAsphalt ? this.matAsphalt.metalness : (fromPreset.asphaltMetalness ?? 0.12),
+      whiteLineColor: this.matWhiteLine ? this.matWhiteLine.color.clone() : new THREE.Color(fromPreset.whiteLineColor),
+      shoulderColor: this.matShoulder ? this.matShoulder.color.clone() : new THREE.Color(fromPreset.shoulderColor),
+    };
+
+    const toState = {
+      skyTop: new THREE.Color(toPreset.skyTop),
+      skyMid1: new THREE.Color(toPreset.skyMid1),
+      skyMid2: new THREE.Color(toPreset.skyMid2),
+      skyBottom: new THREE.Color(toPreset.skyBottom),
+      fogColor: new THREE.Color(toPreset.fogColor),
+      fogNear: toPreset.fogNear,
+      fogFar: toPreset.fogFar,
+      hemiSky: new THREE.Color(toPreset.hemiSky),
+      hemiGround: new THREE.Color(toPreset.hemiGround),
+      hemiIntensity: toPreset.hemiIntensity,
+      sunColor: new THREE.Color(toPreset.sunColor),
+      sunIntensity: toPreset.sunIntensity,
+      rimColor: new THREE.Color(toPreset.rimColor || 0xe0f2fe),
+      rimIntensity: toPreset.rimIntensity || 0.35,
+      groundColor: new THREE.Color(toPreset.groundColor),
+      asphaltColor: new THREE.Color(toPreset.asphaltColor),
+      asphaltRoughness: toPreset.asphaltRoughness ?? 0.72,
+      asphaltMetalness: toPreset.asphaltMetalness ?? 0.12,
+      whiteLineColor: new THREE.Color(toPreset.whiteLineColor),
+      shoulderColor: new THREE.Color(toPreset.shoulderColor),
+    };
+
+    // New chunks spawning ahead on the horizon will use the new biome
+    this.currentMapId = nextMapId;
+
+    this._biomeTransition = {
+      from: fromState,
+      to: toState,
+      toId: nextMapId,
+      elapsed: 0,
+      duration: Math.max(0.5, durationSec),
+      swappedBackdrop: false,
+      tmpColor: new THREE.Color(),
+    };
+  }
+
+  _updateBiomeTransition(dt) {
+    const tr = this._biomeTransition;
+    if (!tr) return;
+
+    tr.elapsed += dt;
+    const rawT = Math.min(1, tr.elapsed / tr.duration);
+    const t = rawT * rawT * (3 - 2 * rawT); // Smoothstep
+    const c = tr.tmpColor;
+
+    // 1. Smoothly blend sky gradient stops
+    if (typeof document !== 'undefined') {
+      c.lerpColors(tr.from.skyTop, tr.to.skyTop, t);
+      const topCss = `#${c.getHexString()}`;
+      c.lerpColors(tr.from.skyMid1, tr.to.skyMid1, t);
+      const mid1Css = `#${c.getHexString()}`;
+      c.lerpColors(tr.from.skyMid2, tr.to.skyMid2, t);
+      const mid2Css = `#${c.getHexString()}`;
+      c.lerpColors(tr.from.skyBottom, tr.to.skyBottom, t);
+      const botCss = `#${c.getHexString()}`;
+      this._drawSkyGradient(topCss, mid1Css, mid2Css, botCss);
+    } else if (this.scene.background && this.scene.background.isColor) {
+      this.scene.background.lerpColors(tr.from.fogColor, tr.to.fogColor, t);
+    }
+
+    // 2. Smoothly blend fog color & gentle atmospheric mist swell at midpoint
+    if (this.scene.fog) {
+      this.scene.fog.color.lerpColors(tr.from.fogColor, tr.to.fogColor, t);
+      const baseNear = THREE.MathUtils.lerp(tr.from.fogNear, tr.to.fogNear, t);
+      const baseFar = THREE.MathUtils.lerp(tr.from.fogFar, tr.to.fogFar, t);
+      const mistFactor = 1.0 - Math.sin(rawT * Math.PI) * 0.28;
+      this.scene.fog.near = baseNear * mistFactor;
+      this.scene.fog.far = baseFar * mistFactor;
+    }
+
+    // 3. Swap distant horizon backdrop + rain + moon invisibly inside midpoint mist
+    if (rawT >= 0.5 && !tr.swappedBackdrop) {
+      tr.swappedBackdrop = true;
+      this._buildBackground();
+      if (this.rainSystem) {
+        this.rainSystem.visible = tr.toId === 'forest';
+      }
+      if (this.moonMesh) {
+        this.moonMesh.visible = tr.toId === 'nightcity' && !this.useProceduralNightCity;
+      }
+    }
+
+    // 4. Smoothly blend lighting
+    if (this.hemiLight) {
+      this.hemiLight.color.lerpColors(tr.from.hemiSky, tr.to.hemiSky, t);
+      this.hemiLight.groundColor.lerpColors(tr.from.hemiGround, tr.to.hemiGround, t);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(tr.from.hemiIntensity, tr.to.hemiIntensity, t);
+    }
+    if (this.sun) {
+      this.sun.color.lerpColors(tr.from.sunColor, tr.to.sunColor, t);
+      this.sun.intensity = THREE.MathUtils.lerp(tr.from.sunIntensity, tr.to.sunIntensity, t);
+    }
+    if (this.rimLight) {
+      this.rimLight.color.lerpColors(tr.from.rimColor, tr.to.rimColor, t);
+      this.rimLight.intensity = THREE.MathUtils.lerp(tr.from.rimIntensity, tr.to.rimIntensity, t);
+    }
+
+    // 5. Smoothly blend ground & road materials
+    if (this.ground && this.ground.material) {
+      this.ground.material.color.lerpColors(tr.from.groundColor, tr.to.groundColor, t);
+    }
+    if (this.matAsphalt) {
+      this.matAsphalt.color.lerpColors(tr.from.asphaltColor, tr.to.asphaltColor, t);
+      this.matAsphalt.roughness = THREE.MathUtils.lerp(tr.from.asphaltRoughness, tr.to.asphaltRoughness, t);
+      this.matAsphalt.metalness = THREE.MathUtils.lerp(tr.from.asphaltMetalness, tr.to.asphaltMetalness, t);
+    }
+    if (this.matWhiteLine) {
+      this.matWhiteLine.color.lerpColors(tr.from.whiteLineColor, tr.to.whiteLineColor, t);
+    }
+    if (this.matShoulder) {
+      this.matShoulder.color.lerpColors(tr.from.shoulderColor, tr.to.shoulderColor, t);
+    }
+
+    if (rawT >= 1) {
+      this._biomeTransition = null;
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Update Loop: Parallax, Lighting Follow & Chunk Recycling
   // -------------------------------------------------------------------------
@@ -2690,6 +2862,8 @@ export class StraightWorld {
     const rawDt = this._lastCloudUpdateTime === null ? 0.016 : (now - this._lastCloudUpdateTime) / 1000;
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
     this._lastCloudUpdateTime = now;
+
+    this._updateBiomeTransition(dt);
 
     if (this.cloudGroup && this.cloudGroup.children.length > 0) {
       for (const cloud of this.cloudGroup.children) {

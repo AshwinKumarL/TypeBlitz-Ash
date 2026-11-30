@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { StraightWorld, FINISH_LINE_Z } from './straightRoad.js';
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
 import { createPlayerSupercarMesh } from './carModels.js';
@@ -10,6 +14,7 @@ import { AudioManager } from './audio.js';
 import { UIController } from './ui.js';
 import { BotManager } from './bots.js';
 import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels } from './carCatalog.js';
+import { CarPreviewShowcase, renderCarThumbnails } from './carPreview.js';
 import { NetworkClient } from './network.js';
 import { RemoteRacerManager } from './remoteRacers.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
@@ -35,7 +40,14 @@ export class Game {
     this._initScene();
 
     // 2. Straight Highway World (4 Lanes, Finish Line Arch at FINISH_LINE_Z, Continuous Terrain, 3 Playable Maps)
-    this.currentMapId = 'alpine';
+    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const urlMap = urlParams?.get('map');
+    const savedMap = typeof localStorage !== 'undefined' ? localStorage.getItem('ttd_selected_map') : null;
+    this.currentMapId = (urlMap && ['alpine', 'forest', 'nightcity'].includes(urlMap))
+      ? urlMap
+      : (savedMap && ['alpine', 'forest', 'nightcity'].includes(savedMap))
+        ? savedMap
+        : 'nightcity'; // Default to the newest map: Night City!
     this.world = new StraightWorld(this.scene, this.currentMapId);
 
     // 3. Player Car (Overhauled Aerodynamic Low-Poly GT Supercar with Dual Exhausts)
@@ -64,8 +76,10 @@ export class Game {
     this.typingEngine = new TypingEngine();
     this.wpmCalc = new WPMCalculator(3.5);
 
-    // 9. Modern UI Controller
+    // 9. Modern UI Controller + Hero 3D Car Turntable Showcase
     this.ui = new UIController();
+    const previewCanvas = this.ui.getPreviewCanvas();
+    this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas) : null;
 
     // 10. Timer
     this.timer = new THREE.Timer();
@@ -77,10 +91,12 @@ export class Game {
     this._setupNetworkHooks();
     this._bindWindowEvents();
 
-    // Initialize 3D Low-Poly Car Fleet & apply player's chosen car
+    // Initialize 3D Low-Poly Car Fleet & apply player's chosen car + Garage thumbnails
     preloadAllCarModels().then(() => {
       this.setupRandomRaceFleet();
       this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
+      const thumbs = renderCarThumbnails(CAR_CATALOG);
+      this.ui.setCarThumbnails(thumbs);
     }).catch(err => {
       console.warn('Car models preloading fallback:', err);
     });
@@ -89,10 +105,109 @@ export class Game {
     this.network.connect();
     this._initAuthAndMenu();
 
+    if (urlMap) {
+      this.ui.setSelectedMap(this.currentMapId);
+    }
+
+    if (typeof window !== 'undefined') {
+      window.game = this;
+      if (urlParams && (urlParams.has('dev') || urlParams.has('view') || urlParams.has('map'))) {
+        this._initDevMapViewer();
+      }
+    }
+
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
 
     // Start Animation Loop
     this._loop();
+  }
+
+  _initDevMapViewer() {
+    if (typeof document === 'undefined') return;
+    const bar = document.createElement('div');
+    bar.id = 'dev-map-viewer-bar';
+    bar.style.cssText = `
+      position: fixed;
+      top: 14px;
+      right: 16px;
+      z-index: 999999;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      color: #f8fafc;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    `;
+
+    const label = document.createElement('span');
+    label.innerHTML = '🗺️ <strong>Map:</strong>';
+    bar.appendChild(label);
+
+    const maps = [
+      { id: 'alpine', name: 'Alpine' },
+      { id: 'forest', name: 'Forest' },
+      { id: 'nightcity', name: 'Night City' },
+    ];
+
+    maps.forEach((m) => {
+      const btn = document.createElement('button');
+      btn.textContent = m.name;
+      btn.style.cssText = `
+        padding: 5px 11px;
+        border-radius: 6px;
+        border: 1px solid ${this.currentMapId === m.id ? '#38bdf8' : 'rgba(255,255,255,0.18)'};
+        background: ${this.currentMapId === m.id ? '#0284c7' : 'rgba(30, 41, 59, 0.85)'};
+        color: #fff;
+        cursor: pointer;
+        font-weight: 500;
+        transition: all 0.15s;
+      `;
+      btn.onclick = () => {
+        this.currentMapId = m.id;
+        this.world.setMap(m.id);
+        this.ui.setSelectedMap(m.id);
+        Array.from(bar.querySelectorAll('button')).forEach((b) => {
+          b.style.borderColor = 'rgba(255,255,255,0.18)';
+          b.style.background = 'rgba(30, 41, 59, 0.85)';
+        });
+        btn.style.borderColor = '#38bdf8';
+        btn.style.background = '#0284c7';
+      };
+      bar.appendChild(btn);
+    });
+
+    const zBox = document.createElement('div');
+    zBox.style.cssText = 'display:flex; align-items:center; gap:8px; margin-left:6px; border-left:1px solid rgba(255,255,255,0.18); padding-left:12px;';
+    zBox.innerHTML = '<span>Scrub:</span>';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '1250';
+    slider.value = '0';
+    slider.style.width = '110px';
+    const valText = document.createElement('span');
+    valText.textContent = '0m';
+    valText.style.width = '48px';
+
+    slider.oninput = (e) => {
+      const z = parseFloat(e.target.value);
+      valText.textContent = `${Math.round(z)}m`;
+      this.car.position.z = z;
+      if (this.carMesh) this.carMesh.position.z = z;
+      this.world.update(z);
+      this.chaseCamera.update(0.016, 0);
+    };
+    zBox.appendChild(slider);
+    zBox.appendChild(valText);
+    bar.appendChild(zBox);
+
+    document.body.appendChild(bar);
   }
 
   async _initAuthAndMenu() {
@@ -109,6 +224,46 @@ export class Game {
       this.ui.showMenu();
       this.ui.showAuth('');
     }
+    this._refreshHomeProgress();
+  }
+
+  _pickRandomMap() {
+    const maps = ['alpine', 'forest', 'nightcity'];
+    const picked = maps[Math.floor(Math.random() * maps.length)];
+    this.currentMapId = picked;
+    this.world.setMap(picked);
+    this.ui.setSelectedMap(picked);
+    return picked;
+  }
+
+  _loadRecentRaces() {
+    if (typeof localStorage === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem('ttd_recent_races');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  _recordRecentRace(entry) {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const list = this._loadRecentRaces();
+      list.unshift(entry);
+      localStorage.setItem('ttd_recent_races', JSON.stringify(list.slice(0, 8)));
+    } catch {
+      // ignore storage quota errors
+    }
+    this._refreshHomeProgress();
+  }
+
+  _refreshHomeProgress() {
+    this.ui.updateProgress({
+      user: this.network.user || null,
+      recentRaces: this._loadRecentRaces(),
+    });
   }
 
   applySelectedPlayerCar(carId, paintHex) {
@@ -122,6 +277,9 @@ export class Game {
       if (this.speedEffects && def.tailpipeOffsets) {
         this.speedEffects.setTailpipeOffsets(def.tailpipeOffsets);
       }
+    }
+    if (this.carPreview) {
+      this.carPreview.setCar(def, paintHex);
     }
   }
 
@@ -161,6 +319,55 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.98;
+
+    // Selective Bloom Post-Processing (light bloom for emissive windows & lamps, disabled on low quality)
+    this._initPostProcessing();
+  }
+
+  _initPostProcessing() {
+    this.bloomEnabled = this._shouldEnableBloom();
+    if (!this.bloomEnabled) return;
+
+    try {
+      const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.SRGBColorSpace,
+      });
+
+      this.composer = new EffectComposer(this.renderer, renderTarget);
+      const renderPass = new RenderPass(this.scene, this.camera);
+      this.composer.addPass(renderPass);
+
+      // Light selective bloom: threshold at 0.85 so only bright emissive windows/lamps glow
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.42,  // light glow strength
+        0.28,  // radius
+        0.85   // selective threshold
+      );
+      this.composer.addPass(bloomPass);
+
+      const outputPass = new OutputPass();
+      this.composer.addPass(outputPass);
+    } catch (e) {
+      console.warn('Selective bloom init failed, using standard render:', e);
+      this.bloomEnabled = false;
+      this.composer = null;
+    }
+  }
+
+  _shouldEnableBloom() {
+    if (typeof window === 'undefined') return false;
+    const queryLow = new URLSearchParams(window.location.search).get('quality') === 'low';
+    const storageLow = localStorage.getItem('ttd_quality') === 'low';
+    const lowPerfDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2)
+      || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '');
+    return !(queryLow || storageLow || lowPerfDevice);
+  }
+
+  setBloomEnabled(enabled) {
+    this.bloomEnabled = Boolean(enabled);
   }
 
   // -------------------------------------------------------------------------
@@ -219,12 +426,7 @@ export class Game {
       }
     };
 
-    this.typingEngine.onFirstKey = () => {
-      const authOpen = this.ui.authView && this.ui.authView.el.style.display !== 'none';
-      if (this.state === 'MENU' && !authOpen) {
-        this.startGame();
-      }
-    };
+    this.typingEngine.onFirstKey = () => {};
 
     this.typingEngine.startListening();
   }
@@ -239,6 +441,7 @@ export class Game {
     this.ui.onCancelQueue = () => this.cancelQuickMatch();
     this.ui.onRetryQueue = () => this.enterQuickMatch();
     this.ui.onLeaveMatch = () => this.leaveOnlineMatch();
+    this.ui.onReturnHome = () => this.returnToHome();
     this.ui.onResume = () => this.resumeGame();
     this.ui.onRestart = () => {
       if (this.mode === 'ONLINE') {
@@ -249,17 +452,18 @@ export class Game {
     };
     this.ui.onPauseClick = () => this.togglePause();
     this.ui.onMuteToggle = (muted) => this.audio.setMuted(muted);
-    this.ui.onSelectMap = (mapId) => {
-      this.currentMapId = mapId;
-      this.world.setMap(mapId);
-      if (this.audio && this.audio.playKeyClick) {
-        this.audio.playKeyClick(true);
-      }
-    };
     this.ui.onSelectCar = (carId, paintHex) => {
       this.applySelectedPlayerCar(carId, paintHex);
       if (this.audio && this.audio.playKeyClick) {
         this.audio.playKeyClick(false);
+      }
+    };
+    this.ui.onSelectMap = (mapId) => {
+      this.currentMapId = mapId;
+      this.world.setMap(mapId);
+      this.ui.setSelectedMap(mapId);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('ttd_selected_map', mapId);
       }
     };
     this.ui.onOpenAuth = () => {
@@ -268,6 +472,7 @@ export class Game {
     this.ui.onGuestSubmit = (name) => {
       const clean = this.network.setGuestName(name);
       this.ui.updateProfileBadge(clean, null);
+      this._refreshHomeProgress();
       this.ui.hideAuth();
       this.ui.showMenu();
     };
@@ -275,6 +480,7 @@ export class Game {
       const res = await this.network.register(payload);
       if (res.user) {
         this.ui.updateProfileBadge(res.user.name, res.user);
+        this._refreshHomeProgress();
         this.ui.hideAuth();
         this.ui.showMenu();
       }
@@ -284,6 +490,7 @@ export class Game {
       const res = await this.network.login(payload);
       if (res.user) {
         this.ui.updateProfileBadge(res.user.name, res.user);
+        this._refreshHomeProgress();
         this.ui.hideAuth();
         this.ui.showMenu();
       }
@@ -478,6 +685,7 @@ export class Game {
         this.state = 'FINISHED';
         this.audio.playLapComplete();
       }
+      this._recordOnlineFinishOnce();
       this._renderFinishScreen();
     };
   }
@@ -485,15 +693,17 @@ export class Game {
   enterQuickMatch() {
     this.mode = 'ONLINE';
     this.state = 'LOBBY';
+    this.raceLogged = false;
     this.ui.hideMenu();
     this.ui.hideFinish();
     this.ui.hidePause();
     this.ui.showLobby();
     this.ui.setLobbyConnecting();
+    const mapToUse = this.currentMapId || 'nightcity';
     this.network.joinQueue({
       carId: this.selectedCarId,
       paintHex: this.selectedPaintHex,
-      mapId: this.currentMapId,
+      mapId: mapToUse,
     });
   }
 
@@ -503,11 +713,16 @@ export class Game {
     this.ui.hideLobby();
     this.state = 'MENU';
     this.mode = 'SOLO';
+    this._refreshHomeProgress();
     this.ui.showMenu();
   }
 
   leaveOnlineMatch() {
     this.network.leaveQueue();
+    this.returnToHome();
+  }
+
+  returnToHome() {
     this.typingEngine.setActive(false);
     this.audio.updateEngine(0, false);
     this.remoteRacers.clear();
@@ -515,9 +730,13 @@ export class Game {
     this.ui.hideConnectionNotice();
     this.ui.hidePause();
     this.ui.hideCountdown();
+    this.ui.hideFinish();
     this.ui.hideHUD();
     this.mode = 'SOLO';
     this.state = 'MENU';
+    this.car.reset(PLAYER_LANE_X);
+    this.world.reset();
+    this._refreshHomeProgress();
     this.ui.showMenu();
   }
 
@@ -526,6 +745,9 @@ export class Game {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      if (this.composer) {
+        this.composer.setSize(window.innerWidth, window.innerHeight);
+      }
     });
 
     window.addEventListener('keydown', (e) => {
@@ -550,6 +772,7 @@ export class Game {
     if (this.state === 'PLAYING') return;
 
     this.mode = 'SOLO';
+    this.raceLogged = false;
     this.remoteRacers.clear();
     this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = true; });
     this.ui.updateNameplates([]);
@@ -561,9 +784,13 @@ export class Game {
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    // Use player's chosen car; randomize Solo bots
+    const mapToUse = this.currentMapId || 'nightcity';
+    this.currentMapId = mapToUse;
+    this.world.setMap(mapToUse);
+    this.ui.setSelectedMap(mapToUse);
     this.setupRandomRaceFleet();
     this.car.reset(PLAYER_LANE_X);
+    this.world.reset();
     this.chaseCamera.snap();
 
     this.typingEngine.isRaceMode = true;
@@ -606,13 +833,17 @@ export class Game {
 
   restartGame() {
     this.state = 'PLAYING';
+    this.raceLogged = false;
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    // Select a fresh randomized car fleet for the new race
+    const mapToUse = this.currentMapId || 'nightcity';
+    this.currentMapId = mapToUse;
+    this.world.setMap(mapToUse);
+    this.ui.setSelectedMap(mapToUse);
     this.setupRandomRaceFleet();
 
-    this.car.reset();
+    this.car.reset(PLAYER_LANE_X);
     this.botManager.reset();
     this.world.reset();
     this.chaseCamera.snap();
@@ -633,6 +864,31 @@ export class Game {
     this.audio.startEngine();
   }
 
+  _recordOnlineFinishOnce() {
+    if (this.raceLogged || !Array.isArray(this.latestStandings)) return;
+    const myStanding = this.latestStandings.find(s => s.id === this.localRacerId);
+    if (!myStanding) return;
+    this.raceLogged = true;
+    const carDef = CAR_CATALOG.find(c => c.id === this.selectedCarId);
+    this._recordRecentRace({
+      mode: 'ONLINE',
+      rank: myStanding.rank,
+      wpm: myStanding.wpm || this.wpmCalc.getAverageWpm(performance.now()),
+      accuracy: this.wpmCalc.getAccuracy(),
+      finishTimeSec: myStanding.finishTime || this.elapsedTimeSec,
+      carName: carDef ? carDef.name : 'Race Car',
+      mapId: this.currentMapId,
+    });
+    if (this.network.token) {
+      this.network.restoreSession().then((u) => {
+        if (u) {
+          this.ui.updateProfileBadge(u.name, u);
+          this._refreshHomeProgress();
+        }
+      });
+    }
+  }
+
   _finishChallenge() {
     if (this.state === 'FINISHED') return;
     this.state = 'FINISHED';
@@ -649,6 +905,19 @@ export class Game {
         accuracy: this.wpmCalc.getAccuracy(),
         isBoosting: false,
         isStumbling: false,
+      });
+    } else if (!this.raceLogged) {
+      this.raceLogged = true;
+      const now = performance.now();
+      const carDef = CAR_CATALOG.find(c => c.id === this.selectedCarId);
+      this._recordRecentRace({
+        mode: 'SOLO',
+        rank: this.botManager.getLiveRank(this.car.position.z),
+        wpm: this.wpmCalc.getAverageWpm(now),
+        accuracy: this.wpmCalc.getAccuracy(),
+        finishTimeSec: this.elapsedTimeSec,
+        carName: carDef ? carDef.name : 'Race Car',
+        mapId: this.currentMapId,
       });
     }
 
@@ -705,7 +974,6 @@ export class Game {
     const now = performance.now();
 
     if (this.state === 'MENU' || this.state === 'LOBBY') {
-      // Gentle cinematic camera orbiting the parked car
       this.menuAngle += dt * 0.25;
       const radius = 9.5;
       this.camera.position.set(
@@ -714,6 +982,9 @@ export class Game {
         Math.sin(this.menuAngle) * radius
       );
       this.camera.lookAt(0, 0.8, 0);
+      if (this.carPreview && this.state === 'MENU') {
+        this.carPreview.render(dt);
+      }
     } else if (this.state === 'COUNTDOWN') {
       this.chaseCamera.update(dt, 0);
       this.ui.updateNameplates(
@@ -841,7 +1112,11 @@ export class Game {
       this.audio.updateEngine(this.car.getSpeedKmh(), false);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && this.bloomEnabled && this.currentMapId === 'nightcity') {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }
 

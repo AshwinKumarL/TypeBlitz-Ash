@@ -1,5 +1,139 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposeObjectResources } from './dispose.js';
+
+const TREE_MODEL_PATHS = {
+  pine: '/models/low_poly_trees/pine.glb',
+  firTall: '/models/low_poly_trees/fir_tall.glb',
+  birch: '/models/low_poly_trees/birch.glb',
+  round: '/models/low_poly_trees/round_tree.glb',
+  autumn: '/models/low_poly_trees/autumn_tree.glb',
+  blossom: '/models/low_poly_trees/blossom_tree.glb',
+  dead: '/models/low_poly_trees/dead_tree.glb',
+  bush: '/models/low_poly_trees/bush.glb',
+  palm: '/models/low_poly_trees/palm.glb',
+};
+
+const MOUNTAIN_MODEL_PATHS = {
+  range: '/models/snowy_mountains/mountain_range.glb',
+  twin: '/models/snowy_mountains/mountain_twin.glb',
+  single: '/models/snowy_mountains/mountain_single.glb',
+};
+
+const REDWOOD_MODEL_PATHS = {
+  giantRedwood: '/models/redwood_forest/giant_redwood.glb',
+  fern: '/models/redwood_forest/fern.glb',
+  fallenLog: '/models/redwood_forest/fallen_log.glb',
+  mossyBoulder: '/models/redwood_forest/mossy_boulder.glb',
+  forestHill: '/models/redwood_forest/forest_hill.glb',
+  forestRidge: '/models/redwood_forest/forest_ridge.glb',
+  guardrail: '/models/redwood_forest/guardrail_segment.glb',
+  milepost: '/models/redwood_forest/milepost.glb',
+  logArchFinish: '/models/redwood_forest/log_arch_finish.glb',
+  mistCloudGreen: '/models/redwood_forest/mist_cloud_green.glb',
+  mistCloudWarm: '/models/redwood_forest/mist_cloud_warm.glb',
+};
+
+const NIGHT_CITY_MODEL_PATHS = {
+  barrierYellow: '/models/nightcity/jersey_barrier_yellow.glb',
+  barrierWhite: '/models/nightcity/jersey_barrier_white.glb',
+  lampPost: '/models/nightcity/lamp_post.glb',
+  streetlamp: '/models/nightcity/cantilever_streetlamp.glb',
+  gantry: '/models/nightcity/highway_gantry.glb',
+  towerApartment: '/models/nightcity/tower_apartment.glb',
+  towerOffice: '/models/nightcity/tower_office.glb',
+  towerSkyscraper: '/models/nightcity/tower_skyscraper.glb',
+  citySkyline: '/models/nightcity/city_skyline.glb',
+  cloudA: '/models/nightcity/night_cloud_a.glb',
+  cloudB: '/models/nightcity/night_cloud_b.glb',
+  moon: '/models/nightcity/moon.glb',
+};
+
+const modelPackCache = {
+  trees: null,
+  mountains: null,
+  redwood: null,
+  city: null,
+};
+const modelPackPromises = {};
+
+function registerModelMaterials(root, sharedMaterials) {
+  if (!sharedMaterials) return;
+  root.traverse((obj) => {
+    if (obj.isMesh && obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => {
+        if (m) {
+          m.userData.isShared = true;
+          sharedMaterials.add(m);
+        }
+      });
+    }
+  });
+}
+
+function preloadModelPack(packKey, pathsMap, sharedMaterials) {
+  if (modelPackCache[packKey]) {
+    Object.values(modelPackCache[packKey]).forEach((tpl) => registerModelMaterials(tpl, sharedMaterials));
+    return Promise.resolve(modelPackCache[packKey]);
+  }
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (modelPackPromises[packKey]) {
+    return modelPackPromises[packKey].then((models) => {
+      if (models) Object.values(models).forEach((tpl) => registerModelMaterials(tpl, sharedMaterials));
+      return models;
+    });
+  }
+
+  const loader = new GLTFLoader();
+  modelPackPromises[packKey] = Promise.all(
+    Object.entries(pathsMap).map(
+      ([key, url]) =>
+        new Promise((resolve) => {
+          loader.load(
+            url,
+            (gltf) => {
+              const wrapper = new THREE.Group();
+              const model = gltf.scene;
+              model.updateMatrixWorld(true);
+              const box = new THREE.Box3().setFromObject(model);
+              const cx = key === 'streetlamp' ? 0 : (box.min.x + box.max.x) / 2;
+              const cz = (box.min.z + box.max.z) / 2;
+              const baseY = key === 'moon' ? (box.min.y + box.max.y) / 2 : box.min.y;
+              model.position.set(-cx, -baseY, -cz);
+              model.traverse((obj) => {
+                if (obj.isMesh) {
+                  obj.castShadow = key !== 'moon' && key !== 'cloudA' && key !== 'cloudB';
+                  obj.receiveShadow = key !== 'moon' && key !== 'cloudA' && key !== 'cloudB';
+                  obj.userData.usesSharedGeometry = true;
+                  if (key === 'moon' && obj.material) {
+                    const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+                    ms.forEach((m) => { if (m) m.fog = false; });
+                  }
+                }
+              });
+              registerModelMaterials(model, sharedMaterials);
+              wrapper.add(model);
+              resolve([key, wrapper]);
+            },
+            undefined,
+            () => resolve([key, null])
+          );
+        })
+    )
+  ).then((entries) => {
+    const loaded = {};
+    for (const [k, v] of entries) {
+      if (v) loaded[k] = v;
+    }
+    modelPackCache[packKey] = Object.keys(loaded).length > 0 ? loaded : null;
+    return modelPackCache[packKey];
+  });
+
+  return modelPackPromises[packKey];
+}
 
 // ---------------------------------------------------------------------------
 // STRAIGHT ROAD CONSTANTS & 4-LANE HIGHWAY GEOMETRY
@@ -47,70 +181,73 @@ export const MAP_PRESETS = {
   forest: {
     id: 'forest',
     name: 'Redwood Forest',
-    subtitle: 'Misty Ancient Canopy',
+    subtitle: 'Dense Rainy Canopy',
     badge: 'Dense Foliage',
     icon: '🌲',
-    skyTop: '#0b2217',
-    skyMid1: '#153828',
-    skyMid2: '#23553e',
-    skyBottom: '#356f54',
-    fogColor: 0x1a3e2e,
-    fogNear: 60,
-    fogFar: 460,
-    hemiSky: 0x99e2b4,
-    hemiGround: 0x1b4332,
-    hemiIntensity: 0.75,
-    sunColor: 0xfef3c7,
-    sunIntensity: 0.95,
-    rimColor: 0xa7f3d0,
-    rimIntensity: 0.32,
-    groundColor: 0x1c422b,
-    asphaltColor: 0x242c27,
-    asphaltRoughness: 0.68,
-    asphaltMetalness: 0.15,
-    whiteLineColor: 0xfef3c7,
-    shoulderColor: 0x3b2e22,
+    skyTop: '#0b1916',
+    skyMid1: '#142b25',
+    skyMid2: '#22443b',
+    skyBottom: '#34584e',
+    fogColor: 0x1e3a32,
+    fogNear: 48,
+    fogFar: 440,
+    hemiSky: 0x86c5b0,
+    hemiGround: 0x132e20,
+    hemiIntensity: 0.80,
+    sunColor: 0xcbe7dc,
+    sunIntensity: 0.82,
+    rimColor: 0x99e2b4,
+    rimIntensity: 0.34,
+    groundColor: 0x173624,
+    asphaltColor: 0x161d1a,
+    asphaltRoughness: 0.22,
+    asphaltMetalness: 0.44,
+    whiteLineColor: 0xe2e8f0,
+    shoulderColor: 0x2c241b,
     hasGuardrails: true,
     guardrailType: 'timber',
     neonGlow: false,
   },
   nightcity: {
     id: 'nightcity',
-    name: 'Neon Metropolis',
-    subtitle: 'Cyberpunk Night City',
+    name: 'Night City',
+    subtitle: 'Realistic Urban Expressway',
     badge: 'Night City Vibe',
     icon: '🌆',
-    skyTop: '#050611',
-    skyMid1: '#140b29',
-    skyMid2: '#271242',
-    skyBottom: '#14233d',
-    fogColor: 0x0d0b22,
-    fogNear: 75,
-    fogFar: 640,
-    hemiSky: 0x9d7bf2,
-    hemiGround: 0x0891b2,
-    hemiIntensity: 0.70,
-    sunColor: 0x7dd3fc,
-    sunIntensity: 0.85,
-    rimColor: 0xf472b6,
-    rimIntensity: 0.42,
-    groundColor: 0x0a0d14,
-    asphaltColor: 0x141923,
-    asphaltRoughness: 0.42,
-    asphaltMetalness: 0.35,
-    whiteLineColor: 0x00f0ff, // glowing neon cyan
-    shoulderColor: 0x161c2a,
+    skyTop: '#060a14',
+    skyMid1: '#0d1526',
+    skyMid2: '#162238',
+    skyBottom: '#1f2e47',
+    fogColor: 0x0f1726,
+    fogNear: 90,
+    fogFar: 680,
+    hemiSky: 0x64748b,
+    hemiGround: 0x1e293b,
+    hemiIntensity: 0.65,
+    sunColor: 0x93c5fd,
+    sunIntensity: 0.72,
+    rimColor: 0xfde68a,
+    rimIntensity: 0.35,
+    groundColor: 0x0e131b,
+    asphaltColor: 0x181c24,
+    asphaltRoughness: 0.62,
+    asphaltMetalness: 0.14,
+    whiteLineColor: 0xf1f5f9,
+    shoulderColor: 0x1e2430,
     hasGuardrails: true,
-    guardrailType: 'neon',
-    neonGlow: true,
+    guardrailType: 'jersey',
+    neonGlow: false,
   },
 };
 
 export class StraightWorld {
-  constructor(scene, initialMapId = 'alpine') {
+  constructor(scene, initialMapId = 'alpine', options = {}) {
     this.scene = scene;
     this.finishLineZ = FINISH_LINE_Z;
     this.currentMapId = MAP_PRESETS[initialMapId] ? initialMapId : 'alpine';
+    const lsFlag = typeof localStorage !== 'undefined' && localStorage.getItem('ttd_procedural_nightcity') === '1';
+    const winFlag = typeof window !== 'undefined' && Boolean(window.__USE_PROCEDURAL_NIGHT_CITY);
+    this.useProceduralNightCity = Boolean(options.useProceduralNightCity || lsFlag || winFlag);
 
     // Shared Road Materials
     this.matAsphalt = new THREE.MeshStandardMaterial({
@@ -145,9 +282,14 @@ export class StraightWorld {
     // 3. Continuous Flat Ground Terrain
     this._setupGround();
 
-    // 4. Background (Mountains / Forest Ridges / Cyber Skyline)
+    // 3.5 Shared Scenery Materials & Unit Geometries (created before background/clouds & chunks)
+    this._initSharedAssets();
+
+    // 4. Background (Mountains / Forest Ridges / Cyber Skyline + Sky Clouds)
     this.backgroundGroup = new THREE.Group();
     this.scene.add(this.backgroundGroup);
+    this.cloudGroup = new THREE.Group();
+    this._lastCloudUpdateTime = null;
     this._buildBackground();
 
     // 5. Straight Road Chunks & Scenery Pool
@@ -158,8 +300,289 @@ export class StraightWorld {
     this.scene.add(this.finishLineGroup);
     this._buildFinishLine();
 
+    // 6.5 Rain Streak Particle System (active in Redwood Forest)
+    this._setupRain();
+
     // Apply the initial map preset
+    this.treeModels = modelPackCache.trees;
+    this.mountainModels = modelPackCache.mountains;
+    this.redwoodModels = modelPackCache.redwood;
+    this.cityModels = modelPackCache.city;
     this.setMap(this.currentMapId);
+
+    // Preload GLB packs asynchronously in browser and refresh scenery/background once ready
+    this._preloadEnvironmentModels();
+  }
+
+  _preloadEnvironmentModels() {
+    preloadModelPack('trees', TREE_MODEL_PATHS, this.sharedMaterials).then((models) => {
+      if (!models) return;
+      this.treeModels = models;
+      if (this.chunks) {
+        this.chunks.forEach((chunk) => {
+          this._populateScenery(chunk.group, chunk.zIndex);
+        });
+      }
+    });
+
+    preloadModelPack('mountains', MOUNTAIN_MODEL_PATHS, this.sharedMaterials).then((models) => {
+      if (!models) return;
+      this.mountainModels = models;
+      if (this.currentMapId === 'alpine') {
+        this._buildBackground();
+      }
+    });
+
+    preloadModelPack('redwood', REDWOOD_MODEL_PATHS, this.sharedMaterials).then((models) => {
+      if (!models) return;
+      this.redwoodModels = models;
+      if (this.currentMapId === 'forest') {
+        this._buildBackground();
+        this._buildFinishLine();
+        if (this.chunks) {
+          this.chunks.forEach((chunk) => {
+            this._populateScenery(chunk.group, chunk.zIndex);
+          });
+        }
+      }
+    });
+
+    preloadModelPack('city', NIGHT_CITY_MODEL_PATHS, this.sharedMaterials).then((models) => {
+      if (!models) return;
+      this.cityModels = models;
+      this._setupMoon();
+      if (this.currentMapId === 'nightcity') {
+        this._buildBackground();
+        this._buildFinishLine();
+        if (this.chunks) {
+          this.chunks.forEach((chunk) => {
+            this._populateScenery(chunk.group, chunk.zIndex);
+          });
+        }
+      }
+    });
+  }
+
+  setUseProceduralNightCity(enabled) {
+    this.useProceduralNightCity = Boolean(enabled);
+    if (this.currentMapId === 'nightcity') {
+      this._buildBackground();
+      this._buildFinishLine();
+      if (this.chunks) {
+        this.chunks.forEach((chunk) => this._populateScenery(chunk.group, chunk.zIndex));
+      }
+    }
+    if (this.moonMesh) {
+      this.moonMesh.visible = this.currentMapId === 'nightcity' && !this.useProceduralNightCity;
+    }
+  }
+
+  _setupMoon() {
+    if (this.moonMesh) {
+      this.scene.remove(this.moonMesh);
+      this.moonMesh = null;
+    }
+    if (this.cityModels && this.cityModels.moon) {
+      this.moonMesh = this._cloneCityModel('moon', 3.4, { castShadow: false, receiveShadow: false });
+      this.moonMesh.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+          ms.forEach((m) => { if (m) m.fog = false; });
+        }
+      });
+    } else {
+      const geo = new THREE.IcosahedronGeometry(24, 1);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false });
+      this.moonMesh = new THREE.Mesh(geo, mat);
+    }
+    this.moonMesh.position.set(185, 255, 920);
+    this.moonMesh.visible = this.currentMapId === 'nightcity' && !this.useProceduralNightCity;
+    this.scene.add(this.moonMesh);
+  }
+
+  _addInstancedGroup(parent, tpl, transforms, { castShadow = true, receiveShadow = true } = {}) {
+    if (!tpl || !transforms || transforms.length === 0) return;
+    tpl.updateMatrixWorld(true);
+    const dummyMat = new THREE.Matrix4();
+    const instanceMat = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+
+    tpl.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return;
+      const inst = new THREE.InstancedMesh(obj.geometry, obj.material, transforms.length);
+      inst.castShadow = castShadow;
+      inst.receiveShadow = receiveShadow;
+      inst.userData.usesSharedGeometry = true;
+      if (tpl.userData && tpl.userData.glbAsset) {
+        inst.userData.glbAsset = tpl.userData.glbAsset;
+        inst.userData.glbKind = tpl.userData.glbKind;
+      } else if (obj.userData && obj.userData.glbAsset) {
+        inst.userData.glbAsset = obj.userData.glbAsset;
+        inst.userData.glbKind = obj.userData.glbKind;
+      }
+
+      for (let i = 0; i < transforms.length; i++) {
+        const t = transforms[i];
+        quat.setFromAxisAngle(yAxis, t.rotY || 0);
+        dummyMat.compose(t.pos, quat, t.scale);
+        instanceMat.multiplyMatrices(dummyMat, obj.matrixWorld);
+        inst.setMatrixAt(i, instanceMat);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      parent.add(inst);
+    });
+  }
+
+  _createFinishSignTexture(label = 'FINISH  •  1250m') {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#0f3f26';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 496, 112);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 52px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 256, 66);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _cloneCachedModel(pack, key, scale = 1.0, { castShadow = true, receiveShadow = true } = {}) {
+    const tpl = pack && pack[key];
+    if (!tpl) return null;
+    const clone = tpl.clone(true);
+    if (tpl.userData && tpl.userData.glbAsset) {
+      clone.userData.glbAsset = tpl.userData.glbAsset;
+      clone.userData.glbKind = tpl.userData.glbKind;
+    }
+    clone.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = castShadow;
+        obj.receiveShadow = receiveShadow;
+        obj.userData.usesSharedGeometry = true;
+      }
+    });
+    clone.scale.setScalar(scale);
+    return clone;
+  }
+
+  _cloneTreeModel(key, scale = 1.0) {
+    return this._cloneCachedModel(this.treeModels, key, scale);
+  }
+
+  _cloneMountainModel(key, scale = 1.0) {
+    return this._cloneCachedModel(this.mountainModels, key, scale, { castShadow: false, receiveShadow: true });
+  }
+
+  _cloneRedwoodModel(key, scale = 1.0, opts = {}) {
+    return this._cloneCachedModel(this.redwoodModels, key, scale, opts);
+  }
+
+  _cloneCityModel(key, scale = 1.0, opts = {}) {
+    return this._cloneCachedModel(this.cityModels, key, scale, opts);
+  }
+
+  _setupRain() {
+    const dropCount = 950;
+    const positions = new Float32Array(dropCount * 6);
+    const spanX = 72;
+    const spanY = 36;
+    const spanZ = 100;
+
+    for (let i = 0; i < dropCount; i++) {
+      const x = (Math.random() - 0.5) * spanX;
+      const y = Math.random() * spanY;
+      const z = (Math.random() - 0.25) * spanZ;
+      const len = 1.3 + Math.random() * 0.9;
+      const idx = i * 6;
+      positions[idx] = x;
+      positions[idx + 1] = y;
+      positions[idx + 2] = z;
+      positions[idx + 3] = x - 0.14;
+      positions[idx + 4] = y + len;
+      positions[idx + 5] = z + 0.12;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xcbe7dc,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this.rainSystem = new THREE.LineSegments(geo, mat);
+    this.rainSystem.frustumCulled = false;
+    this.rainSystem.visible = this.currentMapId === 'forest';
+    this._rainBounds = { spanX, spanY, spanZ };
+    this.scene.add(this.rainSystem);
+  }
+
+  _updateRain(carZ, dt) {
+    if (!this.rainSystem || !this.rainSystem.visible) return;
+    this.rainSystem.position.z = carZ;
+
+    const attr = this.rainSystem.geometry.attributes.position;
+    const arr = attr.array;
+    const { spanX, spanY } = this._rainBounds;
+    const dy = -48.0 * dt;
+    const dx = -3.4 * dt;
+
+    for (let i = 0; i < arr.length; i += 6) {
+      arr[i] += dx;
+      arr[i + 1] += dy;
+      arr[i + 3] += dx;
+      arr[i + 4] += dy;
+
+      if (arr[i + 1] < 0) {
+        const len = arr[i + 4] - arr[i + 1];
+        const nx = (Math.random() - 0.5) * spanX;
+        arr[i] = nx;
+        arr[i + 1] = spanY;
+        arr[i + 3] = nx - 0.14;
+        arr[i + 4] = spanY + len;
+      }
+    }
+    attr.needsUpdate = true;
+  }
+
+  _cloneCachedModel(pack, key, scale = 1.0, { castShadow = true, receiveShadow = true } = {}) {
+    const tpl = pack && pack[key];
+    if (!tpl) return null;
+    const clone = tpl.clone(true);
+    if (tpl.userData && tpl.userData.glbAsset) {
+      clone.userData.glbAsset = tpl.userData.glbAsset;
+      clone.userData.glbKind = tpl.userData.glbKind;
+    }
+    clone.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = castShadow;
+        obj.receiveShadow = receiveShadow;
+        obj.userData.usesSharedGeometry = true;
+      }
+    });
+    clone.scale.setScalar(scale);
+    return clone;
+  }
+
+  _cloneTreeModel(key, scale = 1.0) {
+    return this._cloneCachedModel(this.treeModels, key, scale);
+  }
+
+  _cloneMountainModel(key, scale = 1.0) {
+    return this._cloneCachedModel(this.mountainModels, key, scale, { castShadow: false, receiveShadow: true });
   }
 
   // -------------------------------------------------------------------------
@@ -281,6 +704,9 @@ export class StraightWorld {
   // -------------------------------------------------------------------------
   _buildBackground() {
     // Clear existing background and dispose owned geometries & non-shared materials
+    if (this.cloudGroup && this.cloudGroup.parent === this.backgroundGroup) {
+      this.backgroundGroup.remove(this.cloudGroup);
+    }
     while (this.backgroundGroup.children.length > 0) {
       const child = this.backgroundGroup.children[0];
       this.backgroundGroup.remove(child);
@@ -298,10 +724,145 @@ export class StraightWorld {
     } else {
       this._buildAlpineMountains();
     }
+
+    this._buildSkyClouds();
   }
 
-  // A. Alpine Low-Poly Mountains
+  // D. Sculpted Low-Poly Sky Clouds (Map-Themed + Gentle Wind Drift)
+  _buildSkyClouds() {
+    while (this.cloudGroup.children.length > 0) {
+      const child = this.cloudGroup.children[0];
+      this.cloudGroup.remove(child);
+      disposeObjectResources(child, {
+        disposeGeometry: true,
+        disposeMaterial: true,
+        sharedMaterials: this.sharedMaterials,
+      });
+    }
+
+    const isCity = this.currentMapId === 'nightcity';
+    const isForest = this.currentMapId === 'forest';
+
+    const matMain = isCity
+      ? this.matCloudNight
+      : isForest
+        ? this.matCloudForest
+        : this.matCloudDay;
+    const matShadow = isCity
+      ? this.matCloudNightRim
+      : isForest
+        ? this.matCloudForestShade
+        : this.matCloudDayShade;
+
+    const pseudoRand = (n) => {
+      const x = Math.sin(7919 + n * 137.53) * 10000;
+      return x - Math.floor(x);
+    };
+
+    // Place low-poly sky clouds (+ canopy mist banks in Redwood Forest + 18 night clouds in Night City)
+    const cloudCount = isCity ? 18 : isForest ? 36 : 28;
+    for (let c = 0; c < cloudCount; c++) {
+      let cloud;
+      const isLowMist = isForest && c % 2 === 0;
+      const mistKey = c % 3 === 0 ? 'mistCloudWarm' : 'mistCloudGreen';
+      const mistScale = (isLowMist ? 4.2 : 6.2) + pseudoRand(c * 7 + 1) * 3.8;
+      const cityCloudKey = c % 2 === 0 ? 'cloudA' : 'cloudB';
+      const cityCloudScale = 2.8 + pseudoRand(c * 7 + 1) * 2.4;
+
+      if (isForest && this.redwoodModels && this.redwoodModels[mistKey]) {
+        cloud = this._cloneRedwoodModel(mistKey, mistScale, { castShadow: false, receiveShadow: false });
+      } else if (isCity && !this.useProceduralNightCity && this.cityModels && this.cityModels[cityCloudKey]) {
+        cloud = this._cloneCityModel(cityCloudKey, cityCloudScale, { castShadow: false, receiveShadow: false });
+      } else {
+        cloud = new THREE.Group();
+        const scale = (isCity ? 1.15 : 1.0) * (1.2 + pseudoRand(c * 7 + 1) * 1.4);
+        const puffCount = 4 + Math.floor(pseudoRand(c * 7 + 2) * 3);
+
+        for (let p = 0; p < puffCount; p++) {
+          const useShade = p === 0 || p === puffCount - 1;
+          const puff = this._makeSharedMesh(
+            p % 2 === 0 ? this.geoUnitIco0 : this.geoUnitDodeca0,
+            useShade ? matShadow : matMain,
+            { castShadow: false, receiveShadow: false }
+          );
+          const rx = (p - (puffCount - 1) / 2) * 11.5 * scale + (pseudoRand(c * 13 + p * 3) - 0.5) * 4.0;
+          const ry = (useShade ? -1.4 : 2.8 * pseudoRand(c * 13 + p * 3 + 1)) * scale;
+          const rz = (pseudoRand(c * 13 + p * 3 + 2) - 0.5) * 9.0 * scale;
+          const radius = (9.0 + (1.0 - Math.abs(p - (puffCount - 1) / 2) / puffCount) * 6.5) * scale;
+
+          puff.scale.set(radius * 1.35, radius * 0.58, radius * 0.95);
+          puff.position.set(rx, ry, rz);
+          puff.rotation.y = pseudoRand(c * 19 + p) * Math.PI;
+          cloud.add(puff);
+        }
+      }
+
+      // Distribute across both sides and above the road corridor so clouds & mist frame the canopy
+      const sideBias = isLowMist
+        ? (c % 4 === 0 ? -1 : 1) * (42 + pseudoRand(c * 5 + 3) * 130)
+        : c % 3 === 0
+          ? (pseudoRand(c * 5 + 3) - 0.5) * 180
+          : (c % 2 === 0 ? -1 : 1) * (110 + pseudoRand(c * 5 + 3) * 360);
+      const y = isLowMist
+        ? 22 + pseudoRand(c * 5 + 4) * 24
+        : (isCity ? 125 : isForest ? 68 : 80) + pseudoRand(c * 5 + 4) * (isCity ? 65 : 65);
+      const z = 80 + (c / cloudCount) * 1950 + pseudoRand(c * 5 + 5) * 90;
+
+      cloud.position.set(sideBias, y, z);
+      cloud.userData.driftSpeed = (c % 2 === 0 ? 1 : -0.75) * (1.2 + pseudoRand(c * 5 + 6) * 2.2);
+      this.cloudGroup.add(cloud);
+    }
+
+    this.backgroundGroup.add(this.cloudGroup);
+  }
+
+  // A. Alpine Low-Poly Mountains (Uses mountain_range, mountain_twin, mountain_single GLBs)
   _buildAlpineMountains() {
+    if (this.mountainModels) {
+      const glbMountainConfigs = [
+        // Sweeping outer mountain ranges along both sides of the Alpine corridor
+        { type: 'range',  x: -580, z: 120,  s: 48, rotY:  Math.PI / 2 - 0.12 },
+        { type: 'range',  x: -640, z: 860,  s: 54, rotY:  Math.PI / 2 + 0.10 },
+        { type: 'range',  x: -600, z: 1620, s: 52, rotY:  Math.PI / 2 - 0.08 },
+        { type: 'range',  x: -660, z: 2260, s: 56, rotY:  Math.PI / 2 + 0.14 },
+
+        { type: 'range',  x:  590, z: 240,  s: 50, rotY: -Math.PI / 2 + 0.10 },
+        { type: 'range',  x:  650, z: 1000, s: 55, rotY: -Math.PI / 2 - 0.12 },
+        { type: 'range',  x:  610, z: 1760, s: 52, rotY: -Math.PI / 2 + 0.08 },
+
+        // Midground twin-peaked ridges framing the valley slopes
+        { type: 'twin',   x: -360, z: 360,  s: 34, rotY:  Math.PI / 2 + 0.25 },
+        { type: 'twin',   x: -390, z: 1180, s: 38, rotY:  Math.PI / 2 - 0.22 },
+        { type: 'twin',   x: -370, z: 1920, s: 36, rotY:  Math.PI / 2 + 0.18 },
+
+        { type: 'twin',   x:  365, z: 540,  s: 35, rotY: -Math.PI / 2 - 0.24 },
+        { type: 'twin',   x:  395, z: 1360, s: 38, rotY: -Math.PI / 2 + 0.20 },
+        { type: 'twin',   x:  375, z: 2080, s: 36, rotY: -Math.PI / 2 - 0.18 },
+
+        // Standalone jagged single peaks & distant pass backdrop
+        { type: 'single', x: -330, z: -40,  s: 30, rotY: 0.6 },
+        { type: 'single', x:  340, z: 100,  s: 32, rotY: -0.9 },
+        { type: 'single', x: -420, z: 680,  s: 38, rotY: 1.4 },
+        { type: 'single', x:  430, z: 820,  s: 38, rotY: -1.3 },
+        { type: 'single', x: -350, z: 1480, s: 34, rotY: 0.4 },
+        { type: 'single', x:  360, z: 1620, s: 34, rotY: -0.5 },
+        { type: 'single', x: -240, z: 2380, s: 44, rotY: 0.35 },
+        { type: 'single', x:  250, z: 2420, s: 46, rotY: -0.45 },
+      ];
+
+      let placed = 0;
+      glbMountainConfigs.forEach((mc) => {
+        const mesh = this._cloneMountainModel(mc.type, mc.s);
+        if (mesh) {
+          mesh.position.set(mc.x, 0, mc.z);
+          mesh.rotation.y = mc.rotY;
+          this.backgroundGroup.add(mesh);
+          placed++;
+        }
+      });
+      if (placed > 0) return;
+    }
+
     const createLowPolyMountain = (radius, height, segments = 8) => {
       const geo = new THREE.ConeGeometry(radius, height, segments, 5, false);
       geo.translate(0, height / 2, 0);
@@ -350,19 +911,38 @@ export class StraightWorld {
     };
 
     const mountainConfigs = [
-      { x: -580, z: 200,  r: 160, h: 260, segs: 9 },
-      { x: -720, z: 550,  r: 220, h: 340, segs: 8 },
-      { x: -540, z: 900,  r: 150, h: 240, segs: 7 },
-      { x: -680, z: 1250, r: 210, h: 330, segs: 9 },
-      { x: -600, z: 1650, r: 180, h: 290, segs: 8 },
-      { x: -750, z: 2050, r: 230, h: 350, segs: 9 },
+      // Outer towering snow-capped Alpine peaks (Left)
+      { x: -560, z: -120, r: 170, h: 250, segs: 8 },
+      { x: -620, z: 220,  r: 190, h: 290, segs: 9 },
+      { x: -720, z: 560,  r: 230, h: 350, segs: 8 },
+      { x: -540, z: 900,  r: 170, h: 260, segs: 7 },
+      { x: -680, z: 1260, r: 220, h: 340, segs: 9 },
+      { x: -600, z: 1660, r: 190, h: 300, segs: 8 },
+      { x: -740, z: 2080, r: 240, h: 360, segs: 9 },
 
-      { x:  580, z: 300,  r: 160, h: 250, segs: 8 },
-      { x:  720, z: 650,  r: 220, h: 340, segs: 9 },
-      { x:  550, z: 1050, r: 150, h: 230, segs: 7 },
-      { x:  700, z: 1450, r: 210, h: 330, segs: 8 },
-      { x:  620, z: 1850, r: 190, h: 300, segs: 9 },
-      { x:  740, z: 2250, r: 240, h: 360, segs: 8 },
+      // Outer towering snow-capped Alpine peaks (Right)
+      { x:  560, z: -80,  r: 165, h: 240, segs: 8 },
+      { x:  600, z: 290,  r: 185, h: 275, segs: 8 },
+      { x:  720, z: 650,  r: 230, h: 350, segs: 9 },
+      { x:  550, z: 1050, r: 165, h: 255, segs: 7 },
+      { x:  700, z: 1450, r: 220, h: 335, segs: 8 },
+      { x:  620, z: 1850, r: 195, h: 305, segs: 9 },
+      { x:  740, z: 2250, r: 240, h: 365, segs: 8 },
+
+      // Midground foothill ridges bridging valley meadows to high peaks
+      { x: -270, z: 60,   r: 110, h: 95,  segs: 7 },
+      { x: -320, z: 420,  r: 130, h: 120, segs: 8 },
+      { x: -260, z: 780,  r: 105, h: 90,  segs: 7 },
+      { x: -330, z: 1140, r: 135, h: 125, segs: 8 },
+      { x: -280, z: 1520, r: 115, h: 105, segs: 7 },
+      { x: -320, z: 1920, r: 130, h: 120, segs: 8 },
+
+      { x:  270, z: 140,  r: 110, h: 95,  segs: 7 },
+      { x:  325, z: 500,  r: 130, h: 120, segs: 8 },
+      { x:  265, z: 860,  r: 105, h: 90,  segs: 7 },
+      { x:  330, z: 1240, r: 135, h: 125, segs: 8 },
+      { x:  280, z: 1620, r: 115, h: 105, segs: 7 },
+      { x:  320, z: 2020, r: 130, h: 120, segs: 8 },
     ];
 
     mountainConfigs.forEach(m => {
@@ -374,6 +954,31 @@ export class StraightWorld {
 
   // B. Redwood Forest Mountain Ridges
   _buildForestRidges() {
+    if (this.redwoodModels && this.redwoodModels.forestRidge) {
+      const glbRidges = [
+        { x: -490, z: 120,  s: 19, rotY:  Math.PI / 2 - 0.10 },
+        { x: -560, z: 760,  s: 23, rotY:  Math.PI / 2 + 0.08 },
+        { x: -520, z: 1420, s: 21, rotY:  Math.PI / 2 - 0.06 },
+        { x: -580, z: 2080, s: 24, rotY:  Math.PI / 2 + 0.10 },
+
+        { x:  490, z: 260,  s: 19, rotY: -Math.PI / 2 + 0.09 },
+        { x:  560, z: 920,  s: 23, rotY: -Math.PI / 2 - 0.08 },
+        { x:  520, z: 1580, s: 21, rotY: -Math.PI / 2 + 0.07 },
+        { x:  580, z: 2220, s: 24, rotY: -Math.PI / 2 - 0.10 },
+      ];
+      let placed = 0;
+      glbRidges.forEach((rc) => {
+        const mesh = this._cloneRedwoodModel('forestRidge', rc.s, { castShadow: false, receiveShadow: true });
+        if (mesh) {
+          mesh.position.set(rc.x, 0, rc.z);
+          mesh.rotation.y = rc.rotY;
+          this.backgroundGroup.add(mesh);
+          placed++;
+        }
+      });
+      if (placed > 0) return;
+    }
+
     const matRidgeDark = new THREE.MeshStandardMaterial({
       color: 0x0f2b1d,
       roughness: 0.95,
@@ -417,8 +1022,38 @@ export class StraightWorld {
     });
   }
 
-  // C. Cyberpunk Night City Skyline (Low-Poly Skyscrapers with Glowing Window Grids)
+  // C. Realistic Night City Skyline (Uses city_skyline.glb via InstancedMesh + Procedural Fallback)
   _buildCyberSkyline() {
+    if (!this.useProceduralNightCity && this.cityModels && this.cityModels.citySkyline) {
+      // city_skyline.glb has windows on +Z/+X/-X only; rotate +Z inward toward the road & camera
+      const skylineTransforms = [
+        { pos: new THREE.Vector3(-390, 0, 160),  rotY:  Math.PI / 2 - 0.05, scale: new THREE.Vector3(5.6, 5.6, 5.6) },
+        { pos: new THREE.Vector3(-460, 0, 580),  rotY:  Math.PI / 2 + 0.04, scale: new THREE.Vector3(6.4, 6.4, 6.4) },
+        { pos: new THREE.Vector3(-410, 0, 1020), rotY:  Math.PI / 2 - 0.04, scale: new THREE.Vector3(6.0, 6.0, 6.0) },
+        { pos: new THREE.Vector3(-470, 0, 1480), rotY:  Math.PI / 2 + 0.05, scale: new THREE.Vector3(6.6, 6.6, 6.6) },
+        { pos: new THREE.Vector3(-420, 0, 1940), rotY:  Math.PI / 2 - 0.04, scale: new THREE.Vector3(6.2, 6.2, 6.2) },
+
+        { pos: new THREE.Vector3( 390, 0, 260),  rotY: -Math.PI / 2 + 0.05, scale: new THREE.Vector3(5.7, 5.7, 5.7) },
+        { pos: new THREE.Vector3( 465, 0, 700),  rotY: -Math.PI / 2 - 0.04, scale: new THREE.Vector3(6.5, 6.5, 6.5) },
+        { pos: new THREE.Vector3( 415, 0, 1160), rotY: -Math.PI / 2 + 0.04, scale: new THREE.Vector3(5.9, 5.9, 5.9) },
+        { pos: new THREE.Vector3( 475, 0, 1620), rotY: -Math.PI / 2 - 0.05, scale: new THREE.Vector3(6.6, 6.6, 6.6) },
+        { pos: new THREE.Vector3( 420, 0, 2060), rotY: -Math.PI / 2 + 0.04, scale: new THREE.Vector3(6.2, 6.2, 6.2) },
+
+        // Distant horizon skyline facing -Z toward oncoming player camera
+        { pos: new THREE.Vector3(-175, 0, 2320), rotY: Math.PI - 0.12, scale: new THREE.Vector3(5.4, 5.4, 5.4) },
+        { pos: new THREE.Vector3( 175, 0, 2360), rotY: Math.PI + 0.12, scale: new THREE.Vector3(5.6, 5.6, 5.6) },
+      ];
+      this._addInstancedGroup(this.backgroundGroup, this.cityModels.citySkyline, skylineTransforms, {
+        castShadow: false,
+        receiveShadow: true,
+      });
+      return;
+    }
+
+    this._buildCyberSkylineProcedural();
+  }
+
+  _buildCyberSkylineProcedural() {
     const matBuildingDark = new THREE.MeshStandardMaterial({
       color: 0x0a0d16,
       roughness: 0.6,
@@ -511,17 +1146,34 @@ export class StraightWorld {
   }
 
   // -------------------------------------------------------------------------
-  // 5. Straight Road Chunks Setup
+  // 3.5 Shared Scenery Materials & Unit Geometries
   // -------------------------------------------------------------------------
-  _setupChunks() {
-    this.chunks = [];
+  _initSharedAssets() {
+    // Bark & Ground Detail Materials
+    this.matTrunk = new THREE.MeshStandardMaterial({ color: 0x4b2e1b, roughness: 0.95, flatShading: true });
+    this.matBirchTrunk = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.9, flatShading: true });
+    this.matCedarTrunk = new THREE.MeshStandardMaterial({ color: 0x5c2c18, roughness: 0.94, flatShading: true });
 
-    // Shared Forest & Alpine Scenery Materials
-    this.matTrunk = new THREE.MeshStandardMaterial({ color: 0x452b1a, roughness: 0.95, flatShading: true });
-    this.matFoliage1 = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
-    this.matFoliage2 = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85, flatShading: true });
+    // Rich Foliage Palette (Alpine, Spruce, Birch, Autumn, Cypress, Deep Forest)
+    this.matFoliage1 = new THREE.MeshStandardMaterial({ color: 0x26633c, roughness: 0.85, flatShading: true });
+    this.matFoliage2 = new THREE.MeshStandardMaterial({ color: 0x337a49, roughness: 0.85, flatShading: true });
+    this.matSpruceDark = new THREE.MeshStandardMaterial({ color: 0x1b4d32, roughness: 0.88, flatShading: true });
+    this.matCypressGreen = new THREE.MeshStandardMaterial({ color: 0x22543d, roughness: 0.86, flatShading: true });
+    this.matMeadowCanopy1 = new THREE.MeshStandardMaterial({ color: 0x458b43, roughness: 0.85, flatShading: true });
+    this.matMeadowCanopy2 = new THREE.MeshStandardMaterial({ color: 0x62a34c, roughness: 0.84, flatShading: true });
+    this.matAutumnGold = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.84, flatShading: true });
+    this.matAutumnAmber = new THREE.MeshStandardMaterial({ color: 0xc2591b, roughness: 0.86, flatShading: true });
+
+    this.matHillAlpine = new THREE.MeshStandardMaterial({ color: 0x4d7e49, roughness: 0.96, flatShading: true });
+    this.matHillForest = new THREE.MeshStandardMaterial({ color: 0x163824, roughness: 0.96, flatShading: true });
+    this.matGuardrailSteel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.42, metalness: 0.6, flatShading: true });
+    this.matSignGreen = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.5, flatShading: true });
+    this.matSignWhite = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    this.matAmber = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
     this.matFoliageForest1 = new THREE.MeshStandardMaterial({ color: 0x0f3923, roughness: 0.90, flatShading: true });
     this.matFoliageForest2 = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.88, flatShading: true });
+    this.matMossCanopy = new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.86, flatShading: true });
     this.matFern = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.8, flatShading: true });
     this.matLog = new THREE.MeshStandardMaterial({ color: 0x3f2817, roughness: 0.92, flatShading: true });
     this.matRock = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9, flatShading: true });
@@ -535,15 +1187,118 @@ export class StraightWorld {
     this.matCyberBarrier = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.5 });
     this.matCyberPole = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.8 });
 
+    // Cloud Materials (Low-Poly Flat-Shaded per Map Atmosphere)
+    this.matCloudDay = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xdbeafe,
+      emissiveIntensity: 0.32,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    this.matCloudDayShade = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      emissive: 0xbfdbfe,
+      emissiveIntensity: 0.22,
+      roughness: 0.96,
+      flatShading: true,
+    });
+    this.matCloudForest = new THREE.MeshStandardMaterial({
+      color: 0xe2f5ea,
+      emissive: 0x99e2b4,
+      emissiveIntensity: 0.24,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    this.matCloudForestShade = new THREE.MeshStandardMaterial({
+      color: 0xb7e4c7,
+      emissive: 0x52b788,
+      emissiveIntensity: 0.16,
+      roughness: 0.96,
+      flatShading: true,
+    });
+    this.matCloudNight = new THREE.MeshStandardMaterial({
+      color: 0x1e1b4b,
+      emissive: 0x312e81,
+      emissiveIntensity: 0.26,
+      roughness: 0.9,
+      flatShading: true,
+    });
+    this.matCloudNightRim = new THREE.MeshStandardMaterial({
+      color: 0x2e1065,
+      emissive: 0x581c87,
+      emissiveIntensity: 0.22,
+      roughness: 0.9,
+      flatShading: true,
+    });
+
+    // Realistic Night City Road Paint & Additive Sodium Light Pool Material
+    this.matYellowEdgeLine = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      polygonOffset: true,
+      polygonOffsetFactor: -3.0,
+      polygonOffsetUnits: -6.0,
+    });
+
+    let lightPoolTex = null;
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0.0, 'rgba(255, 205, 115, 0.55)');
+      grad.addColorStop(0.45, 'rgba(255, 180, 80, 0.22)');
+      grad.addColorStop(1.0, 'rgba(255, 160, 60, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+      lightPoolTex = new THREE.CanvasTexture(c);
+      lightPoolTex.colorSpace = THREE.SRGBColorSpace;
+      lightPoolTex.userData.isShared = true;
+    }
+    this.matLightPool = new THREE.MeshBasicMaterial({
+      color: 0xffd28a,
+      map: lightPoolTex,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    // Shared Unit Geometries for zero-allocation chunk recycling & sky clouds
+    this.geoUnitCylinder6 = new THREE.CylinderGeometry(0.75, 1.0, 1.0, 6);
+    this.geoUnitCylinder8 = new THREE.CylinderGeometry(0.65, 1.25, 1.0, 8);
+    this.geoUnitCone6 = new THREE.ConeGeometry(1.0, 1.0, 6);
+    this.geoUnitCone7 = new THREE.ConeGeometry(1.0, 1.0, 7);
+    this.geoUnitCone8 = new THREE.ConeGeometry(1.0, 1.0, 8);
+    this.geoUnitIco0 = new THREE.IcosahedronGeometry(1.0, 0);
+    this.geoUnitDodeca0 = new THREE.DodecahedronGeometry(1.0, 0);
+    this.geoUnitBox = new THREE.BoxGeometry(1.0, 1.0, 1.0);
+    this.geoUnitPlane = new THREE.PlaneGeometry(1.0, 1.0);
+
     this.sharedMaterials = new Set([
       this.matAsphalt,
       this.matWhiteLine,
       this.matShoulder,
       this.matTrunk,
+      this.matBirchTrunk,
+      this.matCedarTrunk,
       this.matFoliage1,
       this.matFoliage2,
+      this.matSpruceDark,
+      this.matCypressGreen,
+      this.matMeadowCanopy1,
+      this.matMeadowCanopy2,
+      this.matAutumnGold,
+      this.matAutumnAmber,
+      this.matHillAlpine,
+      this.matHillForest,
+      this.matGuardrailSteel,
+      this.matSignGreen,
+      this.matSignWhite,
+      this.matAmber,
       this.matFoliageForest1,
       this.matFoliageForest2,
+      this.matMossCanopy,
       this.matFern,
       this.matLog,
       this.matRock,
@@ -554,8 +1309,31 @@ export class StraightWorld {
       this.matNeonMagenta,
       this.matCyberBarrier,
       this.matCyberPole,
+      this.matCloudDay,
+      this.matCloudDayShade,
+      this.matCloudForest,
+      this.matCloudForestShade,
+      this.matCloudNight,
+      this.matCloudNightRim,
+      this.matYellowEdgeLine,
+      this.matLightPool,
     ]);
     this.sharedMaterials.forEach(mat => { mat.userData.isShared = true; });
+  }
+
+  _makeSharedMesh(geo, mat, { castShadow = true, receiveShadow = true } = {}) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.userData.usesSharedGeometry = true;
+    return mesh;
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Straight Road Chunks Setup
+  // -------------------------------------------------------------------------
+  _setupChunks() {
+    this.chunks = [];
 
     for (let i = 0; i < NUM_CHUNKS; i++) {
       const chunkZ = (i - 2) * CHUNK_LENGTH;
@@ -654,64 +1432,154 @@ export class StraightWorld {
       return x - Math.floor(x);
     };
 
-    // 12 Pine Trees
-    for (let t = 0; t < 12; t++) {
-      const side = pseudoRand(t * 3) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 3.0 + pseudoRand(t * 3 + 1) * 32.0);
-      const z = pseudoRand(t * 3 + 2) * CHUNK_LENGTH;
-      const scale = 0.8 + pseudoRand(t * 7) * 0.7;
+    // A. Continuous Highway Steel W-Beam Guardrails & Reflector Posts
+    [-ROAD_HALF_WIDTH - 0.65, ROAD_HALF_WIDTH + 0.65].forEach((xPos) => {
+      const rail = this._makeSharedMesh(this.geoUnitBox, this.matGuardrailSteel);
+      rail.scale.set(0.14, 0.24, CHUNK_LENGTH);
+      rail.position.set(xPos, 0.56, CHUNK_LENGTH / 2);
+      scenery.add(rail);
+
+      for (let zPos = 5.0; zPos < CHUNK_LENGTH; zPos += 10.0) {
+        const post = this._makeSharedMesh(this.geoUnitBox, this.matPole, { castShadow: true, receiveShadow: false });
+        post.scale.set(0.12, 0.72, 0.12);
+        post.position.set(xPos, 0.36, zPos);
+        scenery.add(post);
+
+        if (Math.round(zPos) % 20 === 5) {
+          const refMat = xPos > 0 ? this.matReflector : this.matAmber;
+          const refMesh = this._makeSharedMesh(this.geoUnitBox, refMat, { castShadow: false, receiveShadow: false });
+          refMesh.scale.set(0.16, 0.12, 0.08);
+          refMesh.position.set(xPos + (xPos > 0 ? -0.04 : 0.04), 0.72, zPos);
+          scenery.add(refMesh);
+        }
+      }
+    });
+
+    // B. 56 Varied Clustered Alpine Trees across 3 Depth Bands (5 Distinct Tree Varieties)
+    const groveCenters = [8, 34, 62, 86];
+    for (let t = 0; t < 56; t++) {
+      const side = t % 2 === 0 ? -1 : 1;
+      const band = t < 22 ? 0 : t < 42 ? 1 : 2;
+      const groveBase = groveCenters[Math.floor(pseudoRand(t * 5 + 1) * groveCenters.length)];
+      const z = (groveBase + (pseudoRand(t * 5 + 2) - 0.5) * 26.0 + CHUNK_LENGTH) % CHUNK_LENGTH;
+
+      let x;
+      let scale;
+      if (band === 0) {
+        // Near roadside grove band (13m - 29m)
+        x = side * (ROAD_HALF_WIDTH + 3.0 + pseudoRand(t * 5 + 3) * 16.0);
+        scale = 0.85 + pseudoRand(t * 5 + 4) * 0.65;
+      } else if (band === 1) {
+        // Midground woodland band (30m - 68m)
+        x = side * (ROAD_HALF_WIDTH + 20.0 + pseudoRand(t * 5 + 3) * 38.0);
+        scale = 1.15 + pseudoRand(t * 5 + 4) * 0.85;
+      } else {
+        // Deep valley treeline band (70m - 135m)
+        x = side * (ROAD_HALF_WIDTH + 60.0 + pseudoRand(t * 5 + 3) * 65.0);
+        scale = 1.55 + pseudoRand(t * 5 + 4) * 1.1;
+      }
 
       const absZ = chunkGroup.position.z + z;
       if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
 
-      const tree = this._createLowPolyPineTree(scale);
+      const roll = pseudoRand(t * 5 + 9);
+      let tree;
+      if (roll < 0.25) {
+        tree = this._cloneTreeModel('pine', scale * 1.85) || this._createLowPolyPineTree(scale);
+      } else if (roll < 0.48) {
+        tree = this._cloneTreeModel('firTall', scale * 1.9) || this._createTallSpruceTree(scale * 1.05);
+      } else if (roll < 0.64) {
+        tree = this._cloneTreeModel('round', scale * 1.75) || this._createBroadleafTree(scale * 0.95, 'meadow');
+      } else if (roll < 0.78) {
+        tree = this._cloneTreeModel('birch', scale * 1.75) || this._createAlpineBirchTree(scale * 0.95, false);
+      } else if (roll < 0.89) {
+        tree = this._cloneTreeModel('autumn', scale * 1.75) || this._createLarchTree(scale, true);
+      } else if (roll < 0.96) {
+        tree = this._cloneTreeModel('blossom', scale * 1.7) || this._createBroadleafTree(scale * 0.9, 'amber');
+      } else {
+        tree = this._cloneTreeModel('dead', scale * 1.6) || this._createLarchTree(scale, false);
+      }
+
       tree.position.set(x, 0, z);
+      tree.rotation.y = pseudoRand(t * 7 + 11) * Math.PI * 2;
       scenery.add(tree);
     }
 
-    // 5 Granite Rocks
-    for (let r = 0; r < 5; r++) {
-      const side = pseudoRand(r * 4 + 50) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 4.0 + pseudoRand(r * 4 + 51) * 24.0);
-      const z = pseudoRand(r * 4 + 52) * CHUNK_LENGTH;
-      const rockScale = 0.6 + pseudoRand(r * 4 + 53) * 0.9;
+    // C. 16 Meadow Shrubs & Berry Bushes along Roadside Clearings
+    for (let s = 0; s < 16; s++) {
+      const side = s % 2 === 0 ? -1 : 1;
+      const x = side * (ROAD_HALF_WIDTH + 2.4 + pseudoRand(s * 6 + 120) * 22.0);
+      const z = pseudoRand(s * 6 + 121) * CHUNK_LENGTH;
+      const bushScale = 0.6 + pseudoRand(s * 6 + 122) * 0.75;
 
       const absZ = chunkGroup.position.z + z;
       if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
 
-      const rockGeo = new THREE.DodecahedronGeometry(rockScale, 0);
-      const rock = new THREE.Mesh(rockGeo, this.matRock);
-      rock.position.set(x, rockScale * 0.4, z);
+      let bushGroup = this._cloneTreeModel('bush', bushScale * 1.45);
+      if (!bushGroup) {
+        bushGroup = new THREE.Group();
+        const mat = s % 3 === 0 ? this.matMeadowCanopy1 : (s % 3 === 1 ? this.matMeadowCanopy2 : this.matFoliage2);
+        const puff1 = this._makeSharedMesh(this.geoUnitIco0, mat);
+        puff1.scale.set(bushScale * 1.15, bushScale * 0.75, bushScale);
+        puff1.position.set(0, bushScale * 0.45, 0);
+        bushGroup.add(puff1);
+
+        const puff2 = this._makeSharedMesh(this.geoUnitIco0, this.matFoliage1);
+        puff2.scale.set(bushScale * 0.78, bushScale * 0.6, bushScale * 0.78);
+        puff2.position.set(bushScale * 0.55, bushScale * 0.35, bushScale * 0.25);
+        bushGroup.add(puff2);
+      }
+
+      bushGroup.position.set(x, 0, z);
+      bushGroup.rotation.y = pseudoRand(s * 6 + 123) * Math.PI * 2;
+      scenery.add(bushGroup);
+    }
+
+    // D. 8 Clustered Granite Boulders
+    for (let r = 0; r < 8; r++) {
+      const side = pseudoRand(r * 4 + 50) > 0.5 ? 1 : -1;
+      const x = side * (ROAD_HALF_WIDTH + 3.2 + pseudoRand(r * 4 + 51) * 28.0);
+      const z = pseudoRand(r * 4 + 52) * CHUNK_LENGTH;
+      const rockScale = 0.65 + pseudoRand(r * 4 + 53) * 1.15;
+
+      const absZ = chunkGroup.position.z + z;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+
+      const rock = this._makeSharedMesh(this.geoUnitDodeca0, this.matRock);
+      rock.scale.set(rockScale * 1.15, rockScale * 0.85, rockScale);
+      rock.position.set(x, rockScale * 0.35, z);
       rock.rotation.set(pseudoRand(r * 2), pseudoRand(r * 3), pseudoRand(r * 4));
-      rock.castShadow = true;
-      rock.receiveShadow = true;
       scenery.add(rock);
     }
 
-    // Distance Marker Poles Every 50m
-    [25.0, 75.0].forEach(zPos => {
-      const absZ = chunkGroup.position.z + zPos;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 20) return;
+    // E. 4 Sculpted Rolling Meadow Hills (Midground Framing)
+    for (let h = 0; h < 4; h++) {
+      const side = h % 2 === 0 ? -1 : 1;
+      const x = side * (72.0 + pseudoRand(h * 5 + 210) * 68.0);
+      const z = 12.0 + h * 24.0 + pseudoRand(h * 5 + 211) * 10.0;
+      const hillW = 26.0 + pseudoRand(h * 5 + 212) * 18.0;
+      const hillH = 8.0 + pseudoRand(h * 5 + 213) * 12.0;
+      const hillD = 28.0 + pseudoRand(h * 5 + 214) * 16.0;
 
-      [-ROAD_HALF_WIDTH - 1.2, ROAD_HALF_WIDTH + 1.2].forEach(xPos => {
-        const pole = new THREE.Group();
-        const pMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 8), this.matPole);
-        pMesh.position.set(0, 0.6, 0);
-        pMesh.castShadow = true;
-        pole.add(pMesh);
+      const hill = this._makeSharedMesh(this.geoUnitCone7, this.matHillAlpine, { castShadow: false, receiveShadow: true });
+      hill.scale.set(hillW, hillH, hillD);
+      hill.position.set(x, hillH * 0.35, z);
+      hill.rotation.y = pseudoRand(h * 7 + 215) * Math.PI;
+      scenery.add(hill);
+    }
 
-        const refMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.14), this.matReflector);
-        refMesh.position.set(0, 1.0, 0);
-        pole.add(refMesh);
-
-        pole.position.set(xPos, 0, zPos);
-        scenery.add(pole);
-      });
-    });
+    // F. Alpine Highway Overhead Sign Gantry Every 4th Chunk
+    if (zIndex % 4 === 0) {
+      const gantryZ = 50.0;
+      const absZ = chunkGroup.position.z + gantryZ;
+      if (Math.abs(absZ - FINISH_LINE_Z) > 35) {
+        scenery.add(this._createAlpineSignGantry(gantryZ));
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
-  // Map 2 Scenery: Redwood Forest (Dense Foliage)
+  // Map 2 Scenery: Redwood Forest (Dense Rainy Canopy)
   // -------------------------------------------------------------------------
   _populateSceneryForest(scenery, chunkGroup, zIndex) {
     const seed = Math.abs(zIndex * 54321 + 98765);
@@ -720,140 +1588,396 @@ export class StraightWorld {
       return x - Math.floor(x);
     };
 
-    // A. Rustic Timber Guardrails Along Both Highway Shoulders
-    const railX = ROAD_HALF_WIDTH + 0.55;
-    [-railX, railX].forEach(sideX => {
-      const beamGeo = new THREE.BoxGeometry(0.22, 0.28, CHUNK_LENGTH);
-      const beam = new THREE.Mesh(beamGeo, this.matTrunk);
-      beam.position.set(sideX, 0.65, CHUNK_LENGTH / 2);
-      beam.castShadow = true;
-      scenery.add(beam);
+    // A. Rustic Timber Guardrails & Milepost Markers Along Both Shoulders
+    const railX = ROAD_HALF_WIDTH + 0.58;
+    const hasGlbGuardrail = Boolean(this.redwoodModels && this.redwoodModels.guardrail);
 
-      // Wooden Posts Every 10m
-      for (let pz = 5; pz < CHUNK_LENGTH; pz += 10) {
-        const postGeo = new THREE.CylinderGeometry(0.12, 0.14, 0.85, 6);
-        const post = new THREE.Mesh(postGeo, this.matTrunk);
-        post.position.set(sideX, 0.425, pz);
-        post.castShadow = true;
-        scenery.add(post);
+    [-railX, railX].forEach(sideX => {
+      if (hasGlbGuardrail) {
+        // 24 segments of 4.20m tiled cleanly across 100m chunk
+        for (let i = 0; i < 24; i++) {
+          const seg = this._cloneRedwoodModel('guardrail', 1.0, { castShadow: true, receiveShadow: true });
+          seg.rotation.y = sideX > 0 ? -Math.PI / 2 : Math.PI / 2;
+          seg.position.set(sideX, 0, i * (CHUNK_LENGTH / 24) + (CHUNK_LENGTH / 48));
+          scenery.add(seg);
+        }
+      } else {
+        const beam = this._makeSharedMesh(this.geoUnitBox, this.matTrunk);
+        beam.scale.set(0.22, 0.28, CHUNK_LENGTH);
+        beam.position.set(sideX, 0.65, CHUNK_LENGTH / 2);
+        scenery.add(beam);
+
+        for (let pz = 5; pz < CHUNK_LENGTH; pz += 10) {
+          const post = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
+          post.scale.set(0.14, 0.85, 0.14);
+          post.position.set(sideX, 0.425, pz);
+          scenery.add(post);
+        }
       }
+
+      // Mileposts every 50m
+      [25, 75].forEach(mz => {
+        const absZ = chunkGroup.position.z + mz;
+        if (Math.abs(absZ - FINISH_LINE_Z) < 22) return;
+
+        if (this.redwoodModels && this.redwoodModels.milepost) {
+          const mp = this._cloneRedwoodModel('milepost', 1.15);
+          mp.position.set(sideX + (sideX > 0 ? 0.55 : -0.55), 0, mz);
+          mp.rotation.y = sideX > 0 ? -Math.PI / 2 : Math.PI / 2;
+          scenery.add(mp);
+        } else {
+          const cap = this._makeSharedMesh(this.geoUnitBox, this.matAmber, { castShadow: false, receiveShadow: false });
+          cap.scale.set(0.16, 0.14, 0.16);
+          cap.position.set(sideX, 0.92, mz);
+          scenery.add(cap);
+        }
+      });
     });
 
-    // B. Dense Towering Redwood & Pine Trees (28 Trees Per Chunk!)
-    for (let t = 0; t < 28; t++) {
-      const side = pseudoRand(t * 5) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 1.8 + pseudoRand(t * 5 + 1) * 38.0);
+    // B. 72 Dense Towering Redwoods, Fir Spires, Pines & Understory Trees
+    for (let t = 0; t < 72; t++) {
+      const side = t % 2 === 0 ? -1 : 1;
+      const band = t < 32 ? 0 : t < 54 ? 1 : 2;
       const z = pseudoRand(t * 5 + 2) * CHUNK_LENGTH;
-      const isGiantRedwood = pseudoRand(t * 5 + 3) > 0.65;
-      const scale = isGiantRedwood ? 1.6 + pseudoRand(t * 7) * 1.1 : 0.85 + pseudoRand(t * 7) * 0.6;
+      let x;
+      let scale;
+
+      if (band === 0) {
+        // Dense roadside redwood corridor (12m - 29m)
+        x = side * (ROAD_HALF_WIDTH + 2.0 + pseudoRand(t * 5 + 1) * 17.0);
+        scale = 0.95 + pseudoRand(t * 7) * 0.7;
+      } else if (band === 1) {
+        // Deepening mid-canopy woods (30m - 68m)
+        x = side * (ROAD_HALF_WIDTH + 20.0 + pseudoRand(t * 5 + 1) * 38.0);
+        scale = 1.25 + pseudoRand(t * 7) * 0.85;
+      } else {
+        // Outer towering forest wall (70m - 130m)
+        x = side * (ROAD_HALF_WIDTH + 60.0 + pseudoRand(t * 5 + 1) * 60.0);
+        scale = 1.65 + pseudoRand(t * 7) * 1.0;
+      }
 
       const absZ = chunkGroup.position.z + z;
       if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
 
-      const tree = isGiantRedwood ? this._createGiantRedwood(scale) : this._createForestPineTree(scale);
+      const roll = pseudoRand(t * 5 + 3);
+      let tree;
+      if (roll > 0.44) {
+        // Iconic Towering Giant Redwoods (~56% of canopy)
+        tree = this._cloneRedwoodModel('giantRedwood', scale * 1.2)
+          || this._createGiantRedwood(Math.max(1.3, scale * 1.25));
+      } else if (roll > 0.24) {
+        tree = this._cloneTreeModel('firTall', scale * 2.2) || this._createOldGrowthCedar(scale * 1.15);
+      } else if (roll > 0.11) {
+        tree = this._cloneTreeModel('pine', scale * 2.05) || this._createForestPineTree(scale);
+      } else if (roll > 0.04) {
+        tree = this._cloneTreeModel('round', scale * 1.8) || this._createBroadleafTree(scale * 0.9, 'moss');
+      } else {
+        tree = this._cloneTreeModel('dead', scale * 1.85) || this._createTallSpruceTree(scale * 1.1);
+      }
+
       tree.position.set(x, 0, z);
+      tree.rotation.y = pseudoRand(t * 7 + 13) * Math.PI * 2;
       scenery.add(tree);
     }
 
-    // C. Dense Undergrowth: 16 Fern Bushes
-    for (let f = 0; f < 16; f++) {
-      const side = pseudoRand(f * 3 + 100) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 1.2 + pseudoRand(f * 3 + 101) * 26.0);
+    // C. Lush Rainy Undergrowth: 28 Fern Clusters + 12 Shrubs
+    for (let f = 0; f < 28; f++) {
+      const side = f % 2 === 0 ? -1 : 1;
+      const x = side * (ROAD_HALF_WIDTH + 1.4 + pseudoRand(f * 3 + 101) * 30.0);
       const z = pseudoRand(f * 3 + 102) * CHUNK_LENGTH;
-      const fern = this._createLowPolyFern(0.6 + pseudoRand(f * 3 + 103) * 0.7);
+      const absZ = chunkGroup.position.z + z;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 26 && Math.abs(x) < 24) continue;
+
+      const fernScale = 0.75 + pseudoRand(f * 3 + 103) * 0.85;
+      const fern = this._cloneRedwoodModel('fern', fernScale) || this._createLowPolyFern(fernScale);
       fern.position.set(x, 0, z);
+      fern.rotation.y = pseudoRand(f * 3 + 104) * Math.PI * 2;
       scenery.add(fern);
     }
 
-    // D. Fallen Mossy Logs (4 Logs Per Chunk)
-    for (let l = 0; l < 4; l++) {
-      const side = pseudoRand(l * 4 + 200) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 3.0 + pseudoRand(l * 4 + 201) * 22.0);
-      const z = pseudoRand(l * 4 + 202) * CHUNK_LENGTH;
-      const logH = 3.5 + pseudoRand(l * 4 + 203) * 4.0;
-      const logR = 0.35 + pseudoRand(l * 4 + 204) * 0.25;
+    for (let b = 0; b < 12; b++) {
+      const side = b % 2 === 0 ? -1 : 1;
+      const x = side * (ROAD_HALF_WIDTH + 2.0 + pseudoRand(b * 4 + 160) * 26.0);
+      const z = pseudoRand(b * 4 + 161) * CHUNK_LENGTH;
+      const absZ = chunkGroup.position.z + z;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 26 && Math.abs(x) < 24) continue;
 
-      const logGeo = new THREE.CylinderGeometry(logR * 0.85, logR, logH, 6);
-      const logMesh = new THREE.Mesh(logGeo, this.matLog);
-      logMesh.rotation.z = Math.PI / 2;
-      logMesh.rotation.y = pseudoRand(l * 4 + 205) * Math.PI;
-      logMesh.position.set(x, logR * 0.8, z);
-      logMesh.castShadow = true;
-      logMesh.receiveShadow = true;
-      scenery.add(logMesh);
+      const bushScale = 0.75 + pseudoRand(b * 4 + 162) * 0.8;
+      const bush = this._cloneTreeModel('bush', bushScale * 1.5) || this._createLowPolyFern(bushScale);
+      bush.position.set(x, 0, z);
+      bush.rotation.y = pseudoRand(b * 4 + 163) * Math.PI * 2;
+      scenery.add(bush);
     }
 
-    // E. 8 Moss-Covered River Boulders
-    for (let r = 0; r < 8; r++) {
-      const side = pseudoRand(r * 4 + 300) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 2.0 + pseudoRand(r * 4 + 301) * 24.0);
-      const z = pseudoRand(r * 4 + 302) * CHUNK_LENGTH;
-      const rockScale = 0.7 + pseudoRand(r * 4 + 303) * 0.9;
+    // D. Fallen Mossy Logs (6 Logs Per Chunk)
+    for (let l = 0; l < 6; l++) {
+      const side = pseudoRand(l * 4 + 200) > 0.5 ? 1 : -1;
+      const x = side * (ROAD_HALF_WIDTH + 3.2 + pseudoRand(l * 4 + 201) * 24.0);
+      const z = pseudoRand(l * 4 + 202) * CHUNK_LENGTH;
+      const absZ = chunkGroup.position.z + z;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 28 && Math.abs(x) < 24) continue;
 
-      const rockGeo = new THREE.DodecahedronGeometry(rockScale, 0);
-      const rock = new THREE.Mesh(rockGeo, this.matMossRock);
-      rock.position.set(x, rockScale * 0.4, z);
-      rock.rotation.set(pseudoRand(r * 2), pseudoRand(r * 3), pseudoRand(r * 4));
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      scenery.add(rock);
+      if (this.redwoodModels && this.redwoodModels.fallenLog) {
+        const logScale = 1.1 + pseudoRand(l * 4 + 203) * 0.75;
+        const logObj = this._cloneRedwoodModel('fallenLog', logScale);
+        logObj.position.set(x, 0, z);
+        logObj.rotation.y = pseudoRand(l * 4 + 205) * Math.PI;
+        scenery.add(logObj);
+      } else {
+        const logH = 3.5 + pseudoRand(l * 4 + 203) * 4.0;
+        const logR = 0.35 + pseudoRand(l * 4 + 204) * 0.25;
+        const logMesh = this._makeSharedMesh(this.geoUnitCylinder6, this.matLog);
+        logMesh.scale.set(logR, logH, logR);
+        logMesh.rotation.z = Math.PI / 2;
+        logMesh.rotation.y = pseudoRand(l * 4 + 205) * Math.PI;
+        logMesh.position.set(x, logR * 0.8, z);
+        scenery.add(logMesh);
+      }
+    }
+
+    // E. 10 Moss-Covered River Boulders
+    for (let r = 0; r < 10; r++) {
+      const side = pseudoRand(r * 4 + 300) > 0.5 ? 1 : -1;
+      const x = side * (ROAD_HALF_WIDTH + 2.4 + pseudoRand(r * 4 + 301) * 28.0);
+      const z = pseudoRand(r * 4 + 302) * CHUNK_LENGTH;
+      const absZ = chunkGroup.position.z + z;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 28 && Math.abs(x) < 24) continue;
+
+      const rockScale = 0.8 + pseudoRand(r * 4 + 303) * 1.15;
+      if (this.redwoodModels && this.redwoodModels.mossyBoulder) {
+        const boulder = this._cloneRedwoodModel('mossyBoulder', rockScale * 1.25);
+        boulder.position.set(x, 0, z);
+        boulder.rotation.y = pseudoRand(r * 3) * Math.PI * 2;
+        scenery.add(boulder);
+      } else {
+        const rock = this._makeSharedMesh(this.geoUnitDodeca0, this.matMossRock);
+        rock.scale.set(rockScale * 1.1, rockScale * 0.85, rockScale);
+        rock.position.set(x, rockScale * 0.4, z);
+        rock.rotation.set(pseudoRand(r * 2), pseudoRand(r * 3), pseudoRand(r * 4));
+        scenery.add(rock);
+      }
+    }
+
+    // F. 5 Rolling Deep-Forest Midground Hills
+    for (let h = 0; h < 5; h++) {
+      const side = h % 2 === 0 ? -1 : 1;
+      const x = side * (60.0 + pseudoRand(h * 5 + 360) * 65.0);
+      const z = 10.0 + h * 20.0 + pseudoRand(h * 5 + 361) * 8.0;
+
+      if (this.redwoodModels && this.redwoodModels.forestHill) {
+        const hillScale = 3.2 + pseudoRand(h * 5 + 362) * 2.4;
+        const hill = this._cloneRedwoodModel('forestHill', hillScale, { castShadow: false, receiveShadow: true });
+        hill.position.set(x, 0, z);
+        hill.rotation.y = pseudoRand(h * 5 + 364) * Math.PI * 2;
+        scenery.add(hill);
+      } else {
+        const hillW = 28.0 + pseudoRand(h * 5 + 362) * 18.0;
+        const hillH = 10.0 + pseudoRand(h * 5 + 363) * 14.0;
+        const hill = this._makeSharedMesh(this.geoUnitCone7, this.matHillForest, { castShadow: false, receiveShadow: true });
+        hill.scale.set(hillW, hillH, hillW * 1.1);
+        hill.position.set(x, hillH * 0.35, z);
+        hill.rotation.y = pseudoRand(h * 5 + 364) * Math.PI;
+        scenery.add(hill);
+      }
     }
   }
 
   // -------------------------------------------------------------------------
-  // Map 3 Scenery: Neon Metropolis (Night City Vibe)
+  // Map 3 Scenery: Realistic Night City (Instanced GLBs + Procedural Fallback)
   // -------------------------------------------------------------------------
   _populateSceneryCity(scenery, chunkGroup, zIndex) {
+    // Realistic yellow outer edge road paint on both sides
+    [-ROAD_HALF_WIDTH + 0.35, ROAD_HALF_WIDTH - 0.35].forEach((edgeX) => {
+      const edgeLine = this._makeSharedMesh(this.geoUnitPlane, this.matYellowEdgeLine, {
+        castShadow: false,
+        receiveShadow: false,
+      });
+      edgeLine.rotation.x = -Math.PI / 2;
+      edgeLine.scale.set(0.22, CHUNK_LENGTH, 1);
+      edgeLine.position.set(edgeX, 0.032, CHUNK_LENGTH / 2);
+      scenery.add(edgeLine);
+    });
+
+    const hasRealisticGlbs = Boolean(
+      !this.useProceduralNightCity
+      && this.cityModels
+      && this.cityModels.barrierYellow
+      && this.cityModels.barrierWhite
+      && this.cityModels.lampPost
+      && this.cityModels.streetlamp
+    );
+
+    if (!hasRealisticGlbs) {
+      this._populateSceneryCityProcedural(scenery, chunkGroup, zIndex);
+      return;
+    }
+
     const seed = Math.abs(zIndex * 67891 + 43210);
     const pseudoRand = (n) => {
       const x = Math.sin(seed + n * 71.9) * 10000;
       return x - Math.floor(x);
     };
 
-    // A. Glowing Roadside Cyber Guardrails / Edge Barriers
-    const barrierX = ROAD_HALF_WIDTH + 0.55;
-    [-barrierX, barrierX].forEach((sideX, sIdx) => {
-      // Dark Base Barrier
-      const bBaseGeo = new THREE.BoxGeometry(0.28, 0.75, CHUNK_LENGTH);
-      const bBase = new THREE.Mesh(bBaseGeo, this.matCyberBarrier);
-      bBase.position.set(sideX, 0.375, CHUNK_LENGTH / 2);
-      bBase.receiveShadow = true;
-      scenery.add(bBase);
+    const unitScale = new THREE.Vector3(1, 1, 1);
 
-      // Continuous Glowing Neon Edge Strip (Cyan on Left, Magenta on Right)
-      const stripMat = sIdx === 0 ? this.matNeonCyan : this.matNeonMagenta;
-      const stripGeo = new THREE.BoxGeometry(0.12, 0.16, CHUNK_LENGTH);
-      const stripMesh = new THREE.Mesh(stripGeo, stripMat);
-      stripMesh.position.set(sideX, 0.80, CHUNK_LENGTH / 2);
-      scenery.add(stripMesh);
+    // A. Instanced Jersey Barriers (Yellow on Left, White on Right)
+    const barrierX = ROAD_HALF_WIDTH + 0.55;
+    const yellowTransforms = [];
+    const whiteTransforms = [];
+    for (let i = 0; i < 25; i++) {
+      const bz = i * 4.0 + 2.0;
+      yellowTransforms.push({ pos: new THREE.Vector3(-barrierX, 0, bz), rotY: Math.PI / 2, scale: unitScale });
+      whiteTransforms.push({ pos: new THREE.Vector3(barrierX, 0, bz), rotY: -Math.PI / 2, scale: unitScale });
+    }
+    this._addInstancedGroup(scenery, this.cityModels.barrierYellow, yellowTransforms, { castShadow: false, receiveShadow: true });
+    this._addInstancedGroup(scenery, this.cityModels.barrierWhite, whiteTransforms, { castShadow: false, receiveShadow: true });
+
+    // B. Instanced Lamp Posts Every 20m + Cantilever Streetlamps Every 33m + Fake Additive Light Pools
+    const lampPostTransforms = [];
+    const streetlampTransforms = [];
+    const lightPoolMatrices = [];
+    const poolDummy = new THREE.Object3D();
+
+    for (let zPos = 10.0; zPos < CHUNK_LENGTH; zPos += 20.0) {
+      const absZ = chunkGroup.position.z + zPos;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 18) continue;
+
+      [-ROAD_HALF_WIDTH - 1.15, ROAD_HALF_WIDTH + 1.15].forEach((lx) => {
+        lampPostTransforms.push({ pos: new THREE.Vector3(lx, 0, zPos), rotY: lx > 0 ? Math.PI : 0, scale: unitScale });
+
+        poolDummy.position.set(lx > 0 ? ROAD_HALF_WIDTH - 1.4 : -ROAD_HALF_WIDTH + 1.4, 0.025, zPos);
+        poolDummy.rotation.set(-Math.PI / 2, 0, 0);
+        poolDummy.scale.set(9.5, 9.5, 1);
+        poolDummy.updateMatrix();
+        lightPoolMatrices.push(poolDummy.matrix.clone());
+      });
+    }
+
+    [15.0, 50.0, 85.0].forEach((zPos) => {
+      const absZ = chunkGroup.position.z + zPos;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 22) return;
+
+      [-ROAD_HALF_WIDTH - 1.35, ROAD_HALF_WIDTH + 1.35].forEach((lampX) => {
+        streetlampTransforms.push({ pos: new THREE.Vector3(lampX, 0, zPos), rotY: lampX > 0 ? Math.PI : 0, scale: unitScale });
+
+        poolDummy.position.set(lampX > 0 ? ROAD_HALF_WIDTH - 3.6 : -ROAD_HALF_WIDTH + 3.6, 0.028, zPos);
+        poolDummy.rotation.set(-Math.PI / 2, 0, 0);
+        poolDummy.scale.set(13.0, 13.0, 1);
+        poolDummy.updateMatrix();
+        lightPoolMatrices.push(poolDummy.matrix.clone());
+      });
     });
 
-    // B. Highway Cantilever Streetlamps Every 33m
+    this._addInstancedGroup(scenery, this.cityModels.lampPost, lampPostTransforms, { castShadow: true, receiveShadow: false });
+    this._addInstancedGroup(scenery, this.cityModels.streetlamp, streetlampTransforms, { castShadow: true, receiveShadow: false });
+
+    if (lightPoolMatrices.length > 0) {
+      const poolInst = new THREE.InstancedMesh(this.geoUnitPlane, this.matLightPool, lightPoolMatrices.length);
+      poolInst.userData.usesSharedGeometry = true;
+      lightPoolMatrices.forEach((m, i) => poolInst.setMatrixAt(i, m));
+      poolInst.instanceMatrix.needsUpdate = true;
+      poolInst.computeBoundingSphere();
+      scenery.add(poolInst);
+    }
+
+    // C. 10 Buildings per Chunk (tower_apartment, tower_office, tower_skyscraper) via InstancedMesh
+    const towerBuckets = {
+      towerApartment: [],
+      towerOffice: [],
+      towerSkyscraper: [],
+    };
+    const towerTypes = ['towerApartment', 'towerOffice', 'towerSkyscraper'];
+
+    for (let m = 0; m < 10; m++) {
+      const side = pseudoRand(m * 4 + 10) > 0.5 ? 1 : -1;
+      const distBand = pseudoRand(m * 4 + 11);
+      const x = side * (ROAD_HALF_WIDTH + 11.5 + distBand * 48.0);
+      const z = ((m % 5) * 20.0 + pseudoRand(m * 4 + 12) * 15.0) % CHUNK_LENGTH;
+
+      const absZ = chunkGroup.position.z + z;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+
+      const tKey = towerTypes[Math.floor(pseudoRand(m * 4 + 13) * towerTypes.length)];
+      const s = 0.9 + pseudoRand(m * 4 + 14) * 0.4; // 0.9 - 1.3
+      const rotY = pseudoRand(m * 4 + 15) * Math.PI * 2;
+      towerBuckets[tKey].push({
+        pos: new THREE.Vector3(x, 0, z),
+        rotY,
+        scale: new THREE.Vector3(s, s, s),
+      });
+    }
+
+    towerTypes.forEach((tKey) => {
+      if (this.cityModels[tKey] && towerBuckets[tKey].length > 0) {
+        this._addInstancedGroup(scenery, this.cityModels[tKey], towerBuckets[tKey], {
+          castShadow: true,
+          receiveShadow: true,
+        });
+      }
+    });
+
+    // D. Overhead Highway Gantry Every 4th Chunk (stretched along X to clear 20m road + ±10.55m barriers)
+    if (zIndex % 4 === 0 && this.cityModels.gantry) {
+      const gantryZ = 50.0;
+      const absZ = chunkGroup.position.z + gantryZ;
+      if (Math.abs(absZ - FINISH_LINE_Z) > 35) {
+        const gantry = this._cloneCityModel('gantry', 1.0, { castShadow: true, receiveShadow: true });
+        gantry.scale.set(23.6 / 16.5, 1.15, 1.15);
+        gantry.position.set(0, 0, gantryZ);
+        scenery.add(gantry);
+      }
+    }
+  }
+
+  _populateSceneryCityProcedural(scenery, chunkGroup, zIndex) {
+    const seed = Math.abs(zIndex * 67891 + 43210);
+    const pseudoRand = (n) => {
+      const x = Math.sin(seed + n * 71.9) * 10000;
+      return x - Math.floor(x);
+    };
+
+    const barrierX = ROAD_HALF_WIDTH + 0.55;
+    [-barrierX, barrierX].forEach((sideX, sIdx) => {
+      const isLeft = sIdx === 0;
+      const bBase = this._makeSharedMesh(this.geoUnitBox, this.matCyberBarrier, { castShadow: false, receiveShadow: true });
+      bBase.scale.set(0.28, 0.75, CHUNK_LENGTH);
+      bBase.position.set(sideX, 0.375, CHUNK_LENGTH / 2);
+      scenery.add(bBase);
+
+      const stripMat = isLeft ? this.matNeonCyan : this.matNeonMagenta;
+      const stripMesh = this._makeSharedMesh(this.geoUnitBox, stripMat, { castShadow: false, receiveShadow: false });
+      stripMesh.scale.set(0.12, 0.16, CHUNK_LENGTH);
+      stripMesh.position.set(sideX, 0.80, CHUNK_LENGTH / 2);
+      scenery.add(stripMesh);
+
+      for (let zPos = 10.0; zPos < CHUNK_LENGTH; zPos += 20.0) {
+        const pylon = this._makeSharedMesh(this.geoUnitBox, stripMat, { castShadow: false, receiveShadow: false });
+        pylon.scale.set(0.16, 1.35, 0.24);
+        pylon.position.set(sideX, 0.68, zPos);
+        scenery.add(pylon);
+      }
+    });
+
     [15.0, 50.0, 85.0].forEach((zPos, lampIdx) => {
       const absZ = chunkGroup.position.z + zPos;
       if (Math.abs(absZ - FINISH_LINE_Z) < 22) return;
 
       [-ROAD_HALF_WIDTH - 1.4, ROAD_HALF_WIDTH + 1.4].forEach((lampX, lIdx) => {
         const lamp = new THREE.Group();
-
-        // Upright Steel Mast (height 7.2m)
-        const mastGeo = new THREE.CylinderGeometry(0.1, 0.14, 7.2, 6);
-        const mast = new THREE.Mesh(mastGeo, this.matCyberPole);
+        const mast = this._makeSharedMesh(this.geoUnitCylinder6, this.matCyberPole, { castShadow: true, receiveShadow: false });
+        mast.scale.set(0.14, 7.2, 0.14);
         mast.position.set(0, 3.6, 0);
-        mast.castShadow = true;
         lamp.add(mast);
 
-        // Horizontal Cantilever Arm Overhanging Road
         const armDir = lampX > 0 ? -1 : 1;
-        const armGeo = new THREE.BoxGeometry(3.6, 0.12, 0.12);
-        const arm = new THREE.Mesh(armGeo, this.matCyberPole);
+        const arm = this._makeSharedMesh(this.geoUnitBox, this.matCyberPole, { castShadow: false, receiveShadow: false });
+        arm.scale.set(3.6, 0.12, 0.12);
         arm.position.set(armDir * 1.8, 7.2, 0);
         lamp.add(arm);
 
-        // Glowing Neon Luminaire Bar on Arm Tip
         const lumMat = (lampIdx + lIdx) % 2 === 0 ? this.matNeonCyan : this.matNeonMagenta;
-        const lumGeo = new THREE.BoxGeometry(1.6, 0.14, 0.35);
-        const lumMesh = new THREE.Mesh(lumGeo, lumMat);
+        const lumMesh = this._makeSharedMesh(this.geoUnitBox, lumMat, { castShadow: false, receiveShadow: false });
+        lumMesh.scale.set(1.6, 0.14, 0.35);
         lumMesh.position.set(armDir * 3.2, 7.15, 0);
         lamp.add(lumMesh);
 
@@ -862,35 +1986,37 @@ export class StraightWorld {
       });
     });
 
-    // C. Midground Cyber Architecture & Tech Monoliths (4 Per Chunk)
-    for (let m = 0; m < 4; m++) {
-      const side = pseudoRand(m * 4) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 14.0 + pseudoRand(m * 4 + 1) * 26.0);
-      const z = pseudoRand(m * 4 + 2) * CHUNK_LENGTH;
-      const bH = 22 + pseudoRand(m * 4 + 3) * 35;
-      const bW = 14 + pseudoRand(m * 4 + 4) * 12;
-      const bD = 12 + pseudoRand(m * 4 + 5) * 10;
+    for (let m = 0; m < 10; m++) {
+      const side = m % 2 === 0 ? -1 : 1;
+      const isInnerSkyline = m >= 4;
+      const x = isInnerSkyline
+        ? side * (46.0 + pseudoRand(m * 4 + 1) * 58.0)
+        : side * (ROAD_HALF_WIDTH + 13.0 + pseudoRand(m * 4 + 1) * 20.0);
+      const z = ((m % 5) * 20.0 + pseudoRand(m * 4 + 2) * 16.0) % CHUNK_LENGTH;
+
+      const absZ = chunkGroup.position.z + z;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+
+      const bH = isInnerSkyline ? 42 + pseudoRand(m * 4 + 3) * 52 : 20 + pseudoRand(m * 4 + 3) * 30;
+      const bW = isInnerSkyline ? 18 + pseudoRand(m * 4 + 4) * 16 : 12 + pseudoRand(m * 4 + 4) * 10;
+      const bD = isInnerSkyline ? 16 + pseudoRand(m * 4 + 5) * 14 : 11 + pseudoRand(m * 4 + 5) * 9;
 
       const mono = new THREE.Group();
-      const monoGeo = new THREE.BoxGeometry(bW, bH, bD);
-      const monoMesh = new THREE.Mesh(monoGeo, this.matCyberBarrier);
+      const monoMesh = this._makeSharedMesh(this.geoUnitBox, this.matCyberBarrier);
+      monoMesh.scale.set(bW, bH, bD);
       monoMesh.position.set(0, bH / 2, 0);
-      monoMesh.castShadow = true;
-      monoMesh.receiveShadow = true;
       mono.add(monoMesh);
 
-      // Neon Window Bands
-      const bandMat = pseudoRand(m * 6) > 0.5 ? this.matNeonCyan : this.matNeonMagenta;
-      const bandGeo = new THREE.BoxGeometry(bW * 1.02, 1.2, bD * 1.02);
-      const band = new THREE.Mesh(bandGeo, bandMat);
-      band.position.set(0, bH * 0.7, 0);
-      mono.add(band);
+      const bandMat = m % 3 === 0 ? this.matAmber : (pseudoRand(m * 6) > 0.5 ? this.matNeonCyan : this.matNeonMagenta);
+      const band1 = this._makeSharedMesh(this.geoUnitBox, bandMat, { castShadow: false, receiveShadow: false });
+      band1.scale.set(bW * 1.02, 1.3, bD * 1.02);
+      band1.position.set(0, bH * 0.72, 0);
+      mono.add(band1);
 
       mono.position.set(x, 0, z);
       scenery.add(mono);
     }
 
-    // D. Overhead Cyber Expressway Gantry Every 4th Chunk
     if (zIndex % 4 === 0) {
       const gantryZ = 50.0;
       const absZ = chunkGroup.position.z + gantryZ;
@@ -903,17 +2029,16 @@ export class StraightWorld {
   }
 
   // -------------------------------------------------------------------------
-  // Scenery Asset Creators
+  // Scenery Asset Creators (Shared Unit Geometries + Varied Tree Species)
   // -------------------------------------------------------------------------
   _createLowPolyPineTree(scale = 1.0) {
     const group = new THREE.Group();
 
     const trunkH = 1.8 * scale;
     const trunkR = 0.22 * scale;
-    const trunkGeo = new THREE.CylinderGeometry(trunkR * 0.7, trunkR, trunkH, 6);
-    const trunk = new THREE.Mesh(trunkGeo, this.matTrunk);
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
+    trunk.scale.set(trunkR, trunkH, trunkR);
     trunk.position.set(0, trunkH / 2, 0);
-    trunk.castShadow = true;
     group.add(trunk);
 
     const tiers = [
@@ -923,14 +2048,213 @@ export class StraightWorld {
     ];
 
     tiers.forEach(t => {
-      const coneGeo = new THREE.ConeGeometry(t.r, t.h, 6);
-      const cone = new THREE.Mesh(coneGeo, t.mat);
+      const cone = this._makeSharedMesh(this.geoUnitCone6, t.mat);
+      cone.scale.set(t.r, t.h, t.r);
       cone.position.set(0, t.y + t.h / 2, 0);
-      cone.castShadow = true;
-      cone.receiveShadow = true;
       group.add(cone);
     });
 
+    return group;
+  }
+
+  // Tall Slender Alpine Spruce / Cypress Spire (5 compact tiers)
+  _createTallSpruceTree(scale = 1.0) {
+    const group = new THREE.Group();
+
+    const trunkH = 2.6 * scale;
+    const trunkR = 0.19 * scale;
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
+    trunk.scale.set(trunkR, trunkH, trunkR);
+    trunk.position.set(0, trunkH / 2, 0);
+    group.add(trunk);
+
+    const tiers = [
+      { r: 1.35 * scale, h: 2.3 * scale, y: trunkH * 0.55, mat: this.matSpruceDark },
+      { r: 1.15 * scale, h: 2.2 * scale, y: trunkH * 0.55 + 1.5 * scale, mat: this.matCypressGreen },
+      { r: 0.92 * scale, h: 2.0 * scale, y: trunkH * 0.55 + 2.9 * scale, mat: this.matSpruceDark },
+      { r: 0.68 * scale, h: 1.9 * scale, y: trunkH * 0.55 + 4.2 * scale, mat: this.matCypressGreen },
+      { r: 0.42 * scale, h: 1.6 * scale, y: trunkH * 0.55 + 5.4 * scale, mat: this.matSpruceDark },
+    ];
+
+    tiers.forEach(t => {
+      const cone = this._makeSharedMesh(this.geoUnitCone7, t.mat);
+      cone.scale.set(t.r, t.h, t.r);
+      cone.position.set(0, t.y + t.h / 2, 0);
+      group.add(cone);
+    });
+
+    return group;
+  }
+
+  // Silver Birch / Twin-Trunk Aspen with Airy Golden-Green Canopy
+  _createAlpineBirchTree(scale = 1.0, golden = false) {
+    const group = new THREE.Group();
+    const trunkH = 2.6 * scale;
+    const trunkR = 0.16 * scale;
+
+    const mainTrunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matBirchTrunk, { castShadow: true, receiveShadow: false });
+    mainTrunk.scale.set(trunkR, trunkH, trunkR);
+    mainTrunk.position.set(0, trunkH / 2, 0);
+    group.add(mainTrunk);
+
+    // Secondary forked birch stem
+    const fork = this._makeSharedMesh(this.geoUnitCylinder6, this.matBirchTrunk, { castShadow: true, receiveShadow: false });
+    fork.scale.set(trunkR * 0.72, trunkH * 0.75, trunkR * 0.72);
+    fork.position.set(0.32 * scale, trunkH * 0.58, 0.1 * scale);
+    fork.rotation.z = -0.32;
+    group.add(fork);
+
+    const leafA = golden ? this.matAutumnGold : this.matMeadowCanopy2;
+    const leafB = golden ? this.matMeadowCanopy2 : this.matMeadowCanopy1;
+    const puffs = [
+      { r: 1.35 * scale, x: -0.15 * scale, y: trunkH + 0.75 * scale, z: 0, mat: leafA },
+      { r: 1.1 * scale, x: 0.78 * scale, y: trunkH + 0.35 * scale, z: 0.28 * scale, mat: leafB },
+      { r: 0.95 * scale, x: -0.58 * scale, y: trunkH + 0.45 * scale, z: -0.32 * scale, mat: leafA },
+      { r: 0.85 * scale, x: 0.25 * scale, y: trunkH + 1.55 * scale, z: -0.15 * scale, mat: leafB },
+    ];
+
+    puffs.forEach(p => {
+      const crown = this._makeSharedMesh(this.geoUnitIco0, p.mat);
+      crown.scale.set(p.r, p.r * 0.95, p.r);
+      crown.position.set(p.x, p.y, p.z);
+      group.add(crown);
+    });
+
+    return group;
+  }
+
+  // Broadleaf Woodland Oak / Maple / Forest Alder
+  _createBroadleafTree(scale = 1.0, tone = 'meadow') {
+    const group = new THREE.Group();
+    const trunkH = 2.2 * scale;
+    const trunkR = 0.26 * scale;
+
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
+    trunk.scale.set(trunkR, trunkH, trunkR);
+    trunk.position.set(0, trunkH / 2, 0);
+    group.add(trunk);
+
+    const mat1 = tone === 'amber'
+      ? this.matAutumnAmber
+      : tone === 'moss'
+        ? this.matMossCanopy
+        : this.matMeadowCanopy1;
+    const mat2 = tone === 'amber'
+      ? this.matAutumnGold
+      : tone === 'moss'
+        ? this.matFoliageForest2
+        : this.matFoliage2;
+
+    const clusters = [
+      { sx: 1.85, sy: 1.35, sz: 1.75, x: 0, y: trunkH + 0.95 * scale, z: 0, mat: mat1 },
+      { sx: 1.35, sy: 1.1, sz: 1.3, x: 0.95 * scale, y: trunkH + 0.55 * scale, z: 0.45 * scale, mat: mat2 },
+      { sx: 1.25, sy: 1.05, sz: 1.25, x: -0.88 * scale, y: trunkH + 0.65 * scale, z: -0.42 * scale, mat: mat2 },
+      { sx: 1.15, sy: 1.0, sz: 1.15, x: 0.15 * scale, y: trunkH + 1.85 * scale, z: -0.22 * scale, mat: mat1 },
+    ];
+
+    clusters.forEach((c, idx) => {
+      const geo = idx % 2 === 0 ? this.geoUnitDodeca0 : this.geoUnitIco0;
+      const crown = this._makeSharedMesh(geo, c.mat);
+      crown.scale.set(c.sx * scale, c.sy * scale, c.sz * scale);
+      crown.position.set(c.x, c.y, c.z);
+      group.add(crown);
+    });
+
+    return group;
+  }
+
+  // Sculpted Asymmetric Mountain Larch / Golden Larch
+  _createLarchTree(scale = 1.0, golden = false) {
+    const group = new THREE.Group();
+    const trunkH = 2.8 * scale;
+    const trunkR = 0.2 * scale;
+
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matCedarTrunk, { castShadow: true, receiveShadow: false });
+    trunk.scale.set(trunkR, trunkH, trunkR);
+    trunk.position.set(0, trunkH / 2, 0);
+    group.add(trunk);
+
+    const matA = golden ? this.matAutumnGold : this.matFoliage2;
+    const matB = golden ? this.matAutumnAmber : this.matMeadowCanopy1;
+    const tiers = [
+      { r: 1.65 * scale, h: 1.5 * scale, x: 0.14 * scale, y: trunkH * 0.52, mat: matA },
+      { r: 1.35 * scale, h: 1.45 * scale, x: -0.14 * scale, y: trunkH * 0.52 + 1.35 * scale, mat: matB },
+      { r: 1.0 * scale, h: 1.35 * scale, x: 0.1 * scale, y: trunkH * 0.52 + 2.6 * scale, mat: matA },
+      { r: 0.6 * scale, h: 1.2 * scale, x: 0, y: trunkH * 0.52 + 3.75 * scale, mat: matB },
+    ];
+
+    tiers.forEach(t => {
+      const cone = this._makeSharedMesh(this.geoUnitCone6, t.mat);
+      cone.scale.set(t.r, t.h, t.r);
+      cone.position.set(t.x, t.y + t.h / 2, 0);
+      group.add(cone);
+    });
+
+    return group;
+  }
+
+  // Mossy Old-Growth Cedar for Redwood Forest Mid-Canopy
+  _createOldGrowthCedar(scale = 1.4) {
+    const group = new THREE.Group();
+    const trunkH = 6.2 * scale;
+    const trunkR = 0.48 * scale;
+
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder8, this.matCedarTrunk, { castShadow: true, receiveShadow: false });
+    trunk.scale.set(trunkR, trunkH, trunkR);
+    trunk.position.set(0, trunkH / 2, 0);
+    group.add(trunk);
+
+    const tiers = [
+      { r: 2.9 * scale, h: 2.6 * scale, y: trunkH * 0.52, mat: this.matMossCanopy },
+      { r: 2.35 * scale, h: 2.4 * scale, y: trunkH * 0.52 + 2.0 * scale, mat: this.matFoliageForest2 },
+      { r: 1.7 * scale, h: 2.1 * scale, y: trunkH * 0.52 + 3.8 * scale, mat: this.matMossCanopy },
+      { r: 1.05 * scale, h: 1.8 * scale, y: trunkH * 0.52 + 5.3 * scale, mat: this.matFoliageForest1 },
+    ];
+
+    tiers.forEach(t => {
+      const cone = this._makeSharedMesh(this.geoUnitCone8, t.mat);
+      cone.scale.set(t.r, t.h, t.r);
+      cone.position.set(0, t.y + t.h / 2, 0);
+      group.add(cone);
+    });
+
+    return group;
+  }
+
+  _createAlpineSignGantry(zPos = 50.0) {
+    const group = new THREE.Group();
+    const span = ROAD_WIDTH + 3.6;
+    const gantryH = 7.4;
+
+    [-span / 2, span / 2].forEach(px => {
+      const post = this._makeSharedMesh(this.geoUnitBox, this.matPole, { castShadow: true, receiveShadow: false });
+      post.scale.set(0.36, gantryH, 0.36);
+      post.position.set(px, gantryH / 2, 0);
+      group.add(post);
+    });
+
+    const truss = this._makeSharedMesh(this.geoUnitBox, this.matGuardrailSteel, { castShadow: false, receiveShadow: false });
+    truss.scale.set(span + 0.4, 0.42, 0.42);
+    truss.position.set(0, gantryH, 0);
+    group.add(truss);
+
+    const signW = span * 0.58;
+    const board = this._makeSharedMesh(this.geoUnitBox, this.matSignGreen, { castShadow: true, receiveShadow: false });
+    board.scale.set(signW, 1.9, 0.16);
+    board.position.set(0, gantryH - 0.85, 0);
+    group.add(board);
+
+    const headerBar = this._makeSharedMesh(this.geoUnitBox, this.matSignWhite, { castShadow: false, receiveShadow: false });
+    headerBar.scale.set(signW * 0.72, 0.24, 0.2);
+    headerBar.position.set(-signW * 0.08, gantryH - 0.5, 0);
+    group.add(headerBar);
+
+    const routeBadge = this._makeSharedMesh(this.geoUnitBox, this.matAmber, { castShadow: false, receiveShadow: false });
+    routeBadge.scale.set(1.5, 0.72, 0.2);
+    routeBadge.position.set(signW * 0.34, gantryH - 0.85, 0);
+    group.add(routeBadge);
+
+    group.position.set(0, 0, zPos);
     return group;
   }
 
@@ -939,10 +2263,9 @@ export class StraightWorld {
 
     const trunkH = 2.4 * scale;
     const trunkR = 0.28 * scale;
-    const trunkGeo = new THREE.CylinderGeometry(trunkR * 0.75, trunkR, trunkH, 6);
-    const trunk = new THREE.Mesh(trunkGeo, this.matTrunk);
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
+    trunk.scale.set(trunkR, trunkH, trunkR);
     trunk.position.set(0, trunkH / 2, 0);
-    trunk.castShadow = true;
     group.add(trunk);
 
     const tiers = [
@@ -953,11 +2276,9 @@ export class StraightWorld {
     ];
 
     tiers.forEach(t => {
-      const coneGeo = new THREE.ConeGeometry(t.r, t.h, 7);
-      const cone = new THREE.Mesh(coneGeo, t.mat);
+      const cone = this._makeSharedMesh(this.geoUnitCone7, t.mat);
+      cone.scale.set(t.r, t.h, t.r);
       cone.position.set(0, t.y + t.h / 2, 0);
-      cone.castShadow = true;
-      cone.receiveShadow = true;
       group.add(cone);
     });
 
@@ -967,16 +2288,13 @@ export class StraightWorld {
   _createGiantRedwood(scale = 2.0) {
     const group = new THREE.Group();
 
-    // Massive Redwood Buttress Trunk
     const trunkH = 14.0 * scale;
     const trunkR = 0.95 * scale;
-    const trunkGeo = new THREE.CylinderGeometry(trunkR * 0.6, trunkR * 1.35, trunkH, 8);
-    const trunk = new THREE.Mesh(trunkGeo, this.matTrunk);
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder8, this.matTrunk, { castShadow: true, receiveShadow: false });
+    trunk.scale.set(trunkR, trunkH, trunkR);
     trunk.position.set(0, trunkH / 2, 0);
-    trunk.castShadow = true;
     group.add(trunk);
 
-    // 4 Vast Canopy Cones
     const tiers = [
       { r: 4.8 * scale, h: 5.5 * scale, y: trunkH * 0.65, mat: this.matFoliageForest1 },
       { r: 3.9 * scale, h: 4.8 * scale, y: trunkH * 0.65 + 3.2 * scale, mat: this.matFoliageForest2 },
@@ -985,11 +2303,9 @@ export class StraightWorld {
     ];
 
     tiers.forEach(t => {
-      const coneGeo = new THREE.ConeGeometry(t.r, t.h, 8);
-      const cone = new THREE.Mesh(coneGeo, t.mat);
+      const cone = this._makeSharedMesh(this.geoUnitCone8, t.mat);
+      cone.scale.set(t.r, t.h, t.r);
       cone.position.set(0, t.y + t.h / 2, 0);
-      cone.castShadow = true;
-      cone.receiveShadow = true;
       group.add(cone);
     });
 
@@ -999,15 +2315,14 @@ export class StraightWorld {
   _createLowPolyFern(scale = 1.0) {
     const group = new THREE.Group();
     const numLeaves = 6;
-    const leafGeo = new THREE.ConeGeometry(0.35 * scale, 1.4 * scale, 4);
 
     for (let i = 0; i < numLeaves; i++) {
-      const leaf = new THREE.Mesh(leafGeo, this.matFern);
+      const leaf = this._makeSharedMesh(this.geoUnitCone6, this.matFern, { castShadow: true, receiveShadow: false });
+      leaf.scale.set(0.35 * scale, 1.4 * scale, 0.25 * scale);
       const angle = (i / numLeaves) * Math.PI * 2;
       leaf.rotation.z = 0.65;
       leaf.rotation.y = angle;
       leaf.position.set(Math.cos(angle) * 0.25 * scale, 0.3 * scale, Math.sin(angle) * 0.25 * scale);
-      leaf.castShadow = true;
       group.add(leaf);
     }
     return group;
@@ -1147,44 +2462,50 @@ export class StraightWorld {
       }
     }
 
-    // Heavy Timber Log Arch (massive 1.0m diameter carved log pillars)
-    const logMat = this.matTrunk;
-    const towerX = 11.5;
-    const archH = 9.0;
+    // Heavy Timber Log Arch (GLB log_arch_finish or procedural fallback)
+    if (this.redwoodModels && this.redwoodModels.logArchFinish) {
+      const arch = this._cloneRedwoodModel('logArchFinish', 1.56, { castShadow: true, receiveShadow: true });
+      arch.position.set(0, 0, 0);
+      gantry.add(arch);
+    } else {
+      const logMat = this.matTrunk;
+      const towerX = 11.5;
+      const archH = 9.0;
 
-    [-towerX, towerX].forEach(x => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, archH, 8), logMat);
-      post.position.set(x, archH / 2, 0);
-      post.castShadow = true;
-      gantry.add(post);
-    });
+      [-towerX, towerX].forEach(x => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, archH, 8), logMat);
+        post.position.set(x, archH / 2, 0);
+        post.castShadow = true;
+        gantry.add(post);
+      });
 
-    const crossBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, towerX * 2 + 2.0, 8), logMat);
-    crossBeam.rotation.z = Math.PI / 2;
-    crossBeam.position.set(0, archH, 0);
-    crossBeam.castShadow = true;
-    gantry.add(crossBeam);
+      const crossBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, towerX * 2 + 2.0, 8), logMat);
+      crossBeam.rotation.z = Math.PI / 2;
+      crossBeam.position.set(0, archH, 0);
+      crossBeam.castShadow = true;
+      gantry.add(crossBeam);
 
-    // Carved Timber Finish Sign
-    const signBoard = new THREE.Mesh(new THREE.BoxGeometry(12.0, 2.4, 0.35), this.matLog);
-    signBoard.position.set(0, 6.8, 0);
-    gantry.add(signBoard);
+      // Carved Timber Finish Sign
+      const signBoard = new THREE.Mesh(new THREE.BoxGeometry(12.0, 2.4, 0.35), this.matLog);
+      signBoard.position.set(0, 6.8, 0);
+      gantry.add(signBoard);
 
-    const signBanner = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.25, 0.4), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-    signBanner.position.set(0, 7.8, 0);
-    gantry.add(signBanner);
+      const signBanner = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.25, 0.4), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      signBanner.position.set(0, 7.8, 0);
+      gantry.add(signBanner);
+    }
 
     this.finishLineGroup.add(gantry);
   }
 
-  // C. Cyberpunk Neon Finish Gantry
+  // C. Realistic Night City Finish Gantry (highway_gantry.glb + "FINISH • 1250m" SignPanel)
   _buildCityFinishLine() {
     const gantry = new THREE.Group();
     gantry.position.set(0, 0, FINISH_LINE_Z);
 
-    // Glowing Neon Checkered Finish Stripe
-    const checkMatCyan = this.matNeonCyan;
-    const checkMatDark = new THREE.MeshBasicMaterial({ color: 0x05070c });
+    // Realistic White/Dark Checkered Finish Stripe
+    const checkMatWhite = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const checkMatDark = new THREE.MeshBasicMaterial({ color: 0x111827 });
     const tileCols = 20;
     const tileW = ROAD_WIDTH / tileCols;
     const tileGeo = new THREE.PlaneGeometry(tileW, 1.2);
@@ -1193,15 +2514,44 @@ export class StraightWorld {
       const zOffset = (r === 0 ? -0.6 : 0.6);
       for (let c = 0; c < tileCols; c++) {
         const xOffset = -ROAD_HALF_WIDTH + (c + 0.5) * tileW;
-        const isCyan = (r + c) % 2 === 0;
-        const tile = new THREE.Mesh(tileGeo, isCyan ? checkMatCyan : checkMatDark);
+        const isWhite = (r + c) % 2 === 0;
+        const tile = new THREE.Mesh(tileGeo, isWhite ? checkMatWhite : checkMatDark);
         tile.rotation.x = -Math.PI / 2;
         tile.position.set(xOffset, 0.015, zOffset);
         gantry.add(tile);
       }
     }
 
-    // High-Tech Cyber Pillars & Beams
+    if (!this.useProceduralNightCity && this.cityModels && this.cityModels.gantry) {
+      const finishGantry = this._cloneCityModel('gantry', 1.0, { castShadow: true, receiveShadow: true });
+      finishGantry.scale.set(23.6 / 16.5, 1.15, 1.15);
+      const signTex = this._createFinishSignTexture('FINISH  •  1250m');
+      if (signTex) {
+        finishGantry.traverse((obj) => {
+          if (!obj.isMesh || !obj.material) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const replaced = mats.map((m) => {
+            if (m && m.name && m.name.includes('SignPanel')) {
+              return new THREE.MeshStandardMaterial({
+                map: signTex,
+                roughness: 0.5,
+                metalness: 0.05,
+                emissive: 0xffffff,
+                emissiveMap: signTex,
+                emissiveIntensity: 0.45,
+              });
+            }
+            return m;
+          });
+          obj.material = Array.isArray(obj.material) ? replaced : replaced[0];
+        });
+      }
+      gantry.add(finishGantry);
+      this.finishLineGroup.add(gantry);
+      return;
+    }
+
+    // Procedural fallback when useProceduralNightCity is enabled
     const towerX = 12.0;
     const archH = 9.2;
 
@@ -1279,6 +2629,39 @@ export class StraightWorld {
         this._populateScenery(chunk.group, chunk.zIndex);
       });
     }
+
+    // 8. Rain Streaks & Moon Visibility
+    if (this.rainSystem) {
+      this.rainSystem.visible = mapId === 'forest';
+    }
+    if (this.moonMesh) {
+      this.moonMesh.visible = mapId === 'nightcity' && !this.useProceduralNightCity;
+    }
+
+    // Ensure models are fetched if not yet cached when switching map dynamically
+    if (mapId === 'nightcity' && !this.cityModels) {
+      preloadModelPack('city', NIGHT_CITY_MODEL_PATHS, this.sharedMaterials).then((models) => {
+        if (!models) return;
+        this.cityModels = models;
+        this._setupMoon();
+        if (this.currentMapId === 'nightcity') {
+          this._buildBackground();
+          this._buildFinishLine();
+          if (this.chunks) this.chunks.forEach(chunk => this._populateScenery(chunk.group, chunk.zIndex));
+        }
+      });
+    }
+    if (mapId === 'forest' && !this.redwoodModels) {
+      preloadModelPack('redwood', REDWOOD_MODEL_PATHS, this.sharedMaterials).then((models) => {
+        if (!models) return;
+        this.redwoodModels = models;
+        if (this.currentMapId === 'forest') {
+          this._buildBackground();
+          this._buildFinishLine();
+          if (this.chunks) this.chunks.forEach(chunk => this._populateScenery(chunk.group, chunk.zIndex));
+        }
+      });
+    }
   }
 
   getMapId() {
@@ -1298,6 +2681,26 @@ export class StraightWorld {
     }
 
     this.backgroundGroup.position.z = carZ * 0.35;
+    if (this.moonMesh) {
+      this.moonMesh.position.set(185, 255, carZ + 920);
+    }
+
+    // Frame dt for cloud drift & rain streaks
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const rawDt = this._lastCloudUpdateTime === null ? 0.016 : (now - this._lastCloudUpdateTime) / 1000;
+    const dt = Math.min(Math.max(rawDt, 0), 0.05);
+    this._lastCloudUpdateTime = now;
+
+    if (this.cloudGroup && this.cloudGroup.children.length > 0) {
+      for (const cloud of this.cloudGroup.children) {
+        const speed = cloud.userData.driftSpeed || 1.5;
+        cloud.position.x += speed * dt;
+        if (cloud.position.x > 520) cloud.position.x = -520;
+        else if (cloud.position.x < -520) cloud.position.x = 520;
+      }
+    }
+
+    this._updateRain(carZ, dt);
 
     for (const chunk of this.chunks) {
       const chunkZ = chunk.group.position.z;

@@ -22,7 +22,10 @@ assert.strictEqual(world.getMapId(), 'alpine');
 assert.strictEqual(world.chunks.length, NUM_CHUNKS);
 assert.strictEqual(world.ground.material.color.getHex(), MAP_PRESETS.alpine.groundColor);
 assert.strictEqual(world.scene.fog.color.getHex(), MAP_PRESETS.alpine.fogColor);
-console.log('✅ PASSED: Default Alpine map initializes correctly with proper ground and fog');
+const alpineScenery0 = world.chunks[0].group.getObjectByName('scenery');
+assert(alpineScenery0 && alpineScenery0.children.length >= 60, `Alpine chunk should have dense trees & scenery (found ${alpineScenery0?.children?.length})`);
+assert(world.cloudGroup && world.cloudGroup.children.length >= 15, `Alpine sky should contain sculpted low-poly clouds (found ${world.cloudGroup?.children?.length})`);
+console.log(`✅ PASSED: Default Alpine map initializes with ${alpineScenery0.children.length} scenery objects/chunk and ${world.cloudGroup.children.length} sky clouds`);
 
 // 3. Test Switching to Forest (Dense Foliage)
 world.setMap('forest');

@@ -101,6 +101,12 @@ export function createAppServer({
     return res.json({ user });
   });
 
+  // Serve static assets from public folder
+  const publicDir = path.join(process.cwd(), 'public');
+  if (fs.existsSync(publicDir)) {
+    app.use(express.static(publicDir));
+  }
+
   // Serve built Vite static website in production
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));

@@ -1,5 +1,6 @@
 // ui.js — Modern Type To Drive UI & HUD Controller
-import { buildAuthOverlay, buildCarSelectorUI, buildLobbyOverlay } from './uiAuthLobby.js';
+import { buildAuthOverlay, buildLobbyOverlay } from './uiAuthLobby.js';
+import { buildHomeOverlay } from './uiHome.js';
 
 const CYAN = '#38bdf8';
 const EMERALD = '#10b981';
@@ -81,6 +82,7 @@ export class UIController {
     this.onCancelQueue = null;
     this.onRetryQueue = null;
     this.onLeaveMatch = null;
+    this.onReturnHome = null;
     this.onResume = null;
     this.onRestart = null;
     this.onPauseClick = null;
@@ -148,6 +150,7 @@ export class UIController {
     // TOP LEFT: Race Status Cards (Elapsed Time, Words, Position, Distance)
     // ───────────────────────────────────────────────────────────────────────
     const topLeft = el('div', {
+      id: 'hud-top-left',
       style: {
         position: 'absolute',
         top: '20px',
@@ -238,6 +241,7 @@ export class UIController {
     // TOP CENTER: Massive Live WPM, Accuracy, and Progress
     // ───────────────────────────────────────────────────────────────────────
     const topCenter = el('div', {
+      id: 'hud-top-center',
       style: {
         position: 'absolute',
         top: '20px',
@@ -326,6 +330,7 @@ export class UIController {
     // TOP RIGHT: Controls (Pause, Sound)
     // ───────────────────────────────────────────────────────────────────────
     const topRight = el('div', {
+      id: 'hud-top-right',
       style: {
         position: 'absolute',
         top: '24px',
@@ -503,6 +508,7 @@ export class UIController {
     // BOTTOM RIGHT: Digital Speedometer
     // ───────────────────────────────────────────────────────────────────────
     const bottomRight = el('div', {
+      id: 'hud-bottom-right',
       style: {
         position: 'absolute',
         bottom: '36px',
@@ -563,318 +569,51 @@ export class UIController {
   }
 
   // -------------------------------------------------------------------------
-  // 2. Start Screen Overlay
+  // 2. Redesigned Dark-Navy Homepage (Quick Match Hero + Stats + Free Garage)
   // -------------------------------------------------------------------------
   _createMenuOverlay() {
-    this.menuOverlay = el('div', {
-      id: 'menu-overlay',
-      style: {
-        position: 'absolute',
-        inset: '0',
-        background: 'radial-gradient(ellipse at center, rgba(15, 23, 42, 0.75) 0%, rgba(2, 6, 23, 0.95) 100%)',
-        backdropFilter: 'blur(10px)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'auto',
-        gap: '24px',
+    this.homeView = buildHomeOverlay({
+      initialCarId: this.selectedCarId,
+      initialPaintHex: this.selectedPaintHex,
+      initialMapId: this.selectedMapId,
+      onQuickMatch: () => this.onQuickMatch && this.onQuickMatch(),
+      onPlaySolo: () => this.onPlay && this.onPlay(),
+      onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
+      onSelectCar: (carId, paintHex) => {
+        this.selectedCarId = carId;
+        this.selectedPaintHex = paintHex;
+        if (this.onSelectCar) this.onSelectCar(carId, paintHex);
+      },
+      onSelectMap: (mapId) => {
+        this.selectedMapId = mapId;
+        if (this.onSelectMap) this.onSelectMap(mapId);
       },
     });
-
-    const titleEl = el('h1', {
-      textContent: 'TYPE TO DRIVE',
-      style: {
-        fontSize: '64px',
-        fontWeight: '900',
-        letterSpacing: '6px',
-        margin: '0',
-        background: 'linear-gradient(135deg, #ffffff 30%, #38bdf8 70%, #10b981 100%)',
-        WebkitBackgroundClip: 'text',
-        WebkitTextFillColor: 'transparent',
-        textShadow: '0 0 40px rgba(56, 189, 248, 0.5)',
-      },
-    });
-
-    const subTitleEl = el('p', {
-      textContent: 'Multiplayer 3D Typing Game • Quick Match Championship',
-      style: {
-        fontSize: '15px',
-        color: '#94a3b8',
-        letterSpacing: '2.5px',
-        margin: '0',
-        textTransform: 'uppercase',
-      },
-    });
-
-    // Top Status Bar: Online Count + Player Profile Pill
-    const topBar = el('div', {
-      style: {
-        position: 'absolute',
-        top: '18px',
-        left: '24px',
-        right: '24px',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-      },
-    });
-
-    this.onlineBadgeEl = el('div', {
-      textContent: '🟢 1 Online',
-      style: {
-        padding: '7px 14px',
-        borderRadius: '999px',
-        background: 'rgba(15, 23, 42, 0.8)',
-        border: '1px solid rgba(16, 185, 129, 0.45)',
-        fontSize: '12px',
-        fontWeight: '700',
-        color: EMERALD,
-        fontFamily: FONT_MONO,
-      },
-    });
-
-    this.profilePillEl = el('button', {
-      textContent: '👤 Guest • Switch / Account',
-      style: {
-        padding: '7px 14px',
-        borderRadius: '999px',
-        background: 'rgba(15, 23, 42, 0.8)',
-        border: '1px solid rgba(56, 189, 248, 0.4)',
-        fontSize: '12px',
-        fontWeight: '700',
-        color: '#f8fafc',
-        fontFamily: FONT_MONO,
-        cursor: 'pointer',
-      },
-      onclick: () => this.onOpenAuth && this.onOpenAuth(),
-    });
-
-    topBar.appendChild(this.onlineBadgeEl);
-    topBar.appendChild(this.profilePillEl);
-
-    // Home Car & Paint Selector
-    this.carSelector = buildCarSelectorUI(this.selectedCarId, this.selectedPaintHex, (carId, paintHex) => {
-      this.selectedCarId = carId;
-      this.selectedPaintHex = paintHex;
-      if (this.onSelectCar) this.onSelectCar(carId, paintHex);
-    });
-
-    // Map Selector Component
-    const mapSelector = this._createMapSelectorUI();
-
-    const btnRow = el('div', {
-      style: { display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' },
-    });
-
-    const quickMatchBtn = el('button', {
-      textContent: '⚡ QUICK MATCH',
-      style: {
-        fontFamily: FONT_ORBITRON,
-        fontSize: '18px',
-        fontWeight: '900',
-        letterSpacing: '2px',
-        color: '#020617',
-        background: 'linear-gradient(135deg, #38bdf8, #10b981)',
-        border: 'none',
-        borderRadius: '12px',
-        padding: '14px 36px',
-        cursor: 'pointer',
-        boxShadow: '0 0 24px rgba(56, 189, 248, 0.5)',
-        transition: 'all 0.15s ease',
-      },
-      onclick: () => this.onQuickMatch && this.onQuickMatch(),
-    });
-    quickMatchBtn.onmouseenter = () => { quickMatchBtn.style.transform = 'scale(1.04)'; };
-    quickMatchBtn.onmouseleave = () => { quickMatchBtn.style.transform = 'scale(1)'; };
-
-    const soloBtn = el('button', {
-      textContent: 'SOLO PRACTICE',
-      style: {
-        fontFamily: FONT_ORBITRON,
-        fontSize: '14px',
-        fontWeight: '800',
-        letterSpacing: '1.5px',
-        color: '#e2e8f0',
-        background: 'rgba(30, 41, 59, 0.85)',
-        border: '1px solid rgba(255, 255, 255, 0.22)',
-        borderRadius: '12px',
-        padding: '14px 26px',
-        cursor: 'pointer',
-        transition: 'all 0.15s ease',
-      },
-      onclick: () => this.onPlay && this.onPlay(),
-    });
-    soloBtn.onmouseenter = () => { soloBtn.style.borderColor = CYAN; };
-    soloBtn.onmouseleave = () => { soloBtn.style.borderColor = 'rgba(255, 255, 255, 0.22)'; };
-
-    btnRow.appendChild(quickMatchBtn);
-    btnRow.appendChild(soloBtn);
-
-    const keyHint = el('div', {
-      textContent: 'Type accurately for speed • Clean streaks trigger Nitro Boost',
-      style: { fontSize: '12px', color: '#64748b', letterSpacing: '1px' },
-    });
-
-    this.menuOverlay.appendChild(topBar);
-    this.menuOverlay.appendChild(titleEl);
-    this.menuOverlay.appendChild(subTitleEl);
-    this.menuOverlay.appendChild(this.carSelector.el);
-    this.menuOverlay.appendChild(mapSelector);
-    this.menuOverlay.appendChild(btnRow);
-    this.menuOverlay.appendChild(keyHint);
-
+    this.menuOverlay = this.homeView.el;
+    this.onlineBadgeEl = this.homeView.onlineBadgeEl;
+    this.profilePillEl = this.homeView.profilePillEl;
+    this.previewCanvas = this.homeView.previewCanvas;
     this.container.appendChild(this.menuOverlay);
   }
 
-  // -------------------------------------------------------------------------
-  // Map Selector UI Component
-  // -------------------------------------------------------------------------
-  _createMapSelectorUI() {
-    const wrapper = el('div', {
-      style: {
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '10px',
-        width: '100%',
-        maxWidth: '580px',
-      },
-    });
-
-    const header = el('div', {
-      textContent: 'SELECT RACING ENVIRONMENT',
-      style: {
-        fontSize: '11px',
-        fontWeight: '800',
-        color: '#94a3b8',
-        letterSpacing: '2px',
-        textTransform: 'uppercase',
-      },
-    });
-    wrapper.appendChild(header);
-
-    const cardsRow = el('div', {
-      style: {
-        display: 'flex',
-        gap: '12px',
-        width: '100%',
-      },
-    });
-
-    const maps = [
-      { id: 'alpine', name: 'Alpine Valley', icon: '🏔️', badge: 'Default', desc: 'Sunny mountain pass' },
-      { id: 'forest', name: 'Redwood Forest', icon: '🌲', badge: 'Dense Foliage', desc: 'Misty giant canopy' },
-      { id: 'nightcity', name: 'Neon Metropolis', icon: '🌆', badge: 'Night City', desc: 'Cyberpunk midnight' },
-    ];
-
-    maps.forEach(m => {
-      const isSelected = this.selectedMapId === m.id;
-      const card = el('div', {
-        style: {
-          flex: '1',
-          background: isSelected ? 'rgba(56, 189, 248, 0.22)' : 'rgba(15, 23, 42, 0.65)',
-          border: isSelected ? '2px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.12)',
-          borderRadius: '12px',
-          padding: '12px 8px',
-          cursor: 'pointer',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: '5px',
-          backdropFilter: 'blur(8px)',
-          boxShadow: isSelected ? '0 0 16px rgba(56, 189, 248, 0.35)' : 'none',
-          transform: isSelected ? 'scale(1.03)' : 'scale(1.0)',
-          transition: 'all 0.15s ease',
-        },
-        onclick: (e) => {
-          e.stopPropagation();
-          this.setSelectedMap(m.id);
-          if (this.onSelectMap) this.onSelectMap(m.id);
-        },
-      });
-
-      card.onmouseenter = () => {
-        if (this.selectedMapId !== m.id) {
-          card.style.borderColor = 'rgba(56, 189, 248, 0.5)';
-          card.style.background = 'rgba(30, 41, 59, 0.7)';
-        }
-      };
-      card.onmouseleave = () => {
-        if (this.selectedMapId !== m.id) {
-          card.style.borderColor = 'rgba(255, 255, 255, 0.12)';
-          card.style.background = 'rgba(15, 23, 42, 0.65)';
-        }
-      };
-
-      const iconEl = el('div', {
-        textContent: m.icon,
-        style: { fontSize: '24px' },
-      });
-
-      const nameEl = el('div', {
-        textContent: m.name,
-        style: {
-          fontFamily: FONT_ORBITRON,
-          fontSize: '12px',
-          fontWeight: '800',
-          color: '#f8fafc',
-          letterSpacing: '0.5px',
-          textAlign: 'center',
-        },
-      });
-
-      const badgeEl = el('div', {
-        textContent: m.badge,
-        style: {
-          fontSize: '9px',
-          fontWeight: '800',
-          letterSpacing: '1px',
-          textTransform: 'uppercase',
-          padding: '2px 6px',
-          borderRadius: '4px',
-          background: isSelected ? '#38bdf8' : 'rgba(255, 255, 255, 0.12)',
-          color: isSelected ? '#020617' : '#94a3b8',
-        },
-      });
-
-      const descEl = el('div', {
-        textContent: m.desc,
-        style: {
-          fontSize: '10px',
-          color: '#64748b',
-          textAlign: 'center',
-          marginTop: '2px',
-        },
-      });
-
-      card.appendChild(iconEl);
-      card.appendChild(nameEl);
-      card.appendChild(badgeEl);
-      card.appendChild(descEl);
-
-      cardsRow.appendChild(card);
-      this.mapButtons.push({ id: m.id, el: card, badgeEl });
-    });
-
-    wrapper.appendChild(cardsRow);
-    return wrapper;
+  getPreviewCanvas() {
+    return this.previewCanvas || null;
   }
 
   setSelectedMap(mapId) {
     this.selectedMapId = mapId;
-    if (this.mapButtons && this.mapButtons.length) {
-      this.mapButtons.forEach(item => {
-        const isSelected = item.id === mapId;
-        item.el.style.background = isSelected ? 'rgba(56, 189, 248, 0.22)' : 'rgba(15, 23, 42, 0.65)';
-        item.el.style.border = isSelected ? '2px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.12)';
-        item.el.style.boxShadow = isSelected ? '0 0 16px rgba(56, 189, 248, 0.35)' : 'none';
-        item.el.style.transform = isSelected ? 'scale(1.03)' : 'scale(1.0)';
-        if (item.badgeEl) {
-          item.badgeEl.style.background = isSelected ? '#38bdf8' : 'rgba(255, 255, 255, 0.12)';
-          item.badgeEl.style.color = isSelected ? '#020617' : '#94a3b8';
-        }
-      });
+    if (this.homeView && this.homeView.setSelectedMap) {
+      this.homeView.setSelectedMap(mapId);
+    }
+  }
+
+  updateProgress(data) {
+    if (this.homeView) this.homeView.updateProgress(data);
+  }
+
+  setCarThumbnails(thumbsMap) {
+    if (this.homeView && this.homeView.setCarThumbnails) {
+      this.homeView.setCarThumbnails(thumbsMap);
     }
   }
 
@@ -1173,12 +912,9 @@ export class UIController {
       onclick: () => this.onLeaveMatch && this.onLeaveMatch(),
     });
 
-    this.pauseMapSelectorEl = this._createMapSelectorUI();
-
     this.pauseOverlay.appendChild(titleEl);
     this.pauseOverlay.appendChild(this.pauseLiveNoticeEl);
     this.pauseOverlay.appendChild(resumeBtn);
-    this.pauseOverlay.appendChild(this.pauseMapSelectorEl);
     this.pauseOverlay.appendChild(this.pauseRestartBtn);
     this.pauseOverlay.appendChild(this.pauseLeaveBtn);
 
@@ -1194,14 +930,16 @@ export class UIController {
       style: {
         position: 'absolute',
         inset: '0',
-        background: 'radial-gradient(ellipse at center, rgba(15, 23, 42, 0.90) 0%, rgba(2, 6, 23, 0.98) 100%)',
+        background: 'radial-gradient(ellipse at center, rgba(11, 18, 36, 0.92) 0%, rgba(5, 9, 22, 0.98) 100%)',
         backdropFilter: 'blur(16px)',
         display: 'none',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         pointerEvents: 'auto',
-        gap: '24px',
+        overflowY: 'auto',
+        padding: '24px 16px',
+        gap: '20px',
       },
     });
 
@@ -1209,9 +947,9 @@ export class UIController {
       id: 'finish-placement-header',
       textContent: '🏆 1st PLACE - RACE WINNER!',
       style: {
-        fontSize: 'clamp(28px, 4vw, 44px)',
+        fontSize: 'clamp(24px, 4vw, 42px)',
         fontWeight: '900',
-        letterSpacing: '4px',
+        letterSpacing: '3px',
         color: GOLD,
         textShadow: `0 0 30px ${GOLD}88`,
         textAlign: 'center',
@@ -1220,41 +958,66 @@ export class UIController {
 
     this.finishStatsContainer = el('div', {
       style: {
-        background: 'rgba(30, 41, 59, 0.85)',
+        width: 'min(92vw, 560px)',
+        background: 'rgba(13, 22, 44, 0.9)',
         border: '1px solid rgba(56, 189, 248, 0.3)',
         borderRadius: '20px',
-        padding: '28px 48px',
+        padding: '24px 28px',
         display: 'grid',
-        gridTemplateColumns: 'repeat(2, 230px)',
-        gap: '22px',
+        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        gap: '18px',
         boxShadow: '0 24px 60px rgba(0,0,0,0.6)',
       },
+    });
+
+    const finishActions = el('div', {
+      style: { display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' },
     });
 
     const restartBtn = el('button', {
       textContent: 'PLAY AGAIN [ENTER]',
       style: {
         fontFamily: FONT_ORBITRON,
-        fontSize: '20px',
+        fontSize: '17px',
         fontWeight: '900',
-        letterSpacing: '3px',
-        color: '#020617',
-        background: 'linear-gradient(135deg, #10b981, #38bdf8)',
+        letterSpacing: '2px',
+        color: '#0b1120',
+        background: 'linear-gradient(135deg, #fb923c 0%, #f97316 55%, #ea580c 100%)',
         border: 'none',
         borderRadius: '12px',
-        padding: '16px 52px',
+        padding: '15px 38px',
         cursor: 'pointer',
-        boxShadow: '0 0 30px rgba(16, 185, 129, 0.6)',
+        boxShadow: '0 0 28px rgba(249, 115, 22, 0.55)',
         transition: 'all 0.15s ease',
       },
       onclick: () => this.onRestart && this.onRestart(),
     });
-    restartBtn.onmouseenter = () => restartBtn.style.transform = 'scale(1.05)';
+    restartBtn.onmouseenter = () => restartBtn.style.transform = 'scale(1.04)';
     restartBtn.onmouseleave = () => restartBtn.style.transform = 'scale(1)';
+
+    const homeBtn = el('button', {
+      textContent: 'BACK TO HOME',
+      style: {
+        fontFamily: FONT_ORBITRON,
+        fontSize: '14px',
+        fontWeight: '800',
+        letterSpacing: '1.5px',
+        color: '#e2e8f0',
+        background: 'rgba(15, 25, 48, 0.9)',
+        border: '1px solid rgba(56, 189, 248, 0.35)',
+        borderRadius: '12px',
+        padding: '15px 24px',
+        cursor: 'pointer',
+      },
+      onclick: () => this.onReturnHome && this.onReturnHome(),
+    });
+
+    finishActions.appendChild(restartBtn);
+    finishActions.appendChild(homeBtn);
 
     this.finishOverlay.appendChild(this.finishPlacementHeader);
     this.finishOverlay.appendChild(this.finishStatsContainer);
-    this.finishOverlay.appendChild(restartBtn);
+    this.finishOverlay.appendChild(finishActions);
 
     this.container.appendChild(this.finishOverlay);
   }
@@ -1288,9 +1051,6 @@ export class UIController {
     }
     if (this.pauseRestartBtn) {
       this.pauseRestartBtn.style.display = isOnline ? 'none' : 'inline-block';
-    }
-    if (this.pauseMapSelectorEl) {
-      this.pauseMapSelectorEl.style.display = isOnline ? 'none' : 'flex';
     }
     this.pauseOverlay.style.display = 'flex';
   }

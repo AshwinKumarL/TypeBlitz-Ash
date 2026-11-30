@@ -184,7 +184,9 @@ export function buildHomeOverlay({
   initialMapId,
   onQuickMatch,
   onPlaySolo,
+  onPlayEndless,
   onOpenAuth,
+  onOpenGarage,
   onSelectCar,
   onSelectMap,
 }) {
@@ -251,7 +253,6 @@ export function buildHomeOverlay({
 
   let heroSection;
   let progressSection;
-  let garageSection;
 
   const navLinks = el('nav', { className: 'ttd-nav-links' }, [
     el('button', {
@@ -267,10 +268,11 @@ export function buildHomeOverlay({
       onclick: () => scrollToSection(progressSection),
     }),
     el('button', {
+      id: 'btn-nav-garage',
       textContent: 'GARAGE',
       className: 'ttd-nav-link',
       style: { background: 'none', border: 'none', padding: '4px 0' },
-      onclick: () => scrollToSection(garageSection),
+      onclick: () => onOpenGarage && onOpenGarage(),
     }),
   ]);
 
@@ -405,8 +407,23 @@ export function buildHomeOverlay({
     onclick: () => onPlaySolo && onPlaySolo(),
   });
 
+  const endlessBtn = el('button', {
+    id: 'btn-endless-mode',
+    textContent: '♾️ ENDLESS',
+    className: 'ttd-secondary-btn',
+    style: {
+      fontSize: '13px',
+      letterSpacing: '1.5px',
+      padding: '16px 22px',
+      borderColor: 'rgba(16, 185, 129, 0.45)',
+      color: '#a7f3d0',
+    },
+    onclick: () => onPlayEndless && onPlayEndless(),
+  });
+
   ctaRow.appendChild(quickMatchBtn);
   ctaRow.appendChild(soloBtn);
+  ctaRow.appendChild(endlessBtn);
 
   const heroMetaRow = el('div', {
     style: {
@@ -687,8 +704,26 @@ export function buildHomeOverlay({
     style: { fontFamily: FONT_MONO, fontSize: '11px', color: '#94a3b8' },
   });
 
-  showcaseBottom.appendChild(showcaseCarTitleEl);
-  showcaseBottom.appendChild(showcaseCarCategoryEl);
+  const showcaseInfo = el('div', {}, [
+    showcaseCarTitleEl,
+    showcaseCarCategoryEl,
+  ]);
+
+  const openGarageBtn = el('button', {
+    id: 'btn-hero-open-garage',
+    textContent: '🎨 CUSTOMIZE CAR',
+    className: 'ttd-secondary-btn',
+    style: {
+      fontSize: '11px',
+      letterSpacing: '1px',
+      padding: '8px 14px',
+      borderRadius: '10px',
+    },
+    onclick: () => onOpenGarage && onOpenGarage(),
+  });
+
+  showcaseBottom.appendChild(showcaseInfo);
+  showcaseBottom.appendChild(openGarageBtn);
 
   heroRight.appendChild(showcaseTop);
   heroRight.appendChild(previewStage);
@@ -802,191 +837,13 @@ export function buildHomeOverlay({
   progressSection.appendChild(recentCard);
   bodyContainer.appendChild(progressSection);
 
-  // -------------------------------------------------------------------------
-  // 4. Garage Section — Free Vehicle & Paint Selection
-  // -------------------------------------------------------------------------
-  garageSection = el('section', {
-    id: 'garage-section',
-    style: { display: 'flex', flexDirection: 'column', gap: '16px' },
-  });
-
-  const garageHeaderRow = el('div', {
-    style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' },
-  });
-
-  const garageTitleGroup = el('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } }, [
-    el('h2', {
-      textContent: 'GARAGE',
-      style: { fontFamily: FONT_ORBITRON, fontSize: '20px', fontWeight: '900', letterSpacing: '2px', margin: '0', color: '#f8fafc' },
-    }),
-    el('span', {
-      textContent: 'ALL 12 CARS FREE',
-      style: {
-        padding: '4px 10px',
-        borderRadius: '999px',
-        background: 'rgba(16, 185, 129, 0.15)',
-        border: '1px solid rgba(16, 185, 129, 0.4)',
-        color: '#34d399',
-        fontFamily: FONT_MONO,
-        fontSize: '10px',
-        fontWeight: '800',
-      },
-    }),
-  ]);
-
-  const paintRow = el('div', {
-    style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
-  });
-  paintRow.appendChild(el('span', {
-    textContent: 'PAINT:',
-    style: { fontFamily: FONT_MONO, fontSize: '11px', fontWeight: '700', color: '#94a3b8' },
-  }));
-
-  const swatchEls = [];
-  const carCardEls = [];
-
-  const syncGarageSelection = () => {
+  const syncCarDisplay = () => {
     const activeCar = CAR_SUMMARY_LIST.find(c => c.id === selectedCarId) || CAR_SUMMARY_LIST[0];
     heroCarSummaryEl.textContent = `Equipped: ${activeCar.name}`;
     showcaseCarTitleEl.textContent = activeCar.name;
     showcaseCarCategoryEl.textContent = activeCar.category;
-
-    carCardEls.forEach(item => {
-      const active = item.id === selectedCarId;
-      item.card.style.border = active ? '2px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.1)';
-      item.card.style.background = active ? 'rgba(20, 36, 70, 0.92)' : CARD_BG;
-      item.card.style.boxShadow = active ? '0 0 22px rgba(56, 189, 248, 0.25)' : 'none';
-      item.badge.textContent = active ? 'EQUIPPED' : 'SELECT';
-      item.badge.style.background = active ? '#38bdf8' : 'rgba(255, 255, 255, 0.08)';
-      item.badge.style.color = active ? '#020617' : '#94a3b8';
-    });
-
-    swatchEls.forEach(item => {
-      const active = item.hex === selectedPaintHex;
-      item.el.style.transform = active ? 'scale(1.22)' : 'scale(1.0)';
-      item.el.style.boxShadow = active ? '0 0 0 2px #ffffff, 0 0 12px rgba(56,189,248,0.6)' : 'none';
-    });
   };
-
-  PAINT_PALETTE.forEach(p => {
-    const colorCss = `#${p.hex.toString(16).padStart(6, '0')}`;
-    const sw = el('button', {
-      title: p.name,
-      style: {
-        width: '22px',
-        height: '22px',
-        borderRadius: '50%',
-        border: '1px solid rgba(255,255,255,0.4)',
-        background: colorCss,
-        cursor: 'pointer',
-        transition: 'transform 0.12s ease',
-      },
-      onclick: (e) => {
-        e.stopPropagation();
-        selectedPaintHex = p.hex;
-        syncGarageSelection();
-        if (onSelectCar) onSelectCar(selectedCarId, selectedPaintHex);
-      },
-    });
-    paintRow.appendChild(sw);
-    swatchEls.push({ hex: p.hex, el: sw });
-  });
-
-  garageHeaderRow.appendChild(garageTitleGroup);
-  garageHeaderRow.appendChild(paintRow);
-
-  const garageGrid = el('div', { className: 'ttd-garage-grid' });
-
-  CAR_SUMMARY_LIST.forEach(car => {
-    const colorCss = `#${car.defaultColor.toString(16).padStart(6, '0')}`;
-    const badge = el('span', {
-      textContent: 'SELECT',
-      style: {
-        fontSize: '9px',
-        fontFamily: FONT_MONO,
-        fontWeight: '800',
-        padding: '3px 8px',
-        borderRadius: '999px',
-      },
-    });
-
-    const thumbBox = el('div', {
-      style: {
-        width: '100%',
-        height: '96px',
-        borderRadius: '10px',
-        background: 'radial-gradient(circle at 50% 60%, rgba(56, 189, 248, 0.1) 0%, rgba(6, 11, 25, 0.5) 85%)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-      },
-    });
-
-    const thumbImg = el('img', {
-      alt: car.name,
-      style: {
-        width: '100%',
-        height: '100%',
-        objectFit: 'contain',
-        display: 'none',
-      },
-    });
-    thumbBox.appendChild(thumbImg);
-
-    const card = el('button', {
-      style: {
-        textAlign: 'left',
-        borderRadius: '14px',
-        padding: '12px',
-        cursor: 'pointer',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        gap: '8px',
-        transition: 'border-color 0.15s ease, transform 0.12s ease',
-      },
-      onclick: (e) => {
-        e.stopPropagation();
-        selectedCarId = car.id;
-        selectedPaintHex = car.defaultColor;
-        syncGarageSelection();
-        if (onSelectCar) onSelectCar(selectedCarId, selectedPaintHex);
-      },
-    }, [
-      el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' } }, [
-        el('span', {
-          style: {
-            width: '12px',
-            height: '12px',
-            borderRadius: '50%',
-            background: colorCss,
-            border: '1px solid rgba(255,255,255,0.4)',
-          },
-        }),
-        badge,
-      ]),
-      thumbBox,
-      el('div', {}, [
-        el('div', {
-          textContent: car.name,
-          style: { fontFamily: FONT_ORBITRON, fontSize: '12px', fontWeight: '800', color: '#f8fafc' },
-        }),
-        el('div', {
-          textContent: car.category,
-          style: { fontFamily: FONT_MONO, fontSize: '10px', color: '#94a3b8', marginTop: '3px' },
-        }),
-      ]),
-    ]);
-
-    garageGrid.appendChild(card);
-    carCardEls.push({ id: car.id, card, badge, thumbImg });
-  });
-
-  syncGarageSelection();
-  garageSection.appendChild(garageHeaderRow);
-  garageSection.appendChild(garageGrid);
-  bodyContainer.appendChild(garageSection);
+  syncCarDisplay();
 
   // -------------------------------------------------------------------------
   // 5. Compact Footer
@@ -1096,20 +953,10 @@ export function buildHomeOverlay({
     profilePillEl,
     previewCanvas,
     updateProgress,
-    setCarThumbnails: (thumbsMap) => {
-      if (!thumbsMap) return;
-      carCardEls.forEach(item => {
-        const src = thumbsMap instanceof Map ? thumbsMap.get(item.id) : thumbsMap[item.id];
-        if (src && item.thumbImg) {
-          item.thumbImg.src = src;
-          item.thumbImg.style.display = 'block';
-        }
-      });
-    },
     setCarSelection: (carId, paintHex) => {
       if (carId) selectedCarId = carId;
       if (typeof paintHex === 'number') selectedPaintHex = paintHex;
-      syncGarageSelection();
+      syncCarDisplay();
     },
     setSelectedMap: (mapId) => {
       if (mapId) {

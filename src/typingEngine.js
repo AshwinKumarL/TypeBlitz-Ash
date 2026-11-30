@@ -35,6 +35,7 @@ export class TypingEngine {
     // Word tracking
     this.totalWords = this._countWords(this.currentSentence);
     this.wordsTyped = 0;
+    this.cumulativeWordsTyped = 0;
     this.isFinished = false;
 
     // Streak & Multi-Level Nitro Boost Tracking
@@ -83,6 +84,7 @@ export class TypingEngine {
     this.sentencesCompleted = 0;
     this.totalWords = this._countWords(this.currentSentence);
     this.wordsTyped = 0;
+    this.cumulativeWordsTyped = 0;
     this.isFinished = false;
     this.cleanWordStreak = 0;
     this.currentWordStartTime = null;
@@ -109,12 +111,13 @@ export class TypingEngine {
   }
 
   getProgress() {
+    const cumulative = this.cumulativeWordsTyped || 0;
     return {
       charIndex: this.charIndex,
       totalChars: this.currentSentence.length,
       ratio: this.getCompletionRatio(),
-      wordsTyped: this.wordsTyped,
-      totalWords: this.totalWords,
+      wordsTyped: cumulative + this.wordsTyped,
+      totalWords: this.isRaceMode ? this.totalWords : (cumulative + this.totalWords),
       isFinished: this.isFinished,
       cleanWordStreak: this.cleanWordStreak,
     };
@@ -220,8 +223,11 @@ export class TypingEngine {
           }
         } else if (!this.passages && !this.isRaceMode) {
           // Continuous multi-sentence mode
+          this.cumulativeWordsTyped += this.totalWords;
           this.currentSentence = generateRandomPassage(55);
+          this.totalWords = this._countWords(this.currentSentence);
           this.charIndex = 0;
+          this.wordsTyped = 0;
           this.isFinished = false;
 
           if (typeof this.onSentenceComplete === 'function') {

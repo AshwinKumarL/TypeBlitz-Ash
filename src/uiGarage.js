@@ -1,9 +1,8 @@
 import { CAR_SUMMARY_LIST, PAINT_PALETTE } from '../shared/raceConfig.js';
+import { FONT_DISPLAY as FONT_ORBITRON, FONT_MONO, COLOR_PANEL } from './theme.js';
 
-const FONT_ORBITRON = "'Orbitron', -apple-system, sans-serif";
-const FONT_MONO = "'JetBrains Mono', monospace";
-const CARD_BG = 'rgba(13, 22, 44, 0.84)';
-const ORANGE_GRAD = 'linear-gradient(135deg, #fb923c 0%, #f97316 55%, #ea580c 100%)';
+const CARD_BG = COLOR_PANEL;
+const ORANGE_GRAD = 'linear-gradient(135deg, color-mix(in srgb, var(--orange) 82%, white), var(--orange) 55%, color-mix(in srgb, var(--orange) 82%, black))';
 
 function el(tag, attrs = {}, children = []) {
   const elem = document.createElement(tag);
@@ -159,7 +158,7 @@ export function buildGarageOverlay({
         fontSize: '18px',
         fontWeight: '900',
         letterSpacing: '2px',
-        color: '#f8fafc',
+        color: 'var(--ink)',
       },
     }),
     el('span', {
@@ -169,10 +168,10 @@ export function buildGarageOverlay({
         borderRadius: '999px',
         background: 'rgba(16, 185, 129, 0.15)',
         border: '1px solid rgba(16, 185, 129, 0.4)',
-        color: '#34d399',
+        color: 'var(--green)',
         fontFamily: FONT_MONO,
         fontSize: '10px',
-        fontWeight: '800',
+        fontWeight: '700',
       },
     }),
   ]);
@@ -228,9 +227,9 @@ export function buildGarageOverlay({
       style: {
         fontFamily: FONT_MONO,
         fontSize: '11px',
-        fontWeight: '800',
+        fontWeight: '700',
         letterSpacing: '1.5px',
-        color: '#38bdf8',
+        color: 'var(--blue)',
       },
     }),
     el('span', {
@@ -240,10 +239,10 @@ export function buildGarageOverlay({
         borderRadius: '999px',
         background: 'rgba(56, 189, 248, 0.18)',
         border: '1px solid rgba(56, 189, 248, 0.45)',
-        color: '#38bdf8',
+        color: 'var(--blue)',
         fontFamily: FONT_MONO,
         fontSize: '10px',
-        fontWeight: '800',
+        fontWeight: '700',
       },
     }),
   ]);
@@ -281,12 +280,12 @@ export function buildGarageOverlay({
 
   const showroomCarTitleEl = el('div', {
     textContent: CAR_SUMMARY_LIST[0].name,
-    style: { fontFamily: FONT_ORBITRON, fontSize: '20px', fontWeight: '900', color: '#f8fafc' },
+    style: { fontFamily: FONT_ORBITRON, fontSize: '20px', fontWeight: '900', color: 'var(--ink)' },
   });
 
   const showroomCarCategoryEl = el('div', {
     textContent: CAR_SUMMARY_LIST[0].category,
-    style: { fontFamily: FONT_MONO, fontSize: '12px', color: '#94a3b8' },
+    style: { fontFamily: FONT_MONO, fontSize: '12px', color: 'var(--muted)' },
   });
 
   carInfoRow.appendChild(showroomCarTitleEl);
@@ -310,11 +309,11 @@ export function buildGarageOverlay({
   });
   paintHeader.appendChild(el('span', {
     textContent: 'CUSTOM PAINT FINISH',
-    style: { fontFamily: FONT_MONO, fontSize: '10px', fontWeight: '800', letterSpacing: '1.5px', color: '#94a3b8' },
+    style: { fontFamily: FONT_MONO, fontSize: '10px', fontWeight: '700', letterSpacing: '1.5px', color: 'var(--muted)' },
   }));
   const paintNameEl = el('span', {
     textContent: PAINT_PALETTE[0].name,
-    style: { fontFamily: FONT_MONO, fontSize: '11px', fontWeight: '700', color: '#f8fafc' },
+    style: { fontFamily: FONT_MONO, fontSize: '11px', fontWeight: '700', color: 'var(--ink)' },
   });
   paintHeader.appendChild(paintNameEl);
 
@@ -335,12 +334,12 @@ export function buildGarageOverlay({
 
     carCardEls.forEach(item => {
       const active = item.id === selectedCarId;
-      item.card.style.border = active ? '2px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.1)';
+      item.card.style.border = active ? '2px solid var(--blue)' : '1px solid rgba(255, 255, 255, 0.1)';
       item.card.style.background = active ? 'rgba(20, 36, 70, 0.94)' : CARD_BG;
       item.card.style.boxShadow = active ? '0 0 22px rgba(56, 189, 248, 0.25)' : 'none';
       item.badge.textContent = active ? 'EQUIPPED' : 'SELECT';
-      item.badge.style.background = active ? '#38bdf8' : 'rgba(255, 255, 255, 0.08)';
-      item.badge.style.color = active ? '#020617' : '#94a3b8';
+      item.badge.style.background = active ? 'var(--blue)' : 'rgba(255, 255, 255, 0.08)';
+      item.badge.style.color = active ? '#020617' : 'var(--muted)';
     });
 
     swatchEls.forEach(item => {
@@ -393,11 +392,11 @@ export function buildGarageOverlay({
   }, [
     el('h2', {
       textContent: 'SELECT YOUR VEHICLE',
-      style: { fontFamily: FONT_ORBITRON, fontSize: '18px', fontWeight: '900', letterSpacing: '2px', margin: '0', color: '#f8fafc' },
+      style: { fontFamily: FONT_ORBITRON, fontSize: '18px', fontWeight: '900', letterSpacing: '2px', margin: '0', color: 'var(--ink)' },
     }),
     el('span', {
       textContent: 'Click any car or paint to preview live in the showroom',
-      style: { fontFamily: FONT_MONO, fontSize: '11px', color: '#94a3b8' },
+      style: { fontFamily: FONT_MONO, fontSize: '11px', color: 'var(--muted)' },
     }),
   ]));
 
@@ -410,7 +409,7 @@ export function buildGarageOverlay({
       style: {
         fontSize: '9px',
         fontFamily: FONT_MONO,
-        fontWeight: '800',
+        fontWeight: '700',
         padding: '3px 8px',
         borderRadius: '999px',
       },
@@ -476,11 +475,11 @@ export function buildGarageOverlay({
       el('div', {}, [
         el('div', {
           textContent: car.name,
-          style: { fontFamily: FONT_ORBITRON, fontSize: '12px', fontWeight: '800', color: '#f8fafc' },
+          style: { fontFamily: FONT_ORBITRON, fontSize: '12px', fontWeight: '700', color: 'var(--ink)' },
         }),
         el('div', {
           textContent: car.category,
-          style: { fontFamily: FONT_MONO, fontSize: '10px', color: '#94a3b8', marginTop: '3px' },
+          style: { fontFamily: FONT_MONO, fontSize: '10px', color: 'var(--muted)', marginTop: '3px' },
         }),
       ]),
     ]);

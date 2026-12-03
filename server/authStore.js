@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 export const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -82,6 +83,28 @@ export class AuthStore {
     }
   }
 
+  async _getRecentTypingTests(userId) {
+    const { data, error } = await this.supabaseAdmin
+      .from('typing_test_results')
+      .select('id, duration_sec, average_wpm, peak_wpm, accuracy, words_typed, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(5);
+    if (error) {
+      console.warn('[AuthStore] Typing test history warning:', error.message);
+      return [];
+    }
+    return (data || []).map((r) => ({
+      id: r.id,
+      durationSec: r.duration_sec,
+      avgWpm: Number(r.average_wpm),
+      peakWpm: Number(r.peak_wpm),
+      accuracy: Number(r.accuracy),
+      wordsTyped: r.words_typed,
+      completedAt: r.created_at,
+    }));
+  }
+
   _hashPassword(password, salt) {
     return crypto.scryptSync(password, salt, 64).toString('hex');
   }
@@ -107,6 +130,7 @@ export class AuthStore {
       if (profileErr) {
         console.warn('[AuthStore] Profile read warning:', profileErr.message);
       }
+      const recentTypingTests = await this._getRecentTypingTests(u.id);
       return {
         id: u.id,
         name: profile?.display_name || u.user_metadata?.display_name || 'Racer',
@@ -115,7 +139,10 @@ export class AuthStore {
           races: profile?.races || 0,
           wins: profile?.wins || 0,
           bestWpm: profile?.best_wpm || 0,
+          typingTests: profile?.typing_tests || 0,
+          bestAccuracy: Number(profile?.best_accuracy || 0),
         },
+        recentTypingTests,
       };
     }
 
@@ -142,11 +169,20 @@ export class AuthStore {
   }
 
   sanitizeUser(user) {
+    const results = Array.isArray(user.typingTestResults) ? user.typingTestResults : [];
+    const stats = user.stats || {};
     return {
       id: user.id,
       name: user.name,
       email: user.email,
-      stats: user.stats || { races: 0, wins: 0, bestWpm: 0 },
+      stats: {
+        races: stats.races || 0,
+        wins: stats.wins || 0,
+        bestWpm: stats.bestWpm || 0,
+        typingTests: stats.typingTests ?? results.length,
+        bestAccuracy: stats.bestAccuracy ?? Math.max(0, ...results.map((r) => Number(r.accuracy) || 0)),
+      },
+      recentTypingTests: results.slice(0, 5),
     };
   }
 
@@ -189,7 +225,13 @@ export class AuthStore {
       }
 
       return {
-        user: { id: uid, name: cleanName, email: cleanEmail, stats: { races: 0, wins: 0, bestWpm: 0 } },
+        user: {
+          id: uid,
+          name: cleanName,
+          email: cleanEmail,
+          stats: { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0 },
+          recentTypingTests: [],
+        },
         token: data.session.access_token,
       };
     }
@@ -208,7 +250,8 @@ export class AuthStore {
       email: cleanEmail,
       salt,
       passwordHash,
-      stats: { races: 0, wins: 0, bestWpm: 0 },
+      stats: { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0 },
+      typingTestResults: [],
       createdAt: new Date().toISOString(),
     };
 
@@ -243,6 +286,7 @@ export class AuthStore {
       if (profileErr) {
         console.warn('[AuthStore] Profile fetch warning on login:', profileErr.message);
       }
+      const recentTypingTests = await this._getRecentTypingTests(u.id);
       return {
         user: {
           id: u.id,
@@ -252,7 +296,10 @@ export class AuthStore {
             races: profile?.races || 0,
             wins: profile?.wins || 0,
             bestWpm: profile?.best_wpm || 0,
+            typingTests: profile?.typing_tests || 0,
+            bestAccuracy: Number(profile?.best_accuracy || 0),
           },
+          recentTypingTests,
         },
         token: data.session.access_token,
       };
@@ -271,7 +318,7 @@ export class AuthStore {
     };
   }
 
-  async recordRaceResult(userId, { won, wpm }) {
+  async recordRaceResult(userId, { won, wpm, accuracy }) {
     if (!userId) return;
     if (this.useSupabase) {
       const { data: profile, error: fetchErr } = await this.supabaseAdmin
@@ -295,17 +342,110 @@ export class AuthStore {
       if (updateErr) {
         console.error('[AuthStore] Failed updating race stats:', updateErr.message);
       }
+      if (Number.isFinite(Number(accuracy))) {
+        const { data: accuracyProfile, error: accuracyFetchErr } = await this.supabaseAdmin
+          .from('profiles')
+          .select('best_accuracy')
+          .eq('id', userId)
+          .maybeSingle();
+        if (!accuracyFetchErr && accuracyProfile) {
+          const { error: accuracyUpdateErr } = await this.supabaseAdmin
+            .from('profiles')
+            .update({ best_accuracy: Math.max(Number(accuracyProfile.best_accuracy || 0), Number(accuracy)) })
+            .eq('id', userId);
+          if (accuracyUpdateErr) console.warn('[AuthStore] Best accuracy update warning:', accuracyUpdateErr.message);
+        }
+      }
       return;
     }
 
     const user = this.users.get(userId);
     if (!user) return;
-    if (!user.stats) user.stats = { races: 0, wins: 0, bestWpm: 0 };
+    user.stats = { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0, ...user.stats };
     user.stats.races += 1;
     if (won) user.stats.wins += 1;
     if (typeof wpm === 'number' && wpm > user.stats.bestWpm) {
       user.stats.bestWpm = Math.round(wpm);
     }
+    if (Number.isFinite(Number(accuracy))) {
+      user.stats.bestAccuracy = Math.max(user.stats.bestAccuracy, Number(accuracy));
+    }
     this._saveLocal();
+  }
+
+  async recordTypingTestResult(userId, result) {
+    if (!userId || !result) return null;
+    const durationSec = Number(result.durationSec);
+    const avgWpm = Number(result.avgWpm);
+    const peakWpm = Number(result.peakWpm);
+    const accuracy = Number(result.accuracy);
+    const wordsTyped = Number(result.wordsTyped);
+    if (!TYPING_TEST_DURATIONS.includes(durationSec)
+      || !Number.isFinite(avgWpm) || avgWpm < 0
+      || !Number.isFinite(peakWpm) || peakWpm < 0
+      || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100
+      || !Number.isInteger(wordsTyped) || wordsTyped < 0) return null;
+
+    const record = {
+      durationSec,
+      avgWpm: Number(avgWpm.toFixed(1)),
+      peakWpm: Number(peakWpm.toFixed(1)),
+      accuracy: Number(accuracy.toFixed(1)),
+      wordsTyped,
+      completedAt: new Date().toISOString(),
+    };
+
+    if (this.useSupabase) {
+      const { data: profile, error: fetchErr } = await this.supabaseAdmin
+        .from('profiles')
+        .select('typing_tests, best_accuracy, best_wpm')
+        .eq('id', userId)
+        .maybeSingle();
+      if (fetchErr || !profile) {
+        console.error('[AuthStore] Failed reading typing-test stats:', fetchErr?.message || 'Profile not found');
+        return null;
+      }
+
+      const { error: insertErr } = await this.supabaseAdmin.from('typing_test_results').insert({
+        user_id: userId,
+        duration_sec: durationSec,
+        average_wpm: record.avgWpm,
+        peak_wpm: record.peakWpm,
+        accuracy: record.accuracy,
+        words_typed: wordsTyped,
+      });
+      if (insertErr) {
+        console.error('[AuthStore] Failed saving typing-test result:', insertErr.message);
+        return null;
+      }
+
+      const stats = {
+        typingTests: (profile.typing_tests || 0) + 1,
+        bestAccuracy: Math.max(Number(profile.best_accuracy || 0), record.accuracy),
+        bestWpm: Math.max(profile.best_wpm || 0, Math.round(record.peakWpm)),
+      };
+      const { error: updateErr } = await this.supabaseAdmin
+        .from('profiles')
+        .update({
+          typing_tests: stats.typingTests,
+          best_accuracy: stats.bestAccuracy,
+          best_wpm: stats.bestWpm,
+        })
+        .eq('id', userId);
+      if (updateErr) console.error('[AuthStore] Failed updating typing-test stats:', updateErr.message);
+      return { stats, recentTypingTests: await this._getRecentTypingTests(userId) };
+    }
+
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.stats = { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0, ...user.stats };
+    user.stats.typingTests++;
+    user.stats.bestWpm = Math.max(user.stats.bestWpm, Math.round(record.peakWpm));
+    user.stats.bestAccuracy = Math.max(user.stats.bestAccuracy, record.accuracy);
+    user.typingTestResults = [record, ...(Array.isArray(user.typingTestResults) ? user.typingTestResults : [])].slice(0, 20);
+    this._saveLocal();
+
+    const sanitized = this.sanitizeUser(user);
+    return { stats: sanitized.stats, recentTypingTests: sanitized.recentTypingTests };
   }
 }

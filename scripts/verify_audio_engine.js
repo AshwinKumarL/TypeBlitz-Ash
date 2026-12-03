@@ -50,6 +50,23 @@ testSpeeds.forEach(spd => {
 });
 console.log('✅ PASSED: 6-speed gearbox and RPM modulation verified across all speed ranges');
 
+let highSpeedEngineVolume = 0;
+const balanceCheck = new AudioManager();
+balanceCheck._engineRunning = true;
+balanceCheck.audioCtx = { currentTime: 0 };
+balanceCheck._currentGear = 6;
+balanceCheck._engineGain = { gain: { setTargetAtTime: (value) => { highSpeedEngineVolume = value; } } };
+balanceCheck._enginePulseOsc = { frequency: { setTargetAtTime() {} } };
+balanceCheck._engineSubOsc = { frequency: { setTargetAtTime() {} } };
+balanceCheck._engineIntakeOsc = { frequency: { setTargetAtTime() {} } };
+balanceCheck._engineFilter = { frequency: { setTargetAtTime() {} } };
+balanceCheck.updateEngine(160, false, 0.016);
+if (Math.abs(highSpeedEngineVolume - 0.19) > 0.001) {
+  console.error('❌ FAILED: Engine volume balance is too high');
+  process.exit(1);
+}
+console.log('✅ PASSED: High-speed engine volume stays below the prior mix');
+
 // Typo throttle cut & exhaust pop
 audio.throttleCut();
 audio.playExhaustPop();
@@ -75,6 +92,14 @@ console.log('✅ PASSED: Multi-tier boost, crystalline chime, fanfare & countdow
   audio.setMapAmbience(mapId);
 });
 console.log('✅ PASSED: Map atmospheric soundscapes (Night City, Redwood, Alpine) verified');
+
+audio.startMusic();
+audio.stopMusic();
+if (audio._raceMusicRunning) {
+  console.error('❌ FAILED: Race music did not stop');
+  process.exit(1);
+}
+console.log('✅ PASSED: Race music start/stop is safe without Web Audio support');
 
 console.log('ALL PROCEDURAL AUDIO TESTS PASSED SUCCESSFULLY! 🎉');
 process.exit(0);

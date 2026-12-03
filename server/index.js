@@ -8,6 +8,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { AuthStore } from './authStore.js';
 import { RoomManager } from './roomManager.js';
+import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 export function createAppServer({
   port = Number(process.env.PORT || 3001),
@@ -99,6 +100,37 @@ export function createAppServer({
     const user = await authStore.verifyToken(token);
     if (!user) return res.status(401).json({ error: 'Invalid or expired session.' });
     return res.json({ user });
+  });
+
+  app.post('/api/typing-tests', async (req, res) => {
+    try {
+      const header = req.headers.authorization || '';
+      const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+      const user = await authStore.verifyToken(token);
+      if (!user) return res.status(401).json({ error: 'Sign in to sync typing test records.' });
+
+      const { durationSec, avgWpm, peakWpm, accuracy, wordsTyped } = req.body || {};
+      if (!TYPING_TEST_DURATIONS.includes(durationSec)
+        || !Number.isFinite(avgWpm) || avgWpm < 0 || avgWpm > 500
+        || !Number.isFinite(peakWpm) || peakWpm < 0 || peakWpm > 500
+        || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100
+        || !Number.isInteger(wordsTyped) || wordsTyped < 0 || wordsTyped > 10000) {
+        return res.status(400).json({ error: 'Invalid typing test result.' });
+      }
+
+      const progress = await authStore.recordTypingTestResult(user.id, {
+        durationSec,
+        avgWpm,
+        peakWpm,
+        accuracy,
+        wordsTyped,
+      });
+      if (!progress) return res.status(500).json({ error: 'Could not save typing test result.' });
+      return res.json({ user: { ...user, ...progress } });
+    } catch (err) {
+      console.error('[Server] Typing test save error:', err.message);
+      return res.status(500).json({ error: 'Could not save typing test result.' });
+    }
   });
 
   // Serve static assets from public folder

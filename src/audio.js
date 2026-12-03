@@ -86,6 +86,12 @@ export class AudioManager {
     this._ambientGain = null;
     this._currentMapId = null;
 
+    // Race music
+    this.musicBus = null;
+    this._raceMusicGain = null;
+    this._raceMusicTimer = null;
+    this._raceMusicRunning = false;
+
     // Shared Noise Buffers (Stereo and Pink)
     this._noiseBuffer = null;
     this._stereoNoiseBuffer = null;
@@ -162,6 +168,10 @@ export class AudioManager {
     this.ambientBus = ctx.createGain();
     this.ambientBus.gain.setValueAtTime(0.08, ctx.currentTime);
     this.ambientBus.connect(this.masterGain);
+
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.setValueAtTime(0.8, ctx.currentTime);
+    this.musicBus.connect(this.masterGain);
 
     // 4. Precompute Procedural Noise & Wave Tables
     this._noiseBuffer = this._buildPinkNoiseBuffer(2.5);
@@ -441,7 +451,7 @@ export class AudioManager {
     // Main Engine Sub-mix Gain
     this._engineGain = ctx.createGain();
     this._engineGain.gain.setValueAtTime(0.0, now);
-    this._engineGain.gain.linearRampToValueAtTime(0.26, now + 0.4);
+    this._engineGain.gain.linearRampToValueAtTime(0.17, now + 0.4);
 
     // Exhaust Throatiness Resonant Filter (Lowpass)
     this._engineFilter = ctx.createBiquadFilter();
@@ -498,17 +508,21 @@ export class AudioManager {
 
     const ctx = this.audioCtx;
     const now = ctx.currentTime;
+    const engineGain = this._engineGain;
+    const oscillators = [this._enginePulseOsc, this._engineSubOsc, this._engineIntakeOsc];
 
-    if (this._engineGain) {
-      this._engineGain.gain.setValueAtTime(this._engineGain.gain.value, now);
-      this._engineGain.gain.linearRampToValueAtTime(0, now + 0.35);
+    if (engineGain) {
+      engineGain.gain.setValueAtTime(engineGain.gain.value, now);
+      engineGain.gain.linearRampToValueAtTime(0, now + 0.35);
     }
+    this._throttleBoost = 0;
+    this._shiftThrottleCut = 0;
+    this._updateWindAndRoad(0, 0);
 
     setTimeout(() => {
-      try { this._enginePulseOsc?.stop(); } catch (_) {}
-      try { this._engineSubOsc?.stop(); } catch (_) {}
-      try { this._engineIntakeOsc?.stop(); } catch (_) {}
-
+      oscillators.forEach((osc) => { try { osc?.stop(); } catch (_) {} });
+      oscillators.forEach((osc) => { try { osc?.disconnect(); } catch (_) {} });
+      if (this._engineGain !== engineGain) return;
       this._enginePulseOsc = null;
       this._engineSubOsc = null;
       this._engineIntakeOsc = null;
@@ -601,7 +615,7 @@ export class AudioManager {
     }
 
     // --- 5. Engine Volume Dynamics ---
-    const baseVol = 0.20 + (speedKmh / 160) * 0.12 + this._throttleBoost * 0.06;
+    const baseVol = 0.11 + (speedKmh / 160) * 0.08 + this._throttleBoost * 0.04;
     if (this._engineGain) {
       this._engineGain.gain.setTargetAtTime(baseVol, now, smoothTime);
     }
@@ -1193,9 +1207,86 @@ export class AudioManager {
     return this._muted;
   }
 
-  // Legacy stubs for backwards compatibility
-  startMusic() {}
-  stopMusic() {}
+  startMusic() {
+    this._ensureInit();
+    const ctx = this.audioCtx;
+    if (!ctx || !this.musicBus || this._raceMusicRunning) return;
+
+    const mix = ctx.createGain();
+    mix.gain.setValueAtTime(0, ctx.currentTime);
+    mix.gain.linearRampToValueAtTime(0.46, ctx.currentTime + 1.4);
+    mix.connect(this.musicBus);
+    this._raceMusicGain = mix;
+    this._raceMusicRunning = true;
+
+    // Original dark space-rock loop: a driving minor-key riff with a distant pad.
+    const bass = [73.42, null, 73.42, null, 87.31, null, 73.42, null, 65.41, null, 65.41, null, 77.78, null, 73.42, null];
+    const lead = [293.66, null, null, 349.23, null, null, 311.13, null, 261.63, null, null, 311.13, null, 293.66, null, null];
+    const stepDuration = 60 / 120 / 2;
+    let step = 0;
+    let nextTime = ctx.currentTime + 0.05;
+
+    this._raceMusicTimer = setInterval(() => {
+      if (!this._raceMusicRunning || ctx.state === 'closed') return;
+      if (nextTime < ctx.currentTime - stepDuration) nextTime = ctx.currentTime + 0.02;
+      while (nextTime < ctx.currentTime + 0.12) {
+        if (bass[step]) this._playRaceMusicNote(bass[step], nextTime, stepDuration * 1.7, 'sawtooth', 0.18, 270, mix);
+        if (lead[step]) this._playRaceMusicNote(lead[step], nextTime, stepDuration * 2.6, 'triangle', 0.07, 1500, mix);
+        if (step % 8 === 0) {
+          const root = step === 0 ? 146.83 : 130.81;
+          this._playRaceMusicNote(root, nextTime, stepDuration * 7.5, 'triangle', 0.045, 520, mix);
+          this._playRaceMusicNote(root * 1.5, nextTime, stepDuration * 7.5, 'triangle', 0.022, 780, mix);
+        }
+        nextTime += stepDuration;
+        step = (step + 1) % bass.length;
+      }
+    }, 25);
+  }
+
+  _playRaceMusicNote(frequency, startTime, duration, waveform, volume, cutoff, output) {
+    const ctx = this.audioCtx;
+    if (!ctx || !output) return;
+
+    const osc = ctx.createOscillator();
+    osc.type = waveform;
+    osc.frequency.setValueAtTime(frequency, startTime);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoff, startTime);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, startTime);
+    gain.gain.linearRampToValueAtTime(volume, startTime + 0.025);
+    gain.gain.setValueAtTime(volume, startTime + duration * 0.55);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(output);
+    osc.onended = () => {
+      osc.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    osc.start(startTime);
+    osc.stop(startTime + duration);
+  }
+
+  stopMusic() {
+    if (this._raceMusicTimer) clearInterval(this._raceMusicTimer);
+    this._raceMusicTimer = null;
+    this._raceMusicRunning = false;
+
+    const gain = this._raceMusicGain;
+    this._raceMusicGain = null;
+    if (!gain || !this.audioCtx) return;
+
+    const now = this.audioCtx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, 0.12);
+    setTimeout(() => gain.disconnect(), 700);
+  }
   playCollision() {
     this.playExhaustPop();
   }

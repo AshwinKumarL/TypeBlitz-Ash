@@ -8,6 +8,7 @@ export const LANE_CENTERS = [-4.8, 0.0, 4.8, 9.2];
 export const FINISH_LINE_Z = 1250.0;
 export const MATCH_SIZE = 4;
 export const QUEUE_WAIT_SECONDS = 8;
+export const TYPING_TEST_DURATIONS = [10, 30, 60, 120, 300];
 
 export const RANDOM_WORD_POOL = [
   'car', 'fast', 'run', 'go', 'race', 'red', 'hot', 'win', 'top', 'blue',

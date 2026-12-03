@@ -4,6 +4,7 @@
  */
 
 const STORAGE_TOKEN_KEY = 'ttd_auth_token';
+const STORAGE_REFRESH_TOKEN_KEY = 'ttd_auth_refresh_token';
 const STORAGE_GUEST_KEY = 'ttd_guest_name';
 const STORAGE_CLIENT_ID_KEY = 'ttd_client_id';
 const QUEUE_ACK_TIMEOUT_MS = 6000;
@@ -30,6 +31,10 @@ export class NetworkClient {
 
     this.clientId = getOrCreateClientId();
     this.token = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_TOKEN_KEY) : null;
+    this.refreshToken = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_REFRESH_TOKEN_KEY) : null;
+    this.sessionRefreshTimer = setInterval(() => {
+      if (this.token && this.refreshToken) this.refreshSession();
+    }, 45 * 60 * 1000);
     this.guestName = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_GUEST_KEY) : null;
     this.user = null;
 
@@ -47,6 +52,7 @@ export class NetworkClient {
     this.onCountdown = null;
     this.onRaceState = null;
     this.onMatchEnd = null;
+    this.onRaceStatsUpdated = null;
     this.onRoomRestored = null;
     this.onRoomLost = null;
     this.onConnectionChange = null;
@@ -58,6 +64,14 @@ export class NetworkClient {
   async restoreSession() {
     if (!this.token || typeof fetch === 'undefined') return null;
     try {
+      const jwtParts = this.token.split('.');
+      if (this.refreshToken && jwtParts.length === 3) {
+        const payload = JSON.parse(atob(jwtParts[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (payload.exp && payload.exp * 1000 < Date.now() + 60_000) {
+          const refreshed = await this.refreshSession();
+          if (!refreshed) return null;
+        }
+      }
       const res = await fetch('/api/auth/me', {
         headers: { Authorization: `Bearer ${this.token}` },
       });
@@ -70,6 +84,20 @@ export class NetworkClient {
       return this.user;
     } catch {
       return null;
+    }
+  }
+
+  async fetchRecentRaces() {
+    if (!this.token || typeof fetch === 'undefined') return [];
+    try {
+      const res = await fetch('/api/races/recent?limit=8', {
+        headers: { Authorization: `Bearer ${this.token}` },
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data.races) ? data.races : [];
+    } catch {
+      return [];
     }
   }
 
@@ -90,7 +118,7 @@ export class NetworkClient {
             'Account created! Please check your email to confirm your address before signing in.',
         };
       }
-      this._saveAuth(data.token, data.user);
+      this._saveAuth(data.token, data.user, data.refreshToken);
       return { user: data.user };
     } catch {
       return { error: 'Network error while creating account. Please try again.' };
@@ -109,11 +137,54 @@ export class NetworkClient {
       if (!data.token || !data.user) {
         return { error: 'Sign in did not return a valid session.' };
       }
-      this._saveAuth(data.token, data.user);
+      this._saveAuth(data.token, data.user, data.refreshToken);
       return { user: data.user };
     } catch {
       return { error: 'Network error while signing in. Please try again.' };
     }
+  }
+
+  async refreshSession() {
+    if (!this.refreshToken) return false;
+    try {
+      const res = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: this.refreshToken }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        this.clearAuth();
+        return false;
+      }
+      if (!res.ok || !data.token || !data.refreshToken || !data.user) return false;
+      this._saveAuth(data.token, data.user, data.refreshToken);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async logout() {
+    let revoked = false;
+    if (this.token && this.refreshToken && typeof fetch !== 'undefined') {
+      try {
+        const res = await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.token}`,
+          },
+          body: JSON.stringify({ refreshToken: this.refreshToken }),
+        });
+        const data = await res.json().catch(() => ({}));
+        revoked = Boolean(res.ok && data.revoked);
+      } catch {
+        // Clear the local session even if Supabase cannot be reached.
+      }
+    }
+    this.clearAuth();
+    return { revoked };
   }
 
   setGuestName(name) {
@@ -121,8 +192,10 @@ export class NetworkClient {
     this.guestName = clean;
     this.user = null;
     this.token = null;
+    this.refreshToken = null;
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
       localStorage.setItem(STORAGE_GUEST_KEY, clean);
     }
     return clean;
@@ -134,20 +207,25 @@ export class NetworkClient {
     return 'Guest';
   }
 
-  _saveAuth(token, user) {
+  _saveAuth(token, user, refreshToken = null) {
     this.token = token;
     this.user = user;
+    this.refreshToken = refreshToken || null;
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_TOKEN_KEY, token);
+      if (this.refreshToken) localStorage.setItem(STORAGE_REFRESH_TOKEN_KEY, this.refreshToken);
+      else localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
       localStorage.removeItem(STORAGE_GUEST_KEY);
     }
   }
 
   clearAuth() {
     this.token = null;
+    this.refreshToken = null;
     this.user = null;
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
     }
   }
 
@@ -260,6 +338,9 @@ export class NetworkClient {
           break;
         case 'RACE_STATE':
           if (this.onRaceState) this.onRaceState(msg);
+          break;
+        case 'RACE_STATS_UPDATED':
+          if (this.onRaceStatsUpdated) this.onRaceStatsUpdated(msg.stats);
           break;
         case 'MATCH_END':
           this.activeSession = null;

@@ -109,6 +109,7 @@ export class UIController {
     this.onRegister = null;
     this.onLogin = null;
     this.onOpenAuth = null;
+    this.onLogout = null;
     this.onOpenTypingTest = null;
     this.onModeHover = null;
     this.onModeClick = null;
@@ -810,6 +811,7 @@ export class UIController {
       onPlayEndless: () => this.onPlayEndless && this.onPlayEndless(),
       onOpenTypingTest: () => this.showTypingTestPage(),
       onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
+      onLogout: () => this.onLogout && this.onLogout(),
       onOpenGarage: () => this.showGarage(),
       onCancelQuickMatch: () => this.onCancelQueue && this.onCancelQueue(),
       onModeHover: (mode) => this.onModeHover && this.onModeHover(mode),
@@ -827,6 +829,7 @@ export class UIController {
     this.menuOverlay = this.homeView.el;
     this.onlineBadgeEl = this.homeView.onlineBadgeEl;
     this.profilePillEl = this.homeView.profilePillEl;
+    this.signOutBtnEl = this.homeView.signOutBtnEl;
     this.previewCanvas = this.homeView.previewCanvas;
     this.container.appendChild(this.menuOverlay);
 
@@ -1145,6 +1148,7 @@ export class UIController {
       const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : ' (Guest)';
       this.profilePillEl.textContent = `${name}${statsHint}`;
     }
+    if (this.signOutBtnEl) this.signOutBtnEl.style.display = user ? 'inline-flex' : 'none';
   }
 
   updateNameplates(plates = []) {

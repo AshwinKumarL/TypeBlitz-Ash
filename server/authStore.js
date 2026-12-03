@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
-import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
+import { CAR_SUMMARY_LIST, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 export const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -15,22 +15,45 @@ export class AuthStore {
     this.emailIndex = new Map();
 
     const sbUrl = process.env.SUPABASE_URL;
-    const sbAnon = process.env.SUPABASE_ANON_KEY;
-    const sbService = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const sbPublishable = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+    const sbSecret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    this.useSupabase = Boolean(sbUrl && sbAnon);
+    const hasAnySupabaseConfig = Boolean(sbUrl || sbPublishable || sbSecret);
+    this.useSupabase = Boolean(sbUrl && sbPublishable && sbSecret);
+    if (hasAnySupabaseConfig && !this.useSupabase) {
+      throw new Error(
+        'Supabase configuration is incomplete. Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SECRET_KEY.'
+      );
+    }
     if (this.useSupabase) {
-      if (!sbService) {
-        console.warn(
-          '[AuthStore] SUPABASE_URL is configured without SUPABASE_SERVICE_ROLE_KEY; profile writes and race stat updates may fail under Supabase RLS.'
-        );
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(sbUrl);
+      } catch {
+        throw new Error('SUPABASE_URL must be a valid URL.');
       }
-      this.supabase = createClient(sbUrl, sbAnon, { auth: { persistSession: false } });
-      this.supabaseAdmin = createClient(sbUrl, sbService || sbAnon, {
-        auth: { persistSession: false },
+      if (parsedUrl.protocol !== 'https:' && parsedUrl.hostname !== 'localhost' && parsedUrl.hostname !== '127.0.0.1') {
+        throw new Error('SUPABASE_URL must use HTTPS outside local development.');
+      }
+      this.supabaseUrl = sbUrl.replace(/\/$/, '');
+      this.supabasePublishableKey = sbPublishable;
+      const authOptions = {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      };
+      this.supabase = createClient(this.supabaseUrl, sbPublishable, { auth: authOptions });
+      this.supabaseAdmin = createClient(this.supabaseUrl, sbSecret, {
+        auth: authOptions,
       });
       this.tokenSecret = null;
     } else {
+      if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_AUTH !== 'true') {
+        throw new Error(
+          'Supabase must be configured in production. Set ALLOW_LOCAL_AUTH=true only for an intentional local-auth deployment.'
+        );
+      }
+      console.warn('[AuthStore] Supabase is not configured; using local JSON authentication.');
       this.tokenSecret = this._resolveLocalSecret();
       this._loadLocal();
     }
@@ -53,6 +76,16 @@ export class AuthStore {
     const generated = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(this.secretFile, generated, { encoding: 'utf8', mode: 0o600 });
     return generated;
+  }
+
+  _createAuthClient() {
+    return createClient(this.supabaseUrl, this.supabasePublishableKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
   }
 
   _loadLocal() {
@@ -105,6 +138,31 @@ export class AuthStore {
     }));
   }
 
+  async _getProfile(userId) {
+    const full = await this.supabaseAdmin
+      .from('profiles')
+      .select('id, display_name, races, wins, best_wpm, typing_tests, best_accuracy')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!full.error || !/(typing_tests|best_accuracy)/i.test(full.error.message || '')) {
+      if (full.error) console.warn('[AuthStore] Profile read warning:', full.error.message);
+      return full.data || null;
+    }
+
+    // The hosted project may be serving the prior race-only schema while the
+    // additive typing-test migration is awaiting review/application.
+    const legacy = await this.supabaseAdmin
+      .from('profiles')
+      .select('id, display_name, races, wins, best_wpm')
+      .eq('id', userId)
+      .maybeSingle();
+    if (legacy.error) {
+      console.warn('[AuthStore] Legacy profile read warning:', legacy.error.message);
+      return null;
+    }
+    return legacy.data ? { ...legacy.data, typing_tests: 0, best_accuracy: 0 } : null;
+  }
+
   _hashPassword(password, salt) {
     return crypto.scryptSync(password, salt, 64).toString('hex');
   }
@@ -122,14 +180,7 @@ export class AuthStore {
       const { data, error } = await this.supabase.auth.getUser(token);
       if (error || !data?.user) return null;
       const u = data.user;
-      const { data: profile, error: profileErr } = await this.supabaseAdmin
-        .from('profiles')
-        .select('*')
-        .eq('id', u.id)
-        .maybeSingle();
-      if (profileErr) {
-        console.warn('[AuthStore] Profile read warning:', profileErr.message);
-      }
+      const profile = await this._getProfile(u.id);
       const recentTypingTests = await this._getRecentTypingTests(u.id);
       return {
         id: u.id,
@@ -196,26 +247,13 @@ export class AuthStore {
     if (cleanPassword.length < 6) return { error: 'Password must be at least 6 characters.' };
 
     if (this.useSupabase) {
-      const { data, error } = await this.supabase.auth.signUp({
+      const { data, error } = await this._createAuthClient().auth.signUp({
         email: cleanEmail,
         password: cleanPassword,
         options: { data: { display_name: cleanName } },
       });
       if (error) return { error: error.message };
       const uid = data.user?.id;
-      if (uid) {
-        const { error: upsertErr } = await this.supabaseAdmin.from('profiles').upsert({
-          id: uid,
-          display_name: cleanName,
-          email: cleanEmail,
-          races: 0,
-          wins: 0,
-          best_wpm: 0,
-        });
-        if (upsertErr) {
-          console.error('[AuthStore] Supabase profile upsert failed:', upsertErr.message);
-        }
-      }
 
       if (!data.session?.access_token) {
         return {
@@ -233,6 +271,7 @@ export class AuthStore {
           recentTypingTests: [],
         },
         token: data.session.access_token,
+        refreshToken: data.session.refresh_token,
       };
     }
 
@@ -270,7 +309,7 @@ export class AuthStore {
     const cleanPassword = String(password || '');
 
     if (this.useSupabase) {
-      const { data, error } = await this.supabase.auth.signInWithPassword({
+      const { data, error } = await this._createAuthClient().auth.signInWithPassword({
         email: cleanEmail,
         password: cleanPassword,
       });
@@ -278,14 +317,7 @@ export class AuthStore {
         return { error: error?.message || 'Invalid email or password.' };
       }
       const u = data.user;
-      const { data: profile, error: profileErr } = await this.supabaseAdmin
-        .from('profiles')
-        .select('*')
-        .eq('id', u.id)
-        .maybeSingle();
-      if (profileErr) {
-        console.warn('[AuthStore] Profile fetch warning on login:', profileErr.message);
-      }
+      const profile = await this._getProfile(u.id);
       const recentTypingTests = await this._getRecentTypingTests(u.id);
       return {
         user: {
@@ -302,6 +334,7 @@ export class AuthStore {
           recentTypingTests,
         },
         token: data.session.access_token,
+        refreshToken: data.session.refresh_token,
       };
     }
 
@@ -318,59 +351,125 @@ export class AuthStore {
     };
   }
 
-  async recordRaceResult(userId, { won, wpm, accuracy }) {
-    if (!userId) return;
+  async listRecentRaces(userId, limit = 8) {
+    if (!this.useSupabase || !userId) return [];
+    const { data, error } = await this.supabaseAdmin
+      .from('race_results')
+      .select('id, mode, rank, wpm, accuracy, finish_time_sec, map_id, car_id, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(Math.max(1, Math.min(Number(limit) || 8, 20)));
+    if (error) {
+      console.error('[AuthStore] Failed loading recent races:', error.message);
+      throw error;
+    }
+    return (data || []).map((race) => ({
+      id: race.id,
+      mode: race.mode,
+      rank: race.rank,
+      wpm: race.wpm,
+      accuracy: Number(race.accuracy),
+      finishTimeSec: race.finish_time_sec === null ? null : Number(race.finish_time_sec),
+      mapId: race.map_id,
+      carId: race.car_id,
+      carName: CAR_SUMMARY_LIST.find((car) => car.id === race.car_id)?.name || race.car_id,
+      createdAt: race.created_at,
+    }));
+  }
+
+  async refreshSession(refreshToken) {
+    if (!this.useSupabase || typeof refreshToken !== 'string' || !refreshToken) {
+      return { error: 'Session refresh is unavailable.' };
+    }
+    const { data, error } = await this._createAuthClient().auth.refreshSession({ refresh_token: refreshToken });
+    if (error || !data?.session?.access_token || !data?.user) {
+      return { error: 'Session expired. Please sign in again.' };
+    }
+    const profile = await this._getProfile(data.user.id);
+    return {
+      token: data.session.access_token,
+      refreshToken: data.session.refresh_token,
+      user: {
+        id: data.user.id,
+        name: profile?.display_name || data.user.user_metadata?.display_name || 'Racer',
+        email: data.user.email,
+        stats: {
+          races: profile?.races || 0,
+          wins: profile?.wins || 0,
+          bestWpm: profile?.best_wpm || 0,
+          typingTests: profile?.typing_tests || 0,
+          bestAccuracy: Number(profile?.best_accuracy || 0),
+        },
+        recentTypingTests: await this._getRecentTypingTests(data.user.id),
+      },
+    };
+  }
+
+  async signOut(accessToken, refreshToken) {
+    if (!this.useSupabase) return { revoked: false };
+    if (!accessToken || !refreshToken) return { revoked: false };
+
+    // Create an isolated Auth client per request so concurrent users never
+    // share mutable session state in this long-running Express process.
+    const authClient = this._createAuthClient();
+    const { error: sessionError } = await authClient.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+    });
+    if (sessionError) {
+      console.warn('[AuthStore] Could not restore session for sign out:', sessionError.message);
+      return { revoked: false };
+    }
+    const { error } = await authClient.auth.signOut({ scope: 'local' });
+    if (error) {
+      console.warn('[AuthStore] Supabase sign out warning:', error.message);
+      return { revoked: false };
+    }
+    return { revoked: true };
+  }
+
+  async recordRaceResult(userId, result) {
+    if (!userId || !result) return null;
     if (this.useSupabase) {
-      const { data: profile, error: fetchErr } = await this.supabaseAdmin
-        .from('profiles')
-        .select('races, wins, best_wpm')
-        .eq('id', userId)
-        .maybeSingle();
-      if (fetchErr) {
-        console.error('[AuthStore] Failed reading profile for stat update:', fetchErr.message);
-        return;
+      const { data, error } = await this.supabaseAdmin.rpc('record_race_result', {
+        p_user_id: userId,
+        p_race_id: result.raceId,
+        p_rank: result.rank,
+        p_wpm: result.wpm,
+        p_accuracy: result.accuracy,
+        p_finish_time_sec: result.finishTimeSec,
+        p_map_id: result.mapId,
+        p_car_id: result.carId,
+      });
+      if (error) {
+        console.error('[AuthStore] Failed recording race result:', error.message);
+        return null;
       }
-      if (!profile) return;
-      const { error: updateErr } = await this.supabaseAdmin
-        .from('profiles')
-        .update({
-          races: (profile.races || 0) + 1,
-          wins: (profile.wins || 0) + (won ? 1 : 0),
-          best_wpm: Math.max(profile.best_wpm || 0, Math.round(wpm || 0)),
-        })
-        .eq('id', userId);
-      if (updateErr) {
-        console.error('[AuthStore] Failed updating race stats:', updateErr.message);
-      }
-      if (Number.isFinite(Number(accuracy))) {
-        const { data: accuracyProfile, error: accuracyFetchErr } = await this.supabaseAdmin
-          .from('profiles')
-          .select('best_accuracy')
-          .eq('id', userId)
-          .maybeSingle();
-        if (!accuracyFetchErr && accuracyProfile) {
-          const { error: accuracyUpdateErr } = await this.supabaseAdmin
-            .from('profiles')
-            .update({ best_accuracy: Math.max(Number(accuracyProfile.best_accuracy || 0), Number(accuracy)) })
-            .eq('id', userId);
-          if (accuracyUpdateErr) console.warn('[AuthStore] Best accuracy update warning:', accuracyUpdateErr.message);
-        }
-      }
-      return;
+      const updated = Array.isArray(data) ? data[0] : data;
+      if (!updated) return null;
+      const profile = await this._getProfile(userId);
+      return {
+        races: updated.races,
+        wins: updated.wins,
+        bestWpm: updated.best_wpm,
+        typingTests: profile?.typing_tests || 0,
+        bestAccuracy: Number(profile?.best_accuracy || 0),
+      };
     }
 
     const user = this.users.get(userId);
-    if (!user) return;
+    if (!user) return null;
     user.stats = { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0, ...user.stats };
     user.stats.races += 1;
-    if (won) user.stats.wins += 1;
-    if (typeof wpm === 'number' && wpm > user.stats.bestWpm) {
-      user.stats.bestWpm = Math.round(wpm);
+    if (result.rank === 1 || result.won === true) user.stats.wins += 1;
+    if (typeof result.wpm === 'number' && result.wpm > user.stats.bestWpm) {
+      user.stats.bestWpm = Math.round(result.wpm);
     }
-    if (Number.isFinite(Number(accuracy))) {
-      user.stats.bestAccuracy = Math.max(user.stats.bestAccuracy, Number(accuracy));
+    if (Number.isFinite(Number(result.accuracy))) {
+      user.stats.bestAccuracy = Math.max(user.stats.bestAccuracy, Number(result.accuracy));
     }
     this._saveLocal();
+    return { ...user.stats };
   }
 
   async recordTypingTestResult(userId, result) {
@@ -381,10 +480,10 @@ export class AuthStore {
     const accuracy = Number(result.accuracy);
     const wordsTyped = Number(result.wordsTyped);
     if (!TYPING_TEST_DURATIONS.includes(durationSec)
-      || !Number.isFinite(avgWpm) || avgWpm < 0
-      || !Number.isFinite(peakWpm) || peakWpm < 0
+      || !Number.isFinite(avgWpm) || avgWpm < 0 || avgWpm > 500
+      || !Number.isFinite(peakWpm) || peakWpm < 0 || peakWpm > 500
       || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100
-      || !Number.isInteger(wordsTyped) || wordsTyped < 0) return null;
+      || !Number.isInteger(wordsTyped) || wordsTyped < 0 || wordsTyped > 10000) return null;
 
     const record = {
       durationSec,
@@ -396,44 +495,30 @@ export class AuthStore {
     };
 
     if (this.useSupabase) {
-      const { data: profile, error: fetchErr } = await this.supabaseAdmin
-        .from('profiles')
-        .select('typing_tests, best_accuracy, best_wpm')
-        .eq('id', userId)
-        .maybeSingle();
-      if (fetchErr || !profile) {
-        console.error('[AuthStore] Failed reading typing-test stats:', fetchErr?.message || 'Profile not found');
-        return null;
-      }
-
-      const { error: insertErr } = await this.supabaseAdmin.from('typing_test_results').insert({
-        user_id: userId,
-        duration_sec: durationSec,
-        average_wpm: record.avgWpm,
-        peak_wpm: record.peakWpm,
-        accuracy: record.accuracy,
-        words_typed: wordsTyped,
+      const { data, error } = await this.supabaseAdmin.rpc('record_typing_test_result', {
+        p_user_id: userId,
+        p_duration_sec: durationSec,
+        p_average_wpm: record.avgWpm,
+        p_peak_wpm: record.peakWpm,
+        p_accuracy: record.accuracy,
+        p_words_typed: wordsTyped,
       });
-      if (insertErr) {
-        console.error('[AuthStore] Failed saving typing-test result:', insertErr.message);
+      if (error) {
+        console.error('[AuthStore] Failed saving typing-test result:', error.message);
         return null;
       }
-
-      const stats = {
-        typingTests: (profile.typing_tests || 0) + 1,
-        bestAccuracy: Math.max(Number(profile.best_accuracy || 0), record.accuracy),
-        bestWpm: Math.max(profile.best_wpm || 0, Math.round(record.peakWpm)),
+      const updated = Array.isArray(data) ? data[0] : data;
+      if (!updated) return null;
+      return {
+        stats: {
+          races: updated.races,
+          wins: updated.wins,
+          bestWpm: updated.best_wpm,
+          typingTests: updated.typing_tests,
+          bestAccuracy: Number(updated.best_accuracy || 0),
+        },
+        recentTypingTests: await this._getRecentTypingTests(userId),
       };
-      const { error: updateErr } = await this.supabaseAdmin
-        .from('profiles')
-        .update({
-          typing_tests: stats.typingTests,
-          best_accuracy: stats.bestAccuracy,
-          best_wpm: stats.bestWpm,
-        })
-        .eq('id', userId);
-      if (updateErr) console.error('[AuthStore] Failed updating typing-test stats:', updateErr.message);
-      return { stats, recentTypingTests: await this._getRecentTypingTests(userId) };
     }
 
     const user = this.users.get(userId);

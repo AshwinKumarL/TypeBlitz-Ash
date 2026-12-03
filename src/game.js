@@ -317,11 +317,40 @@ export class Game {
   }
 
   _refreshHomeProgress() {
+    const userId = this.network.user?.id;
+    if (this.accountRecentUserId !== userId) {
+      this.accountRecentUserId = userId || null;
+      this.accountRecentRaces = null;
+    }
+    const recentTypingTests = [
+      ...(this.network.user?.recentTypingTests || []),
+      ...this._loadRecentTypingTests(),
+    ].sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0)).slice(0, 8);
+    const localTypingStats = this._loadLocalTypingStats();
     this.ui.updateProgress({
       user: this.network.user || null,
-      recentRaces: this._loadRecentRaces(),
-      recentTypingTests: this.network.user?.recentTypingTests || this._loadRecentTypingTests(),
-      localTypingStats: this._loadLocalTypingStats(),
+      recentRaces: this.network.user
+        ? (this.accountRecentRaces || this._loadRecentRaces())
+        : this._loadRecentRaces(),
+      recentTypingTests,
+      localTypingStats,
+    });
+    if (!userId || typeof this.network.fetchRecentRaces !== 'function') {
+      this.accountRecentRaces = null;
+      return;
+    }
+    this.network.fetchRecentRaces().then((races) => {
+      if (this.network.user?.id !== userId) return;
+      this.accountRecentRaces = races;
+      this.ui.updateProgress({
+        user: this.network.user,
+        recentRaces: races,
+        recentTypingTests: [
+          ...(this.network.user?.recentTypingTests || []),
+          ...this._loadRecentTypingTests(),
+        ].sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0)).slice(0, 8),
+        localTypingStats: this._loadLocalTypingStats(),
+      });
     });
   }
 
@@ -552,6 +581,13 @@ export class Game {
     this.ui.onOpenAuth = () => {
       this.ui.showAuth(this.network.getDisplayName());
     };
+    this.ui.onLogout = async () => {
+      const guestName = this.network.guestName || 'Guest';
+      await this.network.logout();
+      this.network.setGuestName(guestName);
+      this.ui.updateProfileBadge(guestName, null);
+      this._refreshHomeProgress();
+    };
     this.ui.onGuestSubmit = (name) => {
       const clean = this.network.setGuestName(name);
       this.ui.updateProfileBadge(clean, null);
@@ -582,6 +618,13 @@ export class Game {
   }
 
   _setupNetworkHooks() {
+    this.network.onRaceStatsUpdated = (stats) => {
+      if (!this.network.user || !stats) return;
+      this.network.user.stats = stats;
+      this.ui.updateProfileBadge(this.network.user.name, this.network.user);
+      this._refreshHomeProgress();
+    };
+
     this.network.onOnlineCount = (counts) => {
       this.ui.updateOnlineCount(counts);
     };
@@ -788,6 +831,13 @@ export class Game {
       }
       this._recordOnlineFinishOnce();
       this._renderFinishScreen();
+      if (this.network.user) {
+        this.network.restoreSession().then((user) => {
+          if (!user || this.network.user?.id !== user.id) return;
+          this._refreshHomeProgress();
+          this.ui.updateProfileBadge(user.name, user);
+        });
+      }
     };
   }
 

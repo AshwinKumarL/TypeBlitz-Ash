@@ -51,21 +51,45 @@ async function run() {
   console.log('✅ PASSED: Car ID & name parity verified across all 12 catalog models');
 
   // 2. Local Auth Token Expiry & Production Secret Guard (#12)
-  const prevEnv = process.env.NODE_ENV;
-  const prevSecret = process.env.SESSION_SECRET;
+  const authEnvKeys = [
+    'NODE_ENV',
+    'SESSION_SECRET',
+    'ALLOW_LOCAL_AUTH',
+    'SUPABASE_URL',
+    'SUPABASE_PUBLISHABLE_KEY',
+    'SUPABASE_SECRET_KEY',
+    'SUPABASE_ANON_KEY',
+    'SUPABASE_SERVICE_ROLE_KEY',
+  ];
+  const originalAuthEnv = Object.fromEntries(
+    authEnvKeys.map((key) => [key, process.env[key]])
+  );
   try {
     process.env.NODE_ENV = 'production';
+    process.env.ALLOW_LOCAL_AUTH = 'true';
     delete process.env.SESSION_SECRET;
+    for (const key of authEnvKeys.slice(3)) delete process.env[key];
     assert.throws(
       () => new AuthStore(path.join(tmpDir, 'prod-guard')),
       /SESSION_SECRET/,
       'Production local auth must fail without SESSION_SECRET'
     );
   } finally {
-    process.env.NODE_ENV = prevEnv;
-    if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;
+    for (const key of authEnvKeys) {
+      if (originalAuthEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = originalAuthEnv[key];
+    }
   }
 
+  const originalTestAuthEnv = Object.fromEntries(
+    authEnvKeys.map((key) => [key, process.env[key]])
+  );
+  process.env.NODE_ENV = 'test';
+  process.env.ALLOW_LOCAL_AUTH = 'true';
+  for (const key of authEnvKeys.slice(3)) delete process.env[key];
+
+  let srv;
+  try {
   const authCheckStore = new AuthStore(path.join(tmpDir, 'auth-ttl'));
   const regLocal = await authCheckStore.register({
     name: 'TokenTester',
@@ -84,8 +108,26 @@ async function run() {
   );
   console.log('✅ PASSED: Production SESSION_SECRET guard & 7-day token expiry enforced');
 
+  const typingProgress = await authCheckStore.recordTypingTestResult(regLocal.user.id, {
+    durationSec: 60,
+    avgWpm: 42.3,
+    peakWpm: 58.6,
+    accuracy: 97.4,
+    wordsTyped: 211,
+  });
+  assert.strictEqual(typingProgress.stats.typingTests, 1, 'A completed typing test increments its count');
+  assert.strictEqual(typingProgress.stats.bestWpm, 59, 'Peak typing-test WPM updates the best WPM stat');
+  assert.strictEqual(typingProgress.stats.bestAccuracy, 97.4, 'Typing-test accuracy updates the best accuracy');
+  assert.strictEqual(typingProgress.recentTypingTests[0].durationSec, 60, 'Recent typing-test history is returned');
+  assert.strictEqual(
+    await authCheckStore.recordTypingTestResult(regLocal.user.id, { durationSec: 15 }),
+    null,
+    'Unsupported typing-test durations are rejected'
+  );
+  console.log('✅ PASSED: Timed typing-test stats, history, and validation verified');
+
   // 3. Spin up Live Server for Matchmaking, Validation, Deduplication & Reconnect Tests
-  const srv = createAppServer({
+  srv = createAppServer({
     port: 0,
     dataDir: tmpDir,
     queueWaitSeconds: 2,
@@ -94,7 +136,40 @@ async function run() {
   });
   const { port } = await srv.start();
 
-  try {
+  const account = await srv.authStore.register({
+    name: 'IntegrationRacer',
+    email: 'integration@example.com',
+    password: 'password123',
+  });
+  const loginResponse = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'integration@example.com', password: 'password123' }),
+  });
+  const loginData = await loginResponse.json();
+  assert(loginResponse.ok && loginData.token, 'HTTP login returns a local-auth session');
+  const accountToken = loginData.token;
+  const sessionResponse = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${accountToken}` },
+  });
+  assert(sessionResponse.ok, 'Session restoration endpoint validates the login token');
+
+  const typingResponse = await fetch(`http://127.0.0.1:${port}/api/typing-tests`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accountToken}` },
+    body: JSON.stringify({ durationSec: 60, avgWpm: 44.5, peakWpm: 62.2, accuracy: 98.1, wordsTyped: 222 }),
+  });
+  const typingData = await typingResponse.json();
+  assert(typingResponse.ok, 'Authenticated typing-test result is accepted');
+  assert.strictEqual(typingData.user.stats.typingTests, 1, 'Typing-test aggregate is returned');
+  const invalidTypingResponse = await fetch(`http://127.0.0.1:${port}/api/typing-tests`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accountToken}` },
+    body: JSON.stringify({ durationSec: 15, avgWpm: 44, peakWpm: 60, accuracy: 99, wordsTyped: 220 }),
+  });
+  assert.strictEqual(invalidTypingResponse.status, 400, 'Unsupported typing-test durations are rejected');
+  console.log('✅ PASSED: Login, session restore, and typing-test API persistence verified');
+
     // 3a. Client-ID Deduplication Check (#8)
     const tab1 = await connectClient(port, 'same-browser-client-1');
     const tab2 = await connectClient(port, 'same-browser-client-1');
@@ -150,6 +225,7 @@ async function run() {
         carId: 'box-truck',
         paintHex: 0x475569,
         mapId: 'nightcity',
+        token: accountToken,
       })
     );
 
@@ -158,6 +234,8 @@ async function run() {
 
     const matchFound = await waitForMsg(cheater.messages, 'MATCH_FOUND');
     const origToken = matchFound.yourReconnectToken;
+    const ownedRacer = srv.roomManager.rooms.get(matchFound.roomId).racers.find(r => r.id === matchFound.yourId);
+    assert.strictEqual(ownedRacer.userId, account.user.id, 'WebSocket identity comes from the validated token');
 
     // Wait for GO!
     await waitForMsg(cheater.messages, (m) => m.type === 'COUNTDOWN' && m.value === 0, 'GO countdown');
@@ -220,13 +298,32 @@ async function run() {
     const timeoutEnd = await waitForMsg(reconnected.messages, 'MATCH_END', 'timeout MATCH_END', 5000);
     assert.strictEqual(timeoutEnd.reason, 'timeout', 'Timeout emits MATCH_END with reason=timeout');
     assert.strictEqual(timeoutEnd.standings.length, 4, 'Standings include all 4 racers');
+    const updatedRaceStats = await waitForMsg(reconnected.messages, 'RACE_STATS_UPDATED', 'race stats update');
+    assert.strictEqual(updatedRaceStats.stats.races, 1, 'Authenticated multiplayer finish updates career races once');
+    const careerResponse = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${accountToken}` },
+    });
+    const careerData = await careerResponse.json();
+    assert.strictEqual(careerData.user.stats.races, 1, 'Career profile reflects the completed online race');
+    assert.strictEqual(careerData.user.stats.typingTests, 1, 'Career profile retains the typing-test total');
+    const logoutResponse = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accountToken}` },
+      body: JSON.stringify({}),
+    });
+    const logoutData = await logoutResponse.json();
+    assert(logoutResponse.ok && logoutData.ok, 'Logout endpoint completes and allows local session clearing');
     reconnected.ws.close();
     console.log('✅ PASSED: Server race timeout emits MATCH_END cleanly');
 
     console.log('ALL RELIABILITY & MATCHMAKING TESTS PASSED!');
   } finally {
-    await srv.close();
+    if (srv) await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const key of authEnvKeys) {
+      if (originalTestAuthEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = originalTestAuthEnv[key];
+    }
   }
 }
 

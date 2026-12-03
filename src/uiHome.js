@@ -186,6 +186,7 @@ export function buildHomeOverlay({
   onPlaySolo,
   onPlayEndless,
   onOpenAuth,
+  onLogout,
   onOpenGarage,
   onSelectCar,
   onSelectMap,
@@ -311,8 +312,26 @@ export function buildHomeOverlay({
     onclick: () => onOpenAuth && onOpenAuth(),
   });
 
+  const signOutBtnEl = el('button', {
+    textContent: 'SIGN OUT',
+    style: {
+      display: 'none',
+      padding: '7px 11px',
+      borderRadius: '999px',
+      background: 'rgba(13, 22, 44, 0.9)',
+      border: '1px solid rgba(248, 113, 113, 0.4)',
+      fontSize: '10px',
+      fontWeight: '700',
+      color: '#fecaca',
+      fontFamily: FONT_MONO,
+      cursor: 'pointer',
+    },
+    onclick: () => onLogout && onLogout(),
+  });
+
   navRight.appendChild(onlineBadgeEl);
   navRight.appendChild(profilePillEl);
+  navRight.appendChild(signOutBtnEl);
 
   navInner.appendChild(brandBox);
   navInner.appendChild(navLinks);
@@ -951,6 +970,7 @@ export function buildHomeOverlay({
     el: overlay,
     onlineBadgeEl,
     profilePillEl,
+    signOutBtnEl,
     previewCanvas,
     updateProgress,
     setCarSelection: (carId, paintHex) => {

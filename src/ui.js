@@ -95,6 +95,7 @@ export class UIController {
     this.onRegister = null;
     this.onLogin = null;
     this.onOpenAuth = null;
+    this.onLogout = null;
 
     // Track / Map & Car Selection
     this.selectedMapId = 'alpine';
@@ -702,6 +703,7 @@ export class UIController {
       onPlaySolo: () => this.onPlay && this.onPlay(),
       onPlayEndless: () => this.onPlayEndless && this.onPlayEndless(),
       onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
+      onLogout: () => this.onLogout && this.onLogout(),
       onOpenGarage: () => this.showGarage(),
       onSelectCar: (carId, paintHex) => {
         this.selectedCarId = carId;
@@ -716,6 +718,7 @@ export class UIController {
     this.menuOverlay = this.homeView.el;
     this.onlineBadgeEl = this.homeView.onlineBadgeEl;
     this.profilePillEl = this.homeView.profilePillEl;
+    this.signOutBtnEl = this.homeView.signOutBtnEl;
     this.previewCanvas = this.homeView.previewCanvas;
     this.container.appendChild(this.menuOverlay);
 
@@ -937,6 +940,7 @@ export class UIController {
       const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : ' (Guest)';
       this.profilePillEl.textContent = `👤 ${name}${statsHint}`;
     }
+    if (this.signOutBtnEl) this.signOutBtnEl.style.display = user ? 'inline-flex' : 'none';
   }
 
   updateNameplates(plates = []) {

@@ -117,6 +117,7 @@ export class RoomManager {
       const roomId = crypto.randomUUID().slice(0, 8);
       room = {
         id: roomId,
+        raceId: crypto.randomUUID(),
         status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
         mapId: validMap,
         passage: generateRandomPassage(55),
@@ -321,7 +322,9 @@ export class RoomManager {
         humanSlots.length === 0 || humanSlots.every(h => h.finished);
       if (allHumansFinished || elapsedSec >= this.raceTimeoutSec) {
         const reason = elapsedSec >= this.raceTimeoutSec ? 'timeout' : 'completed';
-        this._finishRoom(room, elapsedSec, reason);
+        this._finishRoom(room, elapsedSec, reason).catch((err) => {
+          console.error('[RoomManager] Failed finishing room:', err.message);
+        });
       }
     }, TICK_MS);
   }
@@ -391,7 +394,7 @@ export class RoomManager {
     }
   }
 
-  _finishRoom(room, elapsedSec, reason = 'completed') {
+  async _finishRoom(room, elapsedSec, reason = 'completed') {
     if (room.status === 'FINISHED') return;
     room.status = 'FINISHED';
 
@@ -421,14 +424,29 @@ export class RoomManager {
     }));
 
     if (this.authStore) {
-      standings.forEach(entry => {
+      const writes = standings.flatMap(entry => {
         const orig = room.racers.find(r => r.id === entry.id);
         if (orig && orig.userId && !orig.statsRecorded) {
           orig.statsRecorded = true;
-          this.authStore.recordRaceResult(orig.userId, {
-            won: entry.rank === 1,
-            wpm: entry.wpm,
-          });
+          return [{
+            racer: orig,
+            promise: this.authStore.recordRaceResult(orig.userId, {
+              raceId: room.raceId,
+              rank: entry.rank,
+              wpm: entry.wpm,
+              accuracy: entry.accuracy,
+              finishTimeSec: entry.finishTime,
+              mapId: room.mapId,
+              carId: entry.carId,
+            }),
+          }];
+        }
+        return [];
+      });
+      const results = await Promise.allSettled(writes.map((write) => write.promise));
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled' && result.value) {
+          this._send(writes[index].racer.ws, { type: 'RACE_STATS_UPDATED', stats: result.value });
         }
       });
     }

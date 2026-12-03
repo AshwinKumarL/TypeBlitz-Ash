@@ -51,21 +51,45 @@ async function run() {
   console.log('✅ PASSED: Car ID & name parity verified across all 12 catalog models');
 
   // 2. Local Auth Token Expiry & Production Secret Guard (#12)
-  const prevEnv = process.env.NODE_ENV;
-  const prevSecret = process.env.SESSION_SECRET;
+  const authEnvKeys = [
+    'NODE_ENV',
+    'SESSION_SECRET',
+    'ALLOW_LOCAL_AUTH',
+    'SUPABASE_URL',
+    'SUPABASE_PUBLISHABLE_KEY',
+    'SUPABASE_SECRET_KEY',
+    'SUPABASE_ANON_KEY',
+    'SUPABASE_SERVICE_ROLE_KEY',
+  ];
+  const originalAuthEnv = Object.fromEntries(
+    authEnvKeys.map((key) => [key, process.env[key]])
+  );
   try {
     process.env.NODE_ENV = 'production';
+    process.env.ALLOW_LOCAL_AUTH = 'true';
     delete process.env.SESSION_SECRET;
+    for (const key of authEnvKeys.slice(3)) delete process.env[key];
     assert.throws(
       () => new AuthStore(path.join(tmpDir, 'prod-guard')),
       /SESSION_SECRET/,
       'Production local auth must fail without SESSION_SECRET'
     );
   } finally {
-    process.env.NODE_ENV = prevEnv;
-    if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;
+    for (const key of authEnvKeys) {
+      if (originalAuthEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = originalAuthEnv[key];
+    }
   }
 
+  const originalTestAuthEnv = Object.fromEntries(
+    authEnvKeys.map((key) => [key, process.env[key]])
+  );
+  process.env.NODE_ENV = 'test';
+  process.env.ALLOW_LOCAL_AUTH = 'true';
+  for (const key of authEnvKeys.slice(3)) delete process.env[key];
+
+  let srv;
+  try {
   const authCheckStore = new AuthStore(path.join(tmpDir, 'auth-ttl'));
   const regLocal = await authCheckStore.register({
     name: 'TokenTester',
@@ -85,7 +109,7 @@ async function run() {
   console.log('✅ PASSED: Production SESSION_SECRET guard & 7-day token expiry enforced');
 
   // 3. Spin up Live Server for Matchmaking, Validation, Deduplication & Reconnect Tests
-  const srv = createAppServer({
+  srv = createAppServer({
     port: 0,
     dataDir: tmpDir,
     queueWaitSeconds: 2,
@@ -94,7 +118,6 @@ async function run() {
   });
   const { port } = await srv.start();
 
-  try {
     // 3a. Client-ID Deduplication Check (#8)
     const tab1 = await connectClient(port, 'same-browser-client-1');
     const tab2 = await connectClient(port, 'same-browser-client-1');
@@ -225,8 +248,12 @@ async function run() {
 
     console.log('ALL RELIABILITY & MATCHMAKING TESTS PASSED!');
   } finally {
-    await srv.close();
+    if (srv) await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const key of authEnvKeys) {
+      if (originalTestAuthEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = originalTestAuthEnv[key];
+    }
   }
 }
 

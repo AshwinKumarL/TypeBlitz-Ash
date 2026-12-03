@@ -101,6 +101,43 @@ export function createAppServer({
     return res.json({ user });
   });
 
+  app.post('/api/auth/refresh', async (req, res) => {
+    try {
+      const result = await authStore.refreshSession(req.body?.refreshToken);
+      if (result.error) return res.status(401).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Server] Session refresh error:', err.message);
+      return res.status(500).json({ error: 'Session refresh failed.' });
+    }
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    const header = req.headers.authorization || '';
+    const accessToken = header.startsWith('Bearer ') ? header.slice(7) : '';
+    try {
+      const result = await authStore.signOut(accessToken, req.body?.refreshToken);
+      return res.json({ ok: true, revoked: result.revoked });
+    } catch (err) {
+      console.error('[Server] Sign out error:', err.message);
+      return res.json({ ok: true, revoked: false });
+    }
+  });
+
+  app.get('/api/races/recent', async (req, res) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+    const user = await authStore.verifyToken(token);
+    if (!user) return res.status(401).json({ error: 'Invalid or expired session.' });
+    try {
+      const races = await authStore.listRecentRaces(user.id, req.query.limit);
+      return res.json({ races });
+    } catch (err) {
+      console.error('[Server] Recent races error:', err.message);
+      return res.status(503).json({ error: 'Recent races are temporarily unavailable.' });
+    }
+  });
+
   // Serve static assets from public folder
   const publicDir = path.join(process.cwd(), 'public');
   if (fs.existsSync(publicDir)) {

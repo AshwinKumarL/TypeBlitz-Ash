@@ -38,11 +38,24 @@ const chunk0 = world.chunks[0].group;
 const scenery0 = chunk0.getObjectByName('scenery');
 assert(scenery0, 'Chunk must contain scenery group');
 assert(scenery0.children.length > 30, `Forest chunk should have dense foliage (found ${scenery0.children.length} objects)`);
-console.log(`✅ PASSED: Redwood Forest map loaded with ${scenery0.children.length} dense foliage assets per chunk!`);
+assert(world.rainSystem.visible, 'Redwood rain should be visible');
+assert(world.rainSystem.material.opacity >= 0.2, 'Redwood rain should remain subtly visible');
+assert(world.leafSystem.visible && world.leafParticles.length > 0, 'Redwood should show drifting leaves');
+const leafY = world.leafParticles[0].y;
+world._updateLeaves(0, 0.016);
+assert(world.leafParticles[0].y < leafY, 'Redwood leaves should drift through the scene');
+world._triggerLightning(0);
+world._updateLightning(0, 0.016);
+assert(world.lightningBolt.visible, 'Redwood lightning bolt should appear during a strike');
+assert(world.lightningFlash.intensity > 0, 'Redwood lightning should flash the forest');
+console.log(`✅ PASSED: Redwood Forest loaded with rain, foliage, and lightning effects (${scenery0.children.length} scenery objects/chunk)`);
 
 // 4. Test Switching to Night City (Cyberpunk Vibe)
 world.setMap('nightcity');
 assert.strictEqual(world.getMapId(), 'nightcity');
+assert(!world.rainSystem.visible, 'Redwood rain should be hidden outside the forest');
+assert(!world.leafSystem.visible, 'Redwood leaves should be hidden outside the forest');
+assert(!world.lightningBolt.visible && world.lightningFlash.intensity === 0, 'Redwood lightning should be hidden outside the forest');
 assert.strictEqual(world.ground.material.color.getHex(), MAP_PRESETS.nightcity.groundColor);
 assert.strictEqual(world.scene.fog.color.getHex(), MAP_PRESETS.nightcity.fogColor);
 

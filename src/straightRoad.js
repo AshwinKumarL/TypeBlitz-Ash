@@ -207,6 +207,7 @@ export const MAP_PRESETS = {
     hasGuardrails: true,
     guardrailType: 'timber',
     neonGlow: false,
+    lightning: true,
   },
   nightcity: {
     id: 'nightcity',
@@ -304,8 +305,12 @@ export class StraightWorld {
     this.scene.add(this.finishLineGroup);
     this._buildFinishLine();
 
-    // 6.5 Rain Streak Particle System (active in Redwood Forest)
+    // 6.5 Rain and leaf drift are active in Redwood Forest
     this._setupRain();
+    this._setupLeaves();
+
+    // 6.6 Lightning Storm System (active in Redwood Forest)
+    this._setupLightning();
 
     // Apply the initial map preset
     this.treeModels = modelPackCache.trees;
@@ -499,7 +504,7 @@ export class StraightWorld {
   }
 
   _setupRain() {
-    const dropCount = 950;
+    const dropCount = 520;
     const positions = new Float32Array(dropCount * 6);
     const spanX = 72;
     const spanY = 36;
@@ -509,12 +514,12 @@ export class StraightWorld {
       const x = (Math.random() - 0.5) * spanX;
       const y = Math.random() * spanY;
       const z = (Math.random() - 0.25) * spanZ;
-      const len = 1.3 + Math.random() * 0.9;
+      const len = 0.9 + Math.random() * 0.5;
       const idx = i * 6;
       positions[idx] = x;
       positions[idx + 1] = y;
       positions[idx + 2] = z;
-      positions[idx + 3] = x - 0.14;
+      positions[idx + 3] = x - 0.36;
       positions[idx + 4] = y + len;
       positions[idx + 5] = z + 0.12;
     }
@@ -522,9 +527,9 @@ export class StraightWorld {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const mat = new THREE.LineBasicMaterial({
-      color: 0xcbe7dc,
+      color: 0xc3d3db,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.24,
       depthWrite: false,
     });
     this.rainSystem = new THREE.LineSegments(geo, mat);
@@ -541,8 +546,8 @@ export class StraightWorld {
     const attr = this.rainSystem.geometry.attributes.position;
     const arr = attr.array;
     const { spanX, spanY } = this._rainBounds;
-    const dy = -48.0 * dt;
-    const dx = -3.4 * dt;
+    const dy = -38.0 * dt;
+    const dx = 9.0 * dt;
 
     for (let i = 0; i < arr.length; i += 6) {
       arr[i] += dx;
@@ -555,11 +560,263 @@ export class StraightWorld {
         const nx = (Math.random() - 0.5) * spanX;
         arr[i] = nx;
         arr[i + 1] = spanY;
-        arr[i + 3] = nx - 0.14;
+        arr[i + 3] = nx - 0.36;
         arr[i + 4] = spanY + len;
       }
     }
     attr.needsUpdate = true;
+  }
+
+  _setupLeaves() {
+    const count = 24;
+    const geometry = new THREE.OctahedronGeometry(0.5, 0);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const leaves = new THREE.InstancedMesh(geometry, material, count);
+    leaves.frustumCulled = false;
+    leaves.renderOrder = 1;
+    leaves.visible = this.currentMapId === 'forest';
+
+    const palette = [0x8c9b57, 0xa18b4d, 0xa2764a];
+    const dummy = new THREE.Object3D();
+    this.leafParticles = Array.from({ length: count }, () => ({
+      x: (Math.random() - 0.5) * 36,
+      y: 2.5 + Math.random() * 9,
+      z: 8 + Math.random() * 52,
+      fall: 0.6 + Math.random() * 1.1,
+      wind: (Math.random() - 0.5) * 5,
+      drift: (Math.random() - 0.5) * 4,
+      phase: Math.random() * Math.PI * 2,
+      spin: (Math.random() - 0.5) * 2,
+      rotation: Math.random() * Math.PI * 2,
+      scale: 0.9 + Math.random() * 0.4,
+    }));
+
+    this.leafParticles.forEach((leaf, i) => {
+      dummy.position.set(leaf.x, leaf.y, leaf.z);
+      dummy.rotation.set(0, leaf.rotation, 0);
+      dummy.scale.set(leaf.scale, leaf.scale * 0.3, leaf.scale * 0.08);
+      dummy.updateMatrix();
+      leaves.setMatrixAt(i, dummy.matrix);
+      leaves.setColorAt(i, new THREE.Color(palette[i % palette.length]));
+    });
+    leaves.instanceMatrix.needsUpdate = true;
+    leaves.instanceColor.needsUpdate = true;
+
+    this.leafSystem = leaves;
+    this._leafDummy = dummy;
+    this._leafTime = 0;
+    this.scene.add(leaves);
+  }
+
+  _updateLeaves(carZ, dt) {
+    if (!this.leafSystem || !this.leafSystem.visible) return;
+    this.leafSystem.position.z = carZ;
+    this._leafTime += dt;
+
+    this.leafParticles.forEach((leaf, i) => {
+      const sway = this._leafTime * 1.4 + leaf.phase;
+      leaf.x += (leaf.wind + Math.sin(sway) * 1.6) * dt;
+      leaf.y -= leaf.fall * dt;
+      leaf.z += (leaf.drift + Math.cos(sway) * 0.8) * dt;
+      leaf.rotation += leaf.spin * dt;
+
+      if (leaf.y < 0 || Math.abs(leaf.x) > 30 || leaf.z < -50 || leaf.z > 65) {
+        leaf.x = (Math.random() - 0.5) * 40;
+        leaf.y = 8 + Math.random() * 7;
+        leaf.z = 10 + Math.random() * 50;
+      }
+
+      this._leafDummy.position.set(leaf.x, leaf.y, leaf.z);
+      this._leafDummy.rotation.set(Math.sin(sway) * 0.45, leaf.rotation, Math.cos(sway) * 0.7);
+      this._leafDummy.scale.set(leaf.scale, leaf.scale * 0.22, leaf.scale * 0.1);
+      this._leafDummy.updateMatrix();
+      this.leafSystem.setMatrixAt(i, this._leafDummy.matrix);
+    });
+    this.leafSystem.instanceMatrix.needsUpdate = true;
+  }
+
+  // -------------------------------------------------------------------------
+  // 6.6 Lightning Storm (Redwood Forest only)
+  // -------------------------------------------------------------------------
+  _setupLightning() {
+    // Wide directional flash that briefly illuminates the whole storm scene
+    this.lightningFlash = new THREE.DirectionalLight(0xdbe7ff, 0.0);
+    this.lightningFlash.position.set(-60, 150, 40);
+    this.lightningFlash.castShadow = false;
+    this.lightningFlash.target = this.sunTarget;
+    this.scene.add(this.lightningFlash);
+
+    // Localized glow around the strike point so nearby trees catch the light
+    this.lightningStrikeLight = new THREE.PointLight(0xcfe4ff, 0.0, 320, 2);
+    this.lightningStrikeLight.position.set(0, 90, 0);
+    this.scene.add(this.lightningStrikeLight);
+
+    // Reusable additive bolt mesh
+    this.lightningBoltMat = new THREE.LineBasicMaterial({
+      color: 0xf5f9ff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.lightningBolt = new THREE.LineSegments(new THREE.BufferGeometry(), this.lightningBoltMat);
+    this.lightningBolt.frustumCulled = false;
+    this.lightningBolt.visible = false;
+
+    this.lightningGroup = new THREE.Group();
+    this.lightningGroup.add(this.lightningBolt);
+    this.lightningGroup.visible = false;
+    this.scene.add(this.lightningGroup);
+
+    this._lightning = {
+      timer: 0,
+      nextStrike: 5.5 + Math.random() * 5.5,
+      boltLife: 0,
+      boltDuration: 0.45,
+      flashElapsed: 0,
+      strikePos: new THREE.Vector3(),
+      pulses: [],
+    };
+  }
+
+  _createBoltGeometry() {
+    const positions = [];
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const startX = side * (42 + Math.random() * 38);
+    const startZ = 55 + Math.random() * 100;
+    const topY = 145 + Math.random() * 55;
+
+    // Jagged main channel from the cloud deck down toward the tree line
+    const points = [];
+    let x = startX;
+    let y = topY;
+    let z = startZ;
+    points.push({ x, y, z });
+    const segments = 11;
+    for (let i = 0; i < segments; i++) {
+      x = side * Math.max(34, Math.abs(x) + (Math.random() - 0.5) * 18);
+      y -= (topY - 8) / segments + (Math.random() - 0.5) * 7;
+      z += (Math.random() - 0.5) * 12;
+      points.push({ x, y, z });
+    }
+
+    for (let i = 0; i < points.length - 1; i++) {
+      positions.push(points[i].x, points[i].y, points[i].z);
+      positions.push(points[i + 1].x, points[i + 1].y, points[i + 1].z);
+    }
+
+    // Forked branches splitting off the main channel
+    const branchCount = 1 + Math.floor(Math.random() * 2);
+    for (let b = 0; b < branchCount; b++) {
+      const idx = 3 + Math.floor(Math.random() * (points.length - 5));
+      let bx = points[idx].x;
+      let by = points[idx].y;
+      let bz = points[idx].z;
+      const branchSegments = 2 + Math.floor(Math.random() * 3);
+      for (let s = 0; s < branchSegments; s++) {
+        const nx = side * Math.max(32, Math.abs(bx) + (Math.random() - 0.35) * 24);
+        const ny = by - (6 + Math.random() * 16);
+        const nz = bz + (Math.random() - 0.5) * 16;
+        positions.push(bx, by, bz, nx, ny, nz);
+        bx = nx;
+        by = ny;
+        bz = nz;
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    return { geo, startX, startZ, topY };
+  }
+
+  _triggerLightning(carZ) {
+    const { geo, startX, startZ, topY } = this._createBoltGeometry();
+    if (this.lightningBolt.geometry) this.lightningBolt.geometry.dispose();
+    this.lightningBolt.geometry = geo;
+    this.lightningBolt.visible = true;
+    this.lightningGroup.visible = true;
+    this.lightningGroup.position.set(0, 0, carZ);
+
+    this._lightning.strikePos.set(startX, topY * 0.55, carZ + startZ);
+    this.lightningStrikeLight.position.copy(this._lightning.strikePos);
+    this._lightning.boltLife = this._lightning.boltDuration;
+    this._lightning.flashElapsed = 0;
+
+    // Sharp main strike followed by a couple of flickers
+    this._lightning.pulses = [
+      { t: 0.0, dur: 0.10, power: 1.0 },
+      { t: 0.16, dur: 0.08, power: 0.65 },
+      { t: 0.30, dur: 0.20, power: 0.4 },
+    ];
+  }
+
+  _updateLightning(carZ, dt) {
+    const preset = MAP_PRESETS[this.currentMapId] || MAP_PRESETS.alpine;
+    const state = this._lightning;
+    if (!state) return;
+
+    if (!preset.lightning) {
+      this.lightningBolt.visible = false;
+      this.lightningGroup.visible = false;
+      this.lightningFlash.intensity = 0;
+      this.lightningStrikeLight.intensity = 0;
+      state.timer = 0;
+      state.nextStrike = 5.5 + Math.random() * 5.5;
+      state.boltLife = 0;
+      state.pulses = [];
+      this.lightningBoltMat.opacity = 0;
+      this.matCloudForest.emissiveIntensity = 0.24;
+      this.matCloudForestShade.emissiveIntensity = 0.16;
+      return;
+    }
+
+    // Keep the flash anchored above the moving car
+    this.lightningFlash.position.set(-60, 150, carZ - 30);
+    this.lightningGroup.position.z = carZ;
+
+    state.timer += dt;
+    if (state.timer >= state.nextStrike) {
+      state.timer = 0;
+      state.nextStrike = 5.0 + Math.random() * 6.0;
+      this._triggerLightning(carZ);
+    }
+
+    if (state.boltLife > 0) {
+      state.boltLife -= dt;
+      this.lightningBolt.visible = true;
+      if (state.boltLife <= 0) {
+        this.lightningBolt.visible = false;
+        this.lightningGroup.visible = false;
+      }
+    }
+
+    // Evaluate the multi-pulse flash envelope
+    let flashPower = 0;
+    if (state.pulses.length > 0) {
+      state.flashElapsed += dt;
+      for (const p of state.pulses) {
+        const local = state.flashElapsed - p.t;
+        if (local >= 0 && local <= p.dur) {
+          const k = 1 - local / p.dur;
+          flashPower = Math.max(flashPower, p.power * k * k);
+        }
+      }
+      if (state.flashElapsed > state.boltDuration + 0.1) {
+        state.pulses = [];
+      }
+    }
+
+    this.lightningFlash.intensity = flashPower * 2.6;
+    this.lightningStrikeLight.intensity = flashPower * 1.8;
+    this.lightningBoltMat.opacity = Math.max(0, state.boltLife / state.boltDuration) * (0.25 + flashPower * 0.7);
+    this.matCloudForest.emissiveIntensity = 0.24 + flashPower * 1.25;
+    this.matCloudForestShade.emissiveIntensity = 0.16 + flashPower * 0.9;
   }
 
   _cloneCachedModel(pack, key, scale = 1.0, { castShadow = true, receiveShadow = true } = {}) {
@@ -2652,8 +2909,20 @@ export class StraightWorld {
     if (this.rainSystem) {
       this.rainSystem.visible = mapId === 'forest';
     }
+    if (this.leafSystem) this.leafSystem.visible = mapId === 'forest';
     if (this.moonMesh) {
       this.moonMesh.visible = mapId === 'nightcity' && !this.useProceduralNightCity;
+    }
+
+    // 9. Reset Lightning Storm when switching biomes
+    if (this.lightningGroup) this.lightningGroup.visible = false;
+    if (this.lightningBolt) this.lightningBolt.visible = false;
+    if (this.lightningFlash) this.lightningFlash.intensity = 0;
+    if (this.lightningStrikeLight) this.lightningStrikeLight.intensity = 0;
+    if (this._lightning) {
+      this._lightning.timer = 0;
+      this._lightning.boltLife = 0;
+      this._lightning.pulses = [];
     }
 
     // Ensure models are fetched if not yet cached when switching map dynamically
@@ -2799,6 +3068,7 @@ export class StraightWorld {
       if (this.rainSystem) {
         this.rainSystem.visible = tr.toId === 'forest';
       }
+      if (this.leafSystem) this.leafSystem.visible = tr.toId === 'forest';
       if (this.moonMesh) {
         this.moonMesh.visible = tr.toId === 'nightcity' && !this.useProceduralNightCity;
       }
@@ -2875,6 +3145,8 @@ export class StraightWorld {
     }
 
     this._updateRain(carZ, dt);
+    this._updateLeaves(carZ, dt);
+    this._updateLightning(carZ, dt);
 
     for (const chunk of this.chunks) {
       const chunkZ = chunk.group.position.z;
@@ -2904,6 +3176,17 @@ export class StraightWorld {
     }
     this.ground.position.set(0, 0, 0);
     this.backgroundGroup.position.set(0, 0, 0);
+
+    if (this.lightningGroup) this.lightningGroup.visible = false;
+    if (this.lightningBolt) this.lightningBolt.visible = false;
+    if (this.lightningFlash) this.lightningFlash.intensity = 0;
+    if (this.lightningStrikeLight) this.lightningStrikeLight.intensity = 0;
+    if (this._lightning) {
+      this._lightning.timer = 0;
+      this._lightning.nextStrike = 5.5 + Math.random() * 5.5;
+      this._lightning.boltLife = 0;
+      this._lightning.pulses = [];
+    }
   }
 }
 

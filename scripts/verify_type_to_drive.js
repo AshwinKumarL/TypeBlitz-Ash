@@ -9,6 +9,8 @@ import { WPMCalculator, wpmToTargetKmh } from '../src/wpmCalculator.js';
 import { VehicleController, createProceduralCarMesh, PLAYER_LANE_X } from '../src/car.js';
 import { StraightWorld, ROAD_WIDTH, CHUNK_LENGTH } from '../src/straightRoad.js';
 import { StraightChaseCamera } from '../src/camera.js';
+import { Game } from '../src/game.js';
+import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 console.log('====================================================');
 console.log('TYPE TO DRIVE - CORE SYSTEM VERIFICATION');
@@ -214,6 +216,45 @@ assert(world.ground.position.y === 0.0, 'Continuous terrain sits flat at y = 0.0
 chaseCam.snap();
 assert(chaseCam.camera.position.x === 0.0, 'Chase camera is strictly centered at x = 0.0');
 assert(chaseCam.camera.position.y >= 2.0, 'Chase camera stays above ground');
+chaseCam.startIntro();
+assert(chaseCam.camera.position.z < car.position.z - chaseCam.baseDistance, 'Race intro starts with a wider camera pullback');
+for (let frame = 0; frame < 120; frame++) chaseCam.update(1 / 60, 0);
+assert(Math.abs(chaseCam.camera.position.y - chaseCam.height) < 0.01, 'Race intro settles back to the normal chase camera');
+
+assert(TYPING_TEST_DURATIONS.join(',') === '10,30,60,120,300', 'Timed test offers 10s, 30s, 60s, 2m, and 5m presets');
+let testClockStart = 0;
+let testEngineStarts = 0;
+let testMusicStarts = 0;
+const typingTestGame = Object.create(Game.prototype);
+Object.assign(typingTestGame, {
+  mode: 'TYPING_TEST',
+  typingTestStarted: false,
+  sessionStartTime: 0,
+  wpmCalc: { start: (now) => { testClockStart = now; } },
+  audio: { startEngine: () => { testEngineStarts++; }, startMusic: () => { testMusicStarts++; } },
+});
+typingTestGame._startTypingTestTimer(1000);
+typingTestGame._startTypingTestTimer(2000);
+assert(typingTestGame.typingTestStarted && testClockStart === 1000 && testEngineStarts === 1 && testMusicStarts === 1,
+  'First printable key starts the test timer and race audio exactly once');
+
+// ---------------------------------------------------------------------------
+// 14. Every game mode starts on a randomly assigned map
+// ---------------------------------------------------------------------------
+const mapGame = Object.create(Game.prototype);
+const mapCalls = { world: [], audio: [], ui: [] };
+mapGame.world = { setMap: (id) => mapCalls.world.push(id) };
+mapGame.audio = { setMapAmbience: (id) => mapCalls.audio.push(id) };
+mapGame.ui = { setSelectedMap: (id) => mapCalls.ui.push(id) };
+const originalRandom = Math.random;
+const randomSequence = [0, 0.34, 0.99];
+Math.random = () => randomSequence.shift() ?? 0;
+const picks = [mapGame._pickRandomMap(), mapGame._pickRandomMap(), mapGame._pickRandomMap()];
+Math.random = originalRandom;
+assert(picks.join(',') === 'alpine,forest,nightcity', 'Random map assignment covers all three tracks');
+assert(mapGame.currentMapId === 'nightcity', 'Random map selection updates the active map');
+assert(mapCalls.world.join(',') === picks.join(',') && mapCalls.audio.join(',') === picks.join(',') && mapCalls.ui.join(',') === picks.join(','),
+  'Random map selection updates world, ambience, and home track label');
 
 console.log('\n====================================================');
 console.log(`ALL 12 CORE REQUIREMENTS VERIFIED! (${passedTests}/${totalTests})`);

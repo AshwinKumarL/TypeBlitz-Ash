@@ -428,6 +428,7 @@ export class RoomManager {
           this.authStore.recordRaceResult(orig.userId, {
             won: entry.rank === 1,
             wpm: entry.wpm,
+            accuracy: entry.accuracy,
           });
         }
       });

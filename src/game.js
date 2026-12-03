@@ -17,13 +17,13 @@ import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels } from './
 import { CarPreviewShowcase, renderCarThumbnails } from './carPreview.js';
 import { NetworkClient } from './network.js';
 import { RemoteRacerManager } from './remoteRacers.js';
-import { LANE_CENTERS } from '../shared/raceConfig.js';
+import { LANE_CENTERS, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 export class Game {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
     this.state = 'MENU'; // 'MENU' | 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'FINISHED'
-    this.mode = 'SOLO';  // 'SOLO' | 'ONLINE' | 'ENDLESS'
+    this.mode = 'SOLO';  // 'SOLO' | 'ONLINE' | 'ENDLESS' | 'TYPING_TEST'
     this.endlessMapOrder = ['nightcity', 'forest', 'alpine'];
     this.endlessStartMapIndex = 0;
     this.endlessLastZoneIndex = 0;
@@ -31,6 +31,8 @@ export class Game {
     // Race Timing & Progress
     this.elapsedTimeSec = 0;
     this.sessionStartTime = 0;
+    this.typingTestDurationSec = 60;
+    this.typingTestStarted = false;
     this.lastNetSendMs = 0;
     this.localRacerId = null;
     this.latestStandings = null;
@@ -253,6 +255,51 @@ export class Game {
     }
   }
 
+  _localTypingTestStorageKey(kind) {
+    const owner = this.network?.user?.id || (this.network?.token ? 'account' : (this.network?.guestName || 'guest'));
+    return `ttd_typing_test_${kind}_${owner}`;
+  }
+
+  _loadRecentTypingTests() {
+    if (typeof localStorage === 'undefined') return [];
+    try {
+      const list = JSON.parse(localStorage.getItem(this._localTypingTestStorageKey('records')) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  _loadLocalTypingStats() {
+    if (typeof localStorage === 'undefined') return { typingTests: 0, bestWpm: 0, bestAccuracy: 0 };
+    try {
+      const stats = JSON.parse(localStorage.getItem(this._localTypingTestStorageKey('stats')) || '{}');
+      return {
+        typingTests: Number(stats.typingTests) || 0,
+        bestWpm: Number(stats.bestWpm) || 0,
+        bestAccuracy: Number(stats.bestAccuracy) || 0,
+      };
+    } catch {
+      return { typingTests: 0, bestWpm: 0, bestAccuracy: 0 };
+    }
+  }
+
+  _recordLocalTypingTest(record) {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const stats = this._loadLocalTypingStats();
+      stats.typingTests += 1;
+      stats.bestWpm = Math.max(stats.bestWpm, Math.round(record.peakWpm || record.avgWpm || 0));
+      stats.bestAccuracy = Math.max(stats.bestAccuracy, Number(record.accuracy) || 0);
+      const records = [record, ...this._loadRecentTypingTests()].slice(0, 10);
+      localStorage.setItem(this._localTypingTestStorageKey('stats'), JSON.stringify(stats));
+      localStorage.setItem(this._localTypingTestStorageKey('records'), JSON.stringify(records));
+    } catch {
+      // Keep the completed test playable if local storage is unavailable or full.
+    }
+    this._refreshHomeProgress();
+  }
+
   _recordRecentRace(entry) {
     if (typeof localStorage === 'undefined') return;
     try {
@@ -269,6 +316,8 @@ export class Game {
     this.ui.updateProgress({
       user: this.network.user || null,
       recentRaces: this._loadRecentRaces(),
+      recentTypingTests: this.network.user?.recentTypingTests || this._loadRecentTypingTests(),
+      localTypingStats: this._loadLocalTypingStats(),
     });
   }
 
@@ -387,6 +436,7 @@ export class Game {
       if (this.state === 'MENU') {
         this.startGame();
       }
+      this._startTypingTestTimer(nowMs);
       this.wpmCalc.recordKeystroke(true, nowMs);
       this.audio.playKeyClick(key === ' ');
       this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), charIndex);
@@ -396,14 +446,17 @@ export class Game {
       if (this.state === 'MENU') {
         this.startGame();
       }
+      this._startTypingTestTimer(nowMs);
       this.wpmCalc.recordKeystroke(false, nowMs);
       this.audio.playKeyError();
       this.ui.flashTypo();
 
-      // Immediate speed penalty on typing mistake (drop ~14 km/h & cancel active boost)
-      this.car.applyMistakePenalty(14);
-      if (this.speedEffects) {
-        this.speedEffects.spawnBrakePuff(this.car.position.x, this.car.position.z);
+      // Racing modes penalize errors; the timed test keeps errors visual and non-blocking.
+      if (this.mode !== 'TYPING_TEST') {
+        this.car.applyMistakePenalty(14);
+        if (this.speedEffects) {
+          this.speedEffects.spawnBrakePuff(this.car.position.x, this.car.position.z);
+        }
       }
     };
 
@@ -420,7 +473,7 @@ export class Game {
 
     // Multi-Tier Nitro Boost Triggered by clean streaks!
     this.typingEngine.onBoostTriggered = (info) => {
-      if (this.state === 'PLAYING') {
+      if (this.state === 'PLAYING' && this.mode !== 'TYPING_TEST') {
         const duration = info.durationSec || 3.2;
         const level = info.level || 1;
         const speedBonus = info.speedBonus || 30;
@@ -446,6 +499,7 @@ export class Game {
   _setupUIHooks() {
     this.ui.onPlay = () => this.startGame();
     this.ui.onPlayEndless = () => this.startEndlessGame();
+    this.ui.onPlayTypingTest = (durationSec) => this.startTypingTest(durationSec);
     this.ui.onQuickMatch = () => this.enterQuickMatch();
     this.ui.onStartNow = () => this.network.startNow();
     this.ui.onCancelQueue = () => this.cancelQuickMatch();
@@ -453,6 +507,8 @@ export class Game {
     this.ui.onLeaveMatch = () => {
       if (this.mode === 'ENDLESS') {
         this.leaveEndlessGame();
+      } else if (this.mode === 'TYPING_TEST') {
+        this.returnToHome();
       } else {
         this.leaveOnlineMatch();
       }
@@ -464,6 +520,8 @@ export class Game {
         this.enterQuickMatch();
       } else if (this.mode === 'ENDLESS') {
         this.startEndlessGame();
+      } else if (this.mode === 'TYPING_TEST') {
+        this.startTypingTest(this.typingTestDurationSec);
       } else {
         this.restartGame();
       }
@@ -554,6 +612,7 @@ export class Game {
       this.serverElapsedSec = 0;
 
       this.audio.init();
+      this.audio.startMusic();
       this.ui.hideConnectionNotice();
       this.ui.hideLobby();
       this.ui.hideGarage();
@@ -574,6 +633,8 @@ export class Game {
       this.car.reset(laneX);
       this.world.reset();
       this.chaseCamera.snap();
+      this.chaseCamera.startIntro();
+      this.ui.showRaceIntro(this.currentMapId);
       this.speedEffects.reset();
 
       this.remoteRacers.setupMatchRacers(msg.racers, msg.yourId);
@@ -663,6 +724,7 @@ export class Game {
       }
       this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), this.typingEngine.getCharIndex());
       this.ui.showHUD();
+      this.audio.startMusic();
 
       if (msg.status === 'COUNTDOWN') {
         this.state = 'COUNTDOWN';
@@ -681,11 +743,14 @@ export class Game {
     this.network.onRoomLost = (msg) => {
       this.ui.hideConnectionNotice();
       this.typingEngine.setActive(false);
-      this.audio.updateEngine(0, false);
+      this.audio.stopEngine();
+      this.audio.stopMusic();
+      this.audio.stopTireScreech();
       this.remoteRacers.clear();
       this.ui.updateNameplates([]);
       this.ui.hideLobby();
       this.ui.hideCountdown();
+      this.ui.hideRaceIntro();
       this.ui.hidePause();
       this.ui.hideHUD();
       if (this.state !== 'FINISHED') {
@@ -712,6 +777,7 @@ export class Game {
 
       if (this.state !== 'FINISHED') {
         this.state = 'FINISHED';
+        this.audio.stopMusic();
         this.audio.playLapComplete();
       }
       this._recordOnlineFinishOnce();
@@ -729,7 +795,7 @@ export class Game {
     this.ui.hidePause();
     this.ui.showLobby();
     this.ui.setLobbyConnecting();
-    const mapToUse = this.currentMapId || 'nightcity';
+    const mapToUse = this._pickRandomMap();
     this.network.joinQueue({
       carId: this.selectedCarId,
       paintHex: this.selectedPaintHex,
@@ -739,6 +805,8 @@ export class Game {
 
   cancelQuickMatch() {
     this.network.leaveQueue();
+    this.audio.stopEngine();
+    this.audio.stopMusic();
     this.ui.hideConnectionNotice();
     this.ui.hideLobby();
     this.state = 'MENU';
@@ -754,7 +822,10 @@ export class Game {
 
   returnToHome() {
     this.typingEngine.setActive(false);
-    this.audio.updateEngine(0, false);
+    this.audio.stopEngine();
+    this.audio.stopMusic();
+    this.audio.stopTireScreech();
+    this.ui.hideRaceIntro();
     this.remoteRacers.clear();
     this.ui.updateNameplates([]);
     this.ui.hideConnectionNotice();
@@ -762,6 +833,11 @@ export class Game {
     this.ui.hideCountdown();
     this.ui.hideFinish();
     this.ui.hideHUD();
+    this.ui.hideTypingTestPage();
+    this.ui.setTypingTestHUD(false);
+    this.ui.setEndlessHUD(false);
+    this.world.setEndlessMode(false);
+    this.typingTestStarted = false;
     this.mode = 'SOLO';
     this.state = 'MENU';
     this.car.reset(PLAYER_LANE_X);
@@ -789,6 +865,7 @@ export class Game {
           this.startGame();
         } else if (this.state === 'FINISHED') {
           if (this.mode === 'ONLINE') this.enterQuickMatch();
+          else if (this.mode === 'TYPING_TEST') this.startTypingTest(this.typingTestDurationSec);
           else this.restartGame();
         }
       }
@@ -809,22 +886,21 @@ export class Game {
 
     this.audio.init();
     this.audio.startEngine();
+    this.audio.startMusic();
 
     this.state = 'PLAYING';
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const mapToUse = this.currentMapId || 'nightcity';
-    this.currentMapId = mapToUse;
+    const mapToUse = this._pickRandomMap();
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
-    this.world.setMap(mapToUse);
-    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(mapToUse);
-    this.ui.setSelectedMap(mapToUse);
     this.setupRandomRaceFleet();
     this.car.reset(PLAYER_LANE_X);
     this.world.reset();
     this.chaseCamera.snap();
+    this.chaseCamera.startIntro();
+    this.ui.showRaceIntro(mapToUse);
 
     this.typingEngine.reset();
     this.typingEngine.isRaceMode = true;
@@ -851,13 +927,13 @@ export class Game {
 
     this.audio.init();
     this.audio.startEngine();
+    this.audio.startMusic();
 
     this.state = 'PLAYING';
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const startMap = this.currentMapId || 'nightcity';
-    this.currentMapId = startMap;
+    const startMap = this._pickRandomMap();
     this.endlessStartMapIndex = Math.max(0, this.endlessMapOrder.indexOf(startMap));
     this.endlessLastZoneIndex = 0;
 
@@ -870,6 +946,8 @@ export class Game {
     this.car.reset(PLAYER_LANE_X);
     this.world.reset();
     this.chaseCamera.snap();
+    this.chaseCamera.startIntro();
+    this.ui.showRaceIntro(startMap);
     this.speedEffects.reset();
 
     this.typingEngine.reset();
@@ -887,11 +965,105 @@ export class Game {
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
   }
 
+  startTypingTest(durationSec = 60) {
+    this.mode = 'TYPING_TEST';
+    this.state = 'PLAYING';
+    this.ui.showTypingTestPage();
+    this.ui.setTypingTestPageRunning(true);
+    this.typingTestDurationSec = TYPING_TEST_DURATIONS.includes(Number(durationSec)) ? Number(durationSec) : 60;
+    this.typingTestStarted = false;
+    this.elapsedTimeSec = 0;
+    this.sessionStartTime = 0;
+    this.raceLogged = false;
+    this.remoteRacers.clear();
+    this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = false; });
+    this.ui.updateNameplates([]);
+
+    this.audio.stopEngine();
+    this.audio.stopMusic();
+    this.audio.stopTireScreech();
+    this.audio.init();
+    const mapToUse = this._pickRandomMap();
+    this.world.setEndlessMode(true);
+    this.ui.setEndlessHUD(false);
+    this.ui.setTypingTestHUD(true);
+
+    this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
+    this.car.reset(PLAYER_LANE_X);
+    this.world.reset();
+    this.chaseCamera.snap();
+    this.speedEffects.reset();
+
+    this.typingEngine.reset();
+    this.typingEngine.isRaceMode = false;
+    this.typingEngine.setActive(true);
+    this.wpmCalc.reset();
+
+    this.ui.hideGarage();
+    this.ui.hideMenu();
+    this.ui.hidePause();
+    this.ui.hideFinish();
+    this.ui.showHUD();
+    this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
+    this.ui.updateHUD({
+      liveWpm: 0,
+      accuracy: 100,
+      speedKmh: 0,
+      elapsedTimeSec: 0,
+      timeRemainingSec: this.typingTestDurationSec,
+      wordsTyped: 0,
+      totalWords: this.typingEngine.getProgress().totalWords,
+      isTypingTest: true,
+    });
+  }
+
+  _startTypingTestTimer(nowMs) {
+    if (this.mode !== 'TYPING_TEST' || this.typingTestStarted) return;
+    this.typingTestStarted = true;
+    this.sessionStartTime = nowMs;
+    this.wpmCalc.start(nowMs);
+    this.audio.startEngine();
+    this.audio.startMusic();
+  }
+
+  _finishTypingTest() {
+    if (this.mode !== 'TYPING_TEST' || this.state === 'FINISHED') return;
+    this.state = 'FINISHED';
+    this.typingEngine.setActive(false);
+    this.audio.stopEngine();
+    this.audio.stopMusic();
+    this.ui.hideHUD();
+    this.ui.setTypingTestHUD(false);
+
+    const now = performance.now();
+    const progress = this.typingEngine.getProgress();
+    const record = {
+      durationSec: this.typingTestDurationSec,
+      avgWpm: this.wpmCalc.getAverageWpm(now),
+      peakWpm: this.wpmCalc.getPeakWpm(),
+      accuracy: this.wpmCalc.getAccuracy(),
+      wordsTyped: progress.wordsTyped,
+      completedAt: new Date().toISOString(),
+    };
+    this.ui.showFinish({ isTypingTest: true, testDurationSec: record.durationSec, ...record });
+
+    if (this.network.token && this.network.recordTypingTestResult) {
+      this.network.recordTypingTestResult(record).then((user) => {
+        if (user) this._refreshHomeProgress();
+        else this._recordLocalTypingTest(record);
+      });
+    } else {
+      this._recordLocalTypingTest(record);
+    }
+  }
+
   leaveEndlessGame() {
     if (this.mode !== 'ENDLESS') return;
     this.state = 'FINISHED';
     this.typingEngine.setActive(false);
-    this.audio.updateEngine(0, false);
+    this.audio.stopEngine();
+    this.audio.stopMusic();
+    this.ui.hideRaceIntro();
 
     const now = performance.now();
     const avgWpm = this.wpmCalc.getAverageWpm(now);
@@ -926,7 +1098,7 @@ export class Game {
     this.state = 'PAUSED';
     this.typingEngine.setActive(false);
     this.audio.updateEngine(0, false);
-    this.ui.showPause(this.mode === 'ONLINE', this.mode === 'ENDLESS');
+    this.ui.showPause(this.mode === 'ONLINE', this.mode === 'ENDLESS', this.mode === 'TYPING_TEST');
   }
 
   resumeGame() {
@@ -946,13 +1118,9 @@ export class Game {
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const mapToUse = this.currentMapId || 'nightcity';
-    this.currentMapId = mapToUse;
+    const mapToUse = this._pickRandomMap();
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
-    this.world.setMap(mapToUse);
-    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(mapToUse);
-    this.ui.setSelectedMap(mapToUse);
     this.setupRandomRaceFleet();
 
     this.car.reset(PLAYER_LANE_X);
@@ -960,6 +1128,8 @@ export class Game {
     this.botManager.reset();
     this.world.reset();
     this.chaseCamera.snap();
+    this.chaseCamera.startIntro();
+    this.ui.showRaceIntro(mapToUse);
     this.speedEffects.reset();
 
     this.typingEngine.reset();
@@ -976,6 +1146,7 @@ export class Game {
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
 
     this.audio.startEngine();
+    this.audio.startMusic();
   }
 
   _recordOnlineFinishOnce() {
@@ -1007,6 +1178,8 @@ export class Game {
     if (this.state === 'FINISHED') return;
     this.state = 'FINISHED';
     this.typingEngine.setActive(false);
+    this.audio.stopMusic();
+    this.ui.hideRaceIntro();
     this.audio.playLapComplete();
 
     if (this.mode === 'ONLINE') {
@@ -1143,8 +1316,8 @@ export class Game {
         distanceM: this.car.position.z,
       });
     } else if (this.state === 'PLAYING') {
-      // 1. Elapsed Time Progression
-      this.elapsedTimeSec += dt;
+      // The timed test clock starts on its first printable keystroke.
+      if (this.mode !== 'TYPING_TEST' || this.typingTestStarted) this.elapsedTimeSec += dt;
 
       // 2. Compute Live WPM and Accuracy
       const liveWpm = this.wpmCalc.getLiveWpm(now);
@@ -1217,6 +1390,9 @@ export class Game {
       // 10. Update HUD Metrics
       const progress = this.typingEngine.getProgress();
       const finishDistM = Math.max(0, FINISH_LINE_Z - playerZ);
+      const timeRemainingSec = this.mode === 'TYPING_TEST'
+        ? Math.max(0, this.typingTestDurationSec - this.elapsedTimeSec)
+        : undefined;
 
       this.ui.updateHUD({
         liveWpm,
@@ -1229,10 +1405,14 @@ export class Game {
         finishDistanceM: finishDistM,
         distanceM: playerZ,
         isEndless: this.mode === 'ENDLESS',
+        isTypingTest: this.mode === 'TYPING_TEST',
+        timeRemainingSec,
+        typingTestLap: this.typingEngine.sentencesCompleted + 1,
       });
 
-      // 11. Race Completion Condition (only for SOLO / ONLINE races, never ENDLESS):
-      if (this.mode !== 'ENDLESS' && (this.typingEngine.isFinished || playerZ >= FINISH_LINE_Z)) {
+      if (this.mode === 'TYPING_TEST' && this.typingTestStarted && timeRemainingSec <= 0) {
+        this._finishTypingTest();
+      } else if (this.mode !== 'ENDLESS' && this.mode !== 'TYPING_TEST' && (this.typingEngine.isFinished || playerZ >= FINISH_LINE_Z)) {
         this._finishChallenge();
       }
     } else if (this.state === 'FINISHED') {

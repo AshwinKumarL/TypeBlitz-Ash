@@ -1,9 +1,5 @@
 import { CAR_SUMMARY_LIST, PAINT_PALETTE, FINISH_LINE_Z } from '../shared/raceConfig.js';
-
-const FONT_ORBITRON = "'Orbitron', -apple-system, sans-serif";
-const FONT_MONO = "'JetBrains Mono', monospace";
-const CYAN = '#38bdf8';
-const EMERALD = '#10b981';
+import { FONT_DISPLAY as FONT_ORBITRON, FONT_MONO, COLOR_BLUE as CYAN, COLOR_GREEN as EMERALD } from './theme.js';
 
 function el(tag, attrs = {}, children = []) {
   const elem = document.createElement(tag);
@@ -30,9 +26,10 @@ function inputStyle() {
     borderRadius: '10px',
     border: '1px solid rgba(56, 189, 248, 0.3)',
     background: 'rgba(2, 6, 23, 0.75)',
-    color: '#f8fafc',
+    color: 'var(--ink)',
     fontFamily: FONT_MONO,
-    fontSize: '14px',
+    fontSize: '18px',
+    lineHeight: '1.7',
     outline: 'none',
     userSelect: 'text',
     WebkitUserSelect: 'text',
@@ -69,7 +66,7 @@ export function buildAuthOverlay(callbacks) {
       fontWeight: '900',
       letterSpacing: '5px',
       margin: '0',
-      background: 'linear-gradient(135deg, #ffffff 25%, #38bdf8 70%, #10b981 100%)',
+      background: 'linear-gradient(135deg, #ffffff 25%, var(--blue) 70%, var(--green) 100%)',
       WebkitBackgroundClip: 'text',
       WebkitTextFillColor: 'transparent',
     },
@@ -77,7 +74,7 @@ export function buildAuthOverlay(callbacks) {
 
   const subtitle = el('div', {
     textContent: 'Enter Your Driver Name to Hit the Track',
-    style: { fontSize: '13px', color: '#94a3b8', letterSpacing: '2px', textTransform: 'uppercase' },
+    style: { fontSize: '18px', lineHeight: '1.7', color: 'var(--muted)', letterSpacing: '1px', fontFamily: FONT_MONO },
   });
 
   const card = el('div', {
@@ -105,10 +102,10 @@ export function buildAuthOverlay(callbacks) {
       borderRadius: '10px',
       border: `1px solid ${CYAN}`,
       background: 'rgba(56, 189, 248, 0.2)',
-      color: '#f8fafc',
+      color: 'var(--ink)',
       fontFamily: FONT_ORBITRON,
       fontSize: '11px',
-      fontWeight: '800',
+      fontWeight: '700',
       cursor: 'pointer',
     },
   });
@@ -120,10 +117,10 @@ export function buildAuthOverlay(callbacks) {
       borderRadius: '10px',
       border: '1px solid rgba(255,255,255,0.14)',
       background: 'rgba(255,255,255,0.05)',
-      color: '#94a3b8',
+      color: 'var(--muted)',
       fontFamily: FONT_ORBITRON,
       fontSize: '11px',
-      fontWeight: '800',
+      fontWeight: '700',
       cursor: 'pointer',
     },
   });
@@ -145,7 +142,7 @@ export function buildAuthOverlay(callbacks) {
       padding: '13px',
       borderRadius: '10px',
       border: 'none',
-      background: 'linear-gradient(135deg, #fb923c 0%, #f97316 55%, #ea580c 100%)',
+      background: 'linear-gradient(135deg, var(--orange) 0%, var(--orange) 55%, #ea580c 100%)',
       color: '#0b1120',
       fontFamily: FONT_ORBITRON,
       fontSize: '14px',
@@ -163,21 +160,21 @@ export function buildAuthOverlay(callbacks) {
   const subToggleRow = el('div', { style: { display: 'flex', gap: '12px', justifyContent: 'center', fontSize: '11px' } });
   const regToggle = el('span', {
     textContent: 'Create Account',
-    style: { color: EMERALD, fontWeight: '800', cursor: 'pointer', textDecoration: 'underline' },
+    style: { color: EMERALD, fontWeight: '700', cursor: 'pointer', textDecoration: 'underline' },
   });
   const loginToggle = el('span', {
     textContent: 'Sign In',
-    style: { color: '#94a3b8', fontWeight: '700', cursor: 'pointer' },
+    style: { color: 'var(--muted)', fontWeight: '700', cursor: 'pointer' },
   });
   subToggleRow.appendChild(regToggle);
-  subToggleRow.appendChild(el('span', { textContent: '•', style: { color: '#475569' } }));
+  subToggleRow.appendChild(el('span', { textContent: '•', style: { color: 'var(--muted)' } }));
   subToggleRow.appendChild(loginToggle);
 
   const accNameInput = el('input', { type: 'text', placeholder: 'Display Name', maxLength: 18, style: inputStyle() });
   const accEmailInput = el('input', { type: 'email', placeholder: 'Email Address', style: inputStyle() });
   const accPassInput = el('input', { type: 'password', placeholder: 'Password (6+ chars)', style: inputStyle() });
-  const accErrorEl = el('div', { style: { color: '#f87171', fontSize: '12px', fontFamily: FONT_MONO, display: 'none' } });
-  const accNoticeEl = el('div', { style: { color: '#34d399', fontSize: '12px', fontFamily: FONT_MONO, display: 'none' } });
+  const accErrorEl = el('div', { style: { color: 'var(--danger)', fontSize: '12px', fontFamily: FONT_MONO, display: 'none' } });
+  const accNoticeEl = el('div', { style: { color: 'var(--green)', fontSize: '12px', fontFamily: FONT_MONO, display: 'none' } });
   const accSubmitBtn = el('button', {
     textContent: 'CREATE ACCOUNT',
     style: {
@@ -185,7 +182,7 @@ export function buildAuthOverlay(callbacks) {
       padding: '13px',
       borderRadius: '10px',
       border: 'none',
-      background: 'linear-gradient(135deg, #10b981, #059669)',
+      background: 'linear-gradient(135deg, var(--green), #059669)',
       color: '#020617',
       fontFamily: FONT_ORBITRON,
       fontSize: '14px',
@@ -209,18 +206,18 @@ export function buildAuthOverlay(callbacks) {
     accountPanel.style.display = isGuest ? 'none' : 'flex';
     guestTab.style.borderColor = isGuest ? CYAN : 'rgba(255,255,255,0.14)';
     guestTab.style.background = isGuest ? 'rgba(56, 189, 248, 0.2)' : 'rgba(255,255,255,0.05)';
-    guestTab.style.color = isGuest ? '#f8fafc' : '#94a3b8';
+    guestTab.style.color = isGuest ? 'var(--ink)' : 'var(--muted)';
 
     accountTab.style.borderColor = !isGuest ? EMERALD : 'rgba(255,255,255,0.14)';
     accountTab.style.background = !isGuest ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255,255,255,0.05)';
-    accountTab.style.color = !isGuest ? '#f8fafc' : '#94a3b8';
+    accountTab.style.color = !isGuest ? 'var(--ink)' : 'var(--muted)';
 
     const isReg = mode === 'register';
     accNameInput.style.display = isReg ? 'block' : 'none';
     accSubmitBtn.textContent = isReg ? 'CREATE ACCOUNT' : 'SIGN IN';
-    regToggle.style.color = isReg ? EMERALD : '#94a3b8';
+    regToggle.style.color = isReg ? EMERALD : 'var(--muted)';
     regToggle.style.textDecoration = isReg ? 'underline' : 'none';
-    loginToggle.style.color = !isReg ? EMERALD : '#94a3b8';
+    loginToggle.style.color = !isReg ? EMERALD : 'var(--muted)';
     loginToggle.style.textDecoration = !isReg ? 'underline' : 'none';
     accErrorEl.style.display = 'none';
     accNoticeEl.style.display = 'none';
@@ -330,7 +327,7 @@ export function buildCarSelectorUI(initialCarId, initialPaintHex, onSelectCar) {
 
   const label = el('div', {
     textContent: 'CHOOSE YOUR CAR & PAINT',
-    style: { fontSize: '11px', fontWeight: '800', color: '#94a3b8', letterSpacing: '1.5px' },
+    style: { fontSize: '11px', fontWeight: '700', color: 'var(--muted)', letterSpacing: '1.5px' },
   });
 
   const swatchesRow = el('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } });
@@ -342,7 +339,7 @@ export function buildCarSelectorUI(initialCarId, initialPaintHex, onSelectCar) {
       const active = item.id === selectedCarId;
       item.el.style.border = active ? `2px solid ${CYAN}` : '1px solid rgba(255,255,255,0.12)';
       item.el.style.background = active ? 'rgba(56, 189, 248, 0.22)' : 'rgba(30, 41, 59, 0.6)';
-      item.el.style.color = active ? '#ffffff' : '#cbd5e1';
+      item.el.style.color = active ? '#ffffff' : 'var(--ink)';
     });
     swatchEls.forEach(item => {
       const active = item.hex === selectedPaintHex;
@@ -395,7 +392,7 @@ export function buildCarSelectorUI(initialCarId, initialPaintHex, onSelectCar) {
         borderRadius: '8px',
         border: '1px solid rgba(255,255,255,0.12)',
         background: 'rgba(30, 41, 59, 0.6)',
-        color: '#cbd5e1',
+        color: 'var(--ink)',
         fontFamily: FONT_ORBITRON,
         fontSize: '10px',
         fontWeight: '700',
@@ -449,7 +446,7 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
 
   const title = el('h2', {
     textContent: 'QUICK MATCH LOBBY',
-    style: { fontSize: '32px', fontWeight: '900', letterSpacing: '4px', margin: '0', color: '#f8fafc' },
+    style: { fontSize: '32px', fontWeight: '900', letterSpacing: '4px', margin: '0', color: 'var(--ink)' },
   });
 
   const timerText = el('div', {
@@ -495,8 +492,8 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
         gap: '4px',
       },
     });
-    const nameEl = el('div', { textContent: 'Connecting...', style: { fontSize: '14px', fontWeight: '800', color: '#64748b' } });
-    const carEl = el('div', { textContent: 'Open Lane', style: { fontSize: '11px', fontFamily: FONT_MONO, color: '#475569' } });
+    const nameEl = el('div', { textContent: 'Connecting...', style: { fontSize: '14px', fontWeight: '700', color: 'var(--muted)' } });
+    const carEl = el('div', { textContent: 'Open Lane', style: { fontSize: '11px', fontFamily: FONT_MONO, color: 'var(--muted)' } });
     slot.appendChild(nameEl);
     slot.appendChild(carEl);
     slotsGrid.appendChild(slot);
@@ -511,7 +508,7 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
       padding: '12px 28px',
       borderRadius: '10px',
       border: 'none',
-      background: 'linear-gradient(135deg, #fb923c 0%, #f97316 55%, #ea580c 100%)',
+      background: 'linear-gradient(135deg, var(--orange) 0%, var(--orange) 55%, #ea580c 100%)',
       color: '#0b1120',
       fontFamily: FONT_ORBITRON,
       fontSize: '14px',
@@ -528,7 +525,7 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
       padding: '12px 28px',
       borderRadius: '10px',
       border: 'none',
-      background: 'linear-gradient(135deg, #38bdf8, #0284c7)',
+      background: 'linear-gradient(135deg, var(--blue), #0284c7)',
       color: '#020617',
       fontFamily: FONT_ORBITRON,
       fontSize: '14px',
@@ -544,7 +541,7 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
       borderRadius: '10px',
       border: '1px solid rgba(255,255,255,0.2)',
       background: 'rgba(255,255,255,0.08)',
-      color: '#e2e8f0',
+      color: 'var(--ink)',
       fontFamily: FONT_ORBITRON,
       fontSize: '14px',
       fontWeight: '700',
@@ -573,15 +570,15 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
       slotEls.forEach(s => {
         s.slot.style.borderColor = 'rgba(255,255,255,0.12)';
         s.nameEl.textContent = 'Waiting for server...';
-        s.nameEl.style.color = '#64748b';
+        s.nameEl.style.color = 'var(--muted)';
         s.carEl.textContent = 'Open Lane';
-        s.carEl.style.color = '#475569';
+        s.carEl.style.color = 'var(--muted)';
       });
     },
     setError: (msg) => {
       startNowBtn.style.display = 'none';
       retryBtn.style.display = 'inline-block';
-      timerText.style.color = '#f87171';
+      timerText.style.color = 'var(--danger)';
       timerText.textContent = 'Connection Issue';
       errorBanner.textContent = msg || 'Unable to join Quick Match queue. Please retry.';
       errorBanner.style.display = 'block';
@@ -598,15 +595,15 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
         if (r) {
           s.slot.style.borderColor = 'rgba(16, 185, 129, 0.6)';
           s.nameEl.textContent = r.name;
-          s.nameEl.style.color = '#f8fafc';
+          s.nameEl.style.color = 'var(--ink)';
           s.carEl.textContent = `${r.carName || 'Race Car'} • READY`;
           s.carEl.style.color = EMERALD;
         } else {
           s.slot.style.borderColor = 'rgba(255,255,255,0.12)';
           s.nameEl.textContent = 'Searching...';
-          s.nameEl.style.color = '#64748b';
+          s.nameEl.style.color = 'var(--muted)';
           s.carEl.textContent = 'Open Lane';
-          s.carEl.style.color = '#475569';
+          s.carEl.style.color = 'var(--muted)';
         }
       }
     },

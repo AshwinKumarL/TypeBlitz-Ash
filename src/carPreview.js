@@ -17,6 +17,8 @@ export class CarPreviewShowcase {
 
     const width = canvas.clientWidth || 420;
     const height = canvas.clientHeight || 220;
+    this.width = width;
+    this.height = height;
 
     this.camera = new THREE.PerspectiveCamera(40, width / Math.max(1, height), 0.2, 50);
     this.camera.position.set(4.6, 2.25, 5.2);
@@ -99,7 +101,9 @@ export class CarPreviewShowcase {
     if (!parent) return;
     const width = Math.max(100, parent.clientWidth);
     const height = Math.max(100, parent.clientHeight);
-    if (this.canvas.width !== width || this.canvas.height !== height) {
+    if (width !== this.width || height !== this.height) {
+      this.width = width;
+      this.height = height;
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(width, height, false);

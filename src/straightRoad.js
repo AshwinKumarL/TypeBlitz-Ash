@@ -458,7 +458,7 @@ export class StraightWorld {
     ctx.strokeRect(8, 8, 496, 112);
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 52px Arial, sans-serif';
+    ctx.font = `700 52px ${getComputedStyle(document.documentElement).getPropertyValue('--font-display').trim()}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, 256, 66);

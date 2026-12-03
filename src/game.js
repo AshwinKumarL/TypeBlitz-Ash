@@ -85,6 +85,10 @@ export class Game {
     this.ui = new UIController();
     const previewCanvas = this.ui.getPreviewCanvas();
     this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas) : null;
+    if (this.carPreview) {
+      const initialPreviewCar = CAR_CATALOG.find(car => car.id === this.selectedCarId) || CAR_CATALOG[0];
+      this.carPreview.setCar(initialPreviewCar, this.selectedPaintHex);
+    }
     const garageCanvas = this.ui.getGaragePreviewCanvas ? this.ui.getGaragePreviewCanvas() : null;
     this.garagePreview = garageCanvas ? new CarPreviewShowcase(garageCanvas) : null;
 
@@ -146,7 +150,7 @@ export class Game {
       display: flex;
       align-items: center;
       gap: 10px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: var(--font-mono);
       font-size: 13px;
       color: #f8fafc;
       box-shadow: 0 10px 25px rgba(0,0,0,0.5);
@@ -508,6 +512,8 @@ export class Game {
       if (this.mode === 'ENDLESS') {
         this.leaveEndlessGame();
       } else if (this.mode === 'TYPING_TEST') {
+        this.returnToHome();
+      } else if (this.mode === 'SOLO') {
         this.returnToHome();
       } else {
         this.leaveOnlineMatch();

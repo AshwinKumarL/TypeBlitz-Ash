@@ -229,6 +229,26 @@ export class NetworkClient {
     }
   }
 
+  async recordTypingTestResult(result) {
+    if (!this.token) return null;
+    try {
+      const res = await fetch('/api/typing-tests', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.token}`,
+        },
+        body: JSON.stringify(result),
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      if (data.user) this.user = data.user;
+      return data.user || null;
+    } catch {
+      return null;
+    }
+  }
+
   // -------------------------------------------------------------------------
   // WebSocket Connection, Queue Buffering & Reconnect Recovery
   // -------------------------------------------------------------------------

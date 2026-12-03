@@ -1,42 +1,51 @@
-# TypeBlitz-Ash
+# TypeBlitz
 
-TypeBlitz (Type To Drive) is a Three.js typing racer with solo races, an Express/WebSocket multiplayer server, account login, and career stats. The browser talks to Express for Auth and race persistence; Supabase credentials are never bundled into the Vite client.
+TypeBlitz (Type To Drive) is a Three.js typing racer with solo and endless modes, a timed typing test, a garage, and WebSocket multiplayer. An Express service hosts the production frontend and mediates Supabase Auth and persistence.
 
-## Supabase architecture
+## Supabase and account data
 
-- Supabase Auth handles email/password registration, login, session verification, token refresh, and per-session logout.
-- Express validates bearer tokens with Supabase Auth. WebSocket matchmaking derives `userId` from that verified token, never from a client-supplied ID.
-- Auth-created profiles hold display name and career totals. Race results keep a per-player history.
-- The database function records a finish and updates totals in one transaction. A server-generated UUID plus a unique `(user_id, race_id)` index makes retries idempotent.
-- RLS limits profile and history reads to the owner. Clients may update only their display name; the server secret key can write race results.
-- Only authenticated multiplayer races are persisted. Solo and endless results remain browser-local.
+- Express uses `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`. Legacy `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` aliases remain supported.
+- The publishable key is used for Auth requests. The secret/service-role key is server-only, bypasses RLS, and must never be put in a `VITE_*` variable or frontend bundle.
+- Supabase Auth creates each `profiles` row through the `on_auth_user_created` trigger. The app reads only explicit profile columns; legacy `profiles.email` values, if present, remain private.
+- `race_results` stores authenticated online finishes. A unique `(user_id, race_id)` index and `record_race_result` RPC make result writes idempotent and update career totals in one transaction.
+- `typing_test_results` stores timed test history. The `record_typing_test_result` RPC inserts the result and updates typing-test totals atomically.
+- RLS limits profile, race-history and typing-test-history reads to the owner. Only the trusted server role can write race and typing-test results.
+- Solo and endless race history remains browser-local. Guests can use the typing test and their local results remain in the browser.
 
-## Environment setup
+The consolidated, idempotent database setup is in [`supabase/schema.sql`](supabase/schema.sql). It preserves existing profiles and race results, adds typing-test fields/table/functions, and replaces policies without granting public profile access. The hosted project was inspected during integration; run the reviewed SQL through the Supabase migration workflow before enabling the typing-test persistence in a deployment.
 
-1. Copy `.env.example` to `.env`.
-2. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` from the TypeBlitz project. The secret key belongs only on the Express server; never prefix it with `VITE_` or put it in client code.
-3. Apply `supabase/schema.sql` to the TypeBlitz project. The project has no pre-existing application tables, so the setup creates the backend objects and backfills any Auth users without replacing user data.
-4. Run `npm install` if dependencies are not installed, then `npm run dev`. Vite serves the game on port 5173 and proxies `/api` and `/ws` to Express on port 3001.
+## Local development
 
-Supabase Auth email confirmation settings control whether sign-up returns a session immediately. Add the development and production app origins to the project's Auth URL settings. In this architecture, Auth is mediated by Express; the publishable key is loaded from the server environment and is not injected into browser bundles.
+1. Copy `.env.example` to `.env` and set the Supabase project publishable and secret keys. Do not commit `.env`.
+2. Install the exact locked dependencies with `npm ci`.
+3. Start the game and API together with `npm run dev`. Vite serves the client on port 5173 and proxies `/api` and `/ws` to Express on port 3001.
+4. Run `npm test` and `npm run build` to verify the game and production client.
 
-## API and race flow
+In development, omit all Supabase variables to use local JSON auth in the ignored `server/data/` folder. A partial Supabase configuration fails during server startup. Production requires Supabase unless local JSON auth is deliberately enabled with `ALLOW_LOCAL_AUTH=true` and a strong `SESSION_SECRET`.
 
-- `POST /api/auth/register` and `POST /api/auth/login` return access and refresh tokens.
-- `POST /api/auth/refresh` rotates an expiring session.
-- `POST /api/auth/logout` revokes the current refresh-token session when Supabase is reachable, then the browser clears its local tokens.
-- `GET /api/auth/me` validates the access token and returns the authenticated profile and career totals.
-- `GET /api/races/recent?limit=8` requires a valid bearer token, returns only that user's newest results, and caps the limit at 20.
-- `/ws` validates identity on matchmaking, verifies typing progress server-side, assigns each room a UUID, records authenticated results exactly once, and returns updated stats to the owning client.
+Supabase Auth email-confirmation settings determine whether signup immediately returns a session. Configure the local and production origins in the project's Auth URL settings.
 
-## Development and deployment
+## API and multiplayer flow
 
-Without Supabase variables, development uses local JSON accounts under the ignored `server/data/` directory. Partial Supabase configuration fails at startup. Production requires all three Supabase variables unless local JSON auth is intentionally enabled with `ALLOW_LOCAL_AUTH=true` and a `SESSION_SECRET` of at least 16 characters.
+- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh`, and `POST /api/auth/logout` manage Auth sessions.
+- `GET /api/auth/me` validates a bearer token and returns the user's profile and career stats.
+- `GET /api/races/recent?limit=8` returns only the authenticated user's most recent online races.
+- `POST /api/typing-tests` validates and persists an authenticated typing-test result.
+- WebSocket matchmaking validates the optional bearer token and derives the player ID from that token. The server validates typing progress, assigns a UUID to each race, records each authenticated player's result once, and sends the updated stats to that player.
+- The browser uses same-origin `/api` and `/ws` paths. WebSocket URLs switch to `wss://` automatically when the site is served over HTTPS.
 
-Deploy the built client and Express/WebSocket server together, or configure the host to route `/api` and `/ws` to Express. Set the three Supabase variables in the server's secret manager. Do not commit `.env`. Run `npm run build` and `npm test` before deployment.
+## Render deployment
 
-## Known limits
+Use one Render Web Service for Express, the built Vite frontend, and WebSockets:
 
-- Career aggregates currently match the existing app model: race count, wins, and best WPM. Average WPM, accuracy, and total words are not stored as career fields.
-- Solo and endless records are local to the browser.
-- Supabase revokes refresh tokens on logout. An already issued access JWT remains valid until its configured expiry.
+- **Build command:** `npm ci && npm run build`
+- **Start command:** `npm start`
+- **Environment:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`; Render supplies `PORT`.
+
+The Express process serves `dist/`, falls back to `dist/index.html` for client routes, hosts `/api` and `/ws`, and binds to `0.0.0.0`. Set the production origin in Supabase Auth URL settings. Do not deploy until the reviewed database migration is applied and hosted Auth/persistence flows are verified.
+
+## Current limits
+
+- Career aggregates are race count, wins, best WPM, timed test count, and best accuracy.
+- Solo and endless race history is local to the browser; only online multiplayer races are persisted as races.
+- Supabase logout revokes the refresh-token session; an already issued access JWT can remain valid until expiry.

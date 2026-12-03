@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
-import { CAR_SUMMARY_LIST } from '../shared/raceConfig.js';
+import { CAR_SUMMARY_LIST, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 export const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -78,6 +78,16 @@ export class AuthStore {
     return generated;
   }
 
+  _createAuthClient() {
+    return createClient(this.supabaseUrl, this.supabasePublishableKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+  }
+
   _loadLocal() {
     try {
       fs.mkdirSync(this.dataDir, { recursive: true });
@@ -106,6 +116,53 @@ export class AuthStore {
     }
   }
 
+  async _getRecentTypingTests(userId) {
+    const { data, error } = await this.supabaseAdmin
+      .from('typing_test_results')
+      .select('id, duration_sec, average_wpm, peak_wpm, accuracy, words_typed, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(5);
+    if (error) {
+      console.warn('[AuthStore] Typing test history warning:', error.message);
+      return [];
+    }
+    return (data || []).map((r) => ({
+      id: r.id,
+      durationSec: r.duration_sec,
+      avgWpm: Number(r.average_wpm),
+      peakWpm: Number(r.peak_wpm),
+      accuracy: Number(r.accuracy),
+      wordsTyped: r.words_typed,
+      completedAt: r.created_at,
+    }));
+  }
+
+  async _getProfile(userId) {
+    const full = await this.supabaseAdmin
+      .from('profiles')
+      .select('id, display_name, races, wins, best_wpm, typing_tests, best_accuracy')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!full.error || !/(typing_tests|best_accuracy)/i.test(full.error.message || '')) {
+      if (full.error) console.warn('[AuthStore] Profile read warning:', full.error.message);
+      return full.data || null;
+    }
+
+    // The hosted project may be serving the prior race-only schema while the
+    // additive typing-test migration is awaiting review/application.
+    const legacy = await this.supabaseAdmin
+      .from('profiles')
+      .select('id, display_name, races, wins, best_wpm')
+      .eq('id', userId)
+      .maybeSingle();
+    if (legacy.error) {
+      console.warn('[AuthStore] Legacy profile read warning:', legacy.error.message);
+      return null;
+    }
+    return legacy.data ? { ...legacy.data, typing_tests: 0, best_accuracy: 0 } : null;
+  }
+
   _hashPassword(password, salt) {
     return crypto.scryptSync(password, salt, 64).toString('hex');
   }
@@ -123,14 +180,8 @@ export class AuthStore {
       const { data, error } = await this.supabase.auth.getUser(token);
       if (error || !data?.user) return null;
       const u = data.user;
-      const { data: profile, error: profileErr } = await this.supabaseAdmin
-        .from('profiles')
-        .select('id, display_name, races, wins, best_wpm')
-        .eq('id', u.id)
-        .maybeSingle();
-      if (profileErr) {
-        console.warn('[AuthStore] Profile read warning:', profileErr.message);
-      }
+      const profile = await this._getProfile(u.id);
+      const recentTypingTests = await this._getRecentTypingTests(u.id);
       return {
         id: u.id,
         name: profile?.display_name || u.user_metadata?.display_name || 'Racer',
@@ -139,7 +190,10 @@ export class AuthStore {
           races: profile?.races || 0,
           wins: profile?.wins || 0,
           bestWpm: profile?.best_wpm || 0,
+          typingTests: profile?.typing_tests || 0,
+          bestAccuracy: Number(profile?.best_accuracy || 0),
         },
+        recentTypingTests,
       };
     }
 
@@ -166,11 +220,20 @@ export class AuthStore {
   }
 
   sanitizeUser(user) {
+    const results = Array.isArray(user.typingTestResults) ? user.typingTestResults : [];
+    const stats = user.stats || {};
     return {
       id: user.id,
       name: user.name,
       email: user.email,
-      stats: user.stats || { races: 0, wins: 0, bestWpm: 0 },
+      stats: {
+        races: stats.races || 0,
+        wins: stats.wins || 0,
+        bestWpm: stats.bestWpm || 0,
+        typingTests: stats.typingTests ?? results.length,
+        bestAccuracy: stats.bestAccuracy ?? Math.max(0, ...results.map((r) => Number(r.accuracy) || 0)),
+      },
+      recentTypingTests: results.slice(0, 5),
     };
   }
 
@@ -184,7 +247,7 @@ export class AuthStore {
     if (cleanPassword.length < 6) return { error: 'Password must be at least 6 characters.' };
 
     if (this.useSupabase) {
-      const { data, error } = await this.supabase.auth.signUp({
+      const { data, error } = await this._createAuthClient().auth.signUp({
         email: cleanEmail,
         password: cleanPassword,
         options: { data: { display_name: cleanName } },
@@ -200,7 +263,13 @@ export class AuthStore {
       }
 
       return {
-        user: { id: uid, name: cleanName, email: cleanEmail, stats: { races: 0, wins: 0, bestWpm: 0 } },
+        user: {
+          id: uid,
+          name: cleanName,
+          email: cleanEmail,
+          stats: { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0 },
+          recentTypingTests: [],
+        },
         token: data.session.access_token,
         refreshToken: data.session.refresh_token,
       };
@@ -220,7 +289,8 @@ export class AuthStore {
       email: cleanEmail,
       salt,
       passwordHash,
-      stats: { races: 0, wins: 0, bestWpm: 0 },
+      stats: { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0 },
+      typingTestResults: [],
       createdAt: new Date().toISOString(),
     };
 
@@ -239,7 +309,7 @@ export class AuthStore {
     const cleanPassword = String(password || '');
 
     if (this.useSupabase) {
-      const { data, error } = await this.supabase.auth.signInWithPassword({
+      const { data, error } = await this._createAuthClient().auth.signInWithPassword({
         email: cleanEmail,
         password: cleanPassword,
       });
@@ -247,14 +317,8 @@ export class AuthStore {
         return { error: error?.message || 'Invalid email or password.' };
       }
       const u = data.user;
-      const { data: profile, error: profileErr } = await this.supabaseAdmin
-        .from('profiles')
-        .select('id, display_name, races, wins, best_wpm')
-        .eq('id', u.id)
-        .maybeSingle();
-      if (profileErr) {
-        console.warn('[AuthStore] Profile fetch warning on login:', profileErr.message);
-      }
+      const profile = await this._getProfile(u.id);
+      const recentTypingTests = await this._getRecentTypingTests(u.id);
       return {
         user: {
           id: u.id,
@@ -264,7 +328,10 @@ export class AuthStore {
             races: profile?.races || 0,
             wins: profile?.wins || 0,
             bestWpm: profile?.best_wpm || 0,
+            typingTests: profile?.typing_tests || 0,
+            bestAccuracy: Number(profile?.best_accuracy || 0),
           },
+          recentTypingTests,
         },
         token: data.session.access_token,
         refreshToken: data.session.refresh_token,
@@ -314,16 +381,11 @@ export class AuthStore {
     if (!this.useSupabase || typeof refreshToken !== 'string' || !refreshToken) {
       return { error: 'Session refresh is unavailable.' };
     }
-    const { data, error } = await this.supabase.auth.refreshSession({ refresh_token: refreshToken });
+    const { data, error } = await this._createAuthClient().auth.refreshSession({ refresh_token: refreshToken });
     if (error || !data?.session?.access_token || !data?.user) {
       return { error: 'Session expired. Please sign in again.' };
     }
-    const { data: profile, error: profileErr } = await this.supabaseAdmin
-      .from('profiles')
-      .select('id, display_name, races, wins, best_wpm')
-      .eq('id', data.user.id)
-      .maybeSingle();
-    if (profileErr) console.warn('[AuthStore] Profile read warning during refresh:', profileErr.message);
+    const profile = await this._getProfile(data.user.id);
     return {
       token: data.session.access_token,
       refreshToken: data.session.refresh_token,
@@ -335,7 +397,10 @@ export class AuthStore {
           races: profile?.races || 0,
           wins: profile?.wins || 0,
           bestWpm: profile?.best_wpm || 0,
+          typingTests: profile?.typing_tests || 0,
+          bestAccuracy: Number(profile?.best_accuracy || 0),
         },
+        recentTypingTests: await this._getRecentTypingTests(data.user.id),
       },
     };
   }
@@ -346,13 +411,7 @@ export class AuthStore {
 
     // Create an isolated Auth client per request so concurrent users never
     // share mutable session state in this long-running Express process.
-    const authClient = createClient(this.supabaseUrl, this.supabasePublishableKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-      },
-    });
+    const authClient = this._createAuthClient();
     const { error: sessionError } = await authClient.auth.setSession({
       access_token: accessToken,
       refresh_token: refreshToken,
@@ -370,7 +429,7 @@ export class AuthStore {
   }
 
   async recordRaceResult(userId, result) {
-    if (!userId) return;
+    if (!userId || !result) return null;
     if (this.useSupabase) {
       const { data, error } = await this.supabaseAdmin.rpc('record_race_result', {
         p_user_id: userId,
@@ -387,20 +446,91 @@ export class AuthStore {
         return null;
       }
       const updated = Array.isArray(data) ? data[0] : data;
-      return updated
-        ? { races: updated.races, wins: updated.wins, bestWpm: updated.best_wpm }
-        : null;
+      if (!updated) return null;
+      const profile = await this._getProfile(userId);
+      return {
+        races: updated.races,
+        wins: updated.wins,
+        bestWpm: updated.best_wpm,
+        typingTests: profile?.typing_tests || 0,
+        bestAccuracy: Number(profile?.best_accuracy || 0),
+      };
     }
 
     const user = this.users.get(userId);
-    if (!user) return;
-    if (!user.stats) user.stats = { races: 0, wins: 0, bestWpm: 0 };
+    if (!user) return null;
+    user.stats = { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0, ...user.stats };
     user.stats.races += 1;
-    if (result.rank === 1) user.stats.wins += 1;
+    if (result.rank === 1 || result.won === true) user.stats.wins += 1;
     if (typeof result.wpm === 'number' && result.wpm > user.stats.bestWpm) {
       user.stats.bestWpm = Math.round(result.wpm);
     }
+    if (Number.isFinite(Number(result.accuracy))) {
+      user.stats.bestAccuracy = Math.max(user.stats.bestAccuracy, Number(result.accuracy));
+    }
     this._saveLocal();
     return { ...user.stats };
+  }
+
+  async recordTypingTestResult(userId, result) {
+    if (!userId || !result) return null;
+    const durationSec = Number(result.durationSec);
+    const avgWpm = Number(result.avgWpm);
+    const peakWpm = Number(result.peakWpm);
+    const accuracy = Number(result.accuracy);
+    const wordsTyped = Number(result.wordsTyped);
+    if (!TYPING_TEST_DURATIONS.includes(durationSec)
+      || !Number.isFinite(avgWpm) || avgWpm < 0 || avgWpm > 500
+      || !Number.isFinite(peakWpm) || peakWpm < 0 || peakWpm > 500
+      || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100
+      || !Number.isInteger(wordsTyped) || wordsTyped < 0 || wordsTyped > 10000) return null;
+
+    const record = {
+      durationSec,
+      avgWpm: Number(avgWpm.toFixed(1)),
+      peakWpm: Number(peakWpm.toFixed(1)),
+      accuracy: Number(accuracy.toFixed(1)),
+      wordsTyped,
+      completedAt: new Date().toISOString(),
+    };
+
+    if (this.useSupabase) {
+      const { data, error } = await this.supabaseAdmin.rpc('record_typing_test_result', {
+        p_user_id: userId,
+        p_duration_sec: durationSec,
+        p_average_wpm: record.avgWpm,
+        p_peak_wpm: record.peakWpm,
+        p_accuracy: record.accuracy,
+        p_words_typed: wordsTyped,
+      });
+      if (error) {
+        console.error('[AuthStore] Failed saving typing-test result:', error.message);
+        return null;
+      }
+      const updated = Array.isArray(data) ? data[0] : data;
+      if (!updated) return null;
+      return {
+        stats: {
+          races: updated.races,
+          wins: updated.wins,
+          bestWpm: updated.best_wpm,
+          typingTests: updated.typing_tests,
+          bestAccuracy: Number(updated.best_accuracy || 0),
+        },
+        recentTypingTests: await this._getRecentTypingTests(userId),
+      };
+    }
+
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.stats = { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0, ...user.stats };
+    user.stats.typingTests++;
+    user.stats.bestWpm = Math.max(user.stats.bestWpm, Math.round(record.peakWpm));
+    user.stats.bestAccuracy = Math.max(user.stats.bestAccuracy, record.accuracy);
+    user.typingTestResults = [record, ...(Array.isArray(user.typingTestResults) ? user.typingTestResults : [])].slice(0, 20);
+    this._saveLocal();
+
+    const sanitized = this.sanitizeUser(user);
+    return { stats: sanitized.stats, recentTypingTests: sanitized.recentTypingTests };
   }
 }

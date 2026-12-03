@@ -11,7 +11,7 @@
     "build:single": "node -e \"import('child_process').then(async cp => { cp.execSync('npx vite build', { stdio: 'inherit', env: { ...process.env, SINGLE_FILE: 'true' } }); const fs = await import('fs'); fs.copyFileSync('dist/index.html', 'low_poly_racer.html'); })\"",
     "start": "node server/index.js",
     "preview": "vite preview",
-    "test": "node scripts/verify_matchmaking.js && node scripts/verify_type_to_drive.js && node scripts/verify_speed_penalties.js && node scripts/verify_3_maps.js && node scripts/verify_audio_engine.js && node scripts/verify_endless_mode.js"
+    "test": "node scripts/verify_matchmaking.js && node scripts/verify_type_to_drive.js && node scripts/verify_speed_penalties.js && node scripts/verify_3_maps.js && node scripts/verify_audio_engine.js && node scripts/verify_endless_mode.js && node scripts/verify_pause_leave.js"
   },
   "devDependencies": {
     "concurrently": "^10.0.7",

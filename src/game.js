@@ -1240,8 +1240,10 @@ export class Game {
 
     if (this.mode === 'ONLINE') {
       const now = performance.now();
+      const charIdx = this.typingEngine.getCharIndex();
       this.network.sendPlayerState({
-        charIndex: this.typingEngine.getCharIndex(),
+        charIndex: charIdx,
+        typedText: this.typingEngine.getCurrentSentence().slice(0, charIdx),
         z: this.car.position.z,
         speed: this.car.speed,
         wpm: this.wpmCalc.getAverageWpm(now),
@@ -1349,8 +1351,10 @@ export class Game {
       );
       if (now - this.lastNetSendMs >= 50) {
         this.lastNetSendMs = now;
+        const charIdx = this.typingEngine.getCharIndex();
         this.network.sendPlayerState({
-          charIndex: this.typingEngine.getCharIndex(),
+          charIndex: charIdx,
+          typedText: this.typingEngine.getCurrentSentence().slice(0, charIdx),
           z: this.car.position.z,
           speed: this.car.speed,
           wpm: 0,
@@ -1396,8 +1400,10 @@ export class Game {
         );
         if (now - this.lastNetSendMs >= 50) {
           this.lastNetSendMs = now;
+          const charIdx = this.typingEngine.getCharIndex();
           this.network.sendPlayerState({
-            charIndex: this.typingEngine.getCharIndex(),
+            charIndex: charIdx,
+            typedText: this.typingEngine.getCurrentSentence().slice(0, charIdx),
             z: playerZ,
             speed: this.car.speed,
             wpm: liveWpm,

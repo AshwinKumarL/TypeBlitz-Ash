@@ -8,6 +8,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { AuthStore } from './authStore.js';
 import { RoomManager } from './roomManager.js';
+import { createAuthRateLimiter } from './rateLimiter.js';
 import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 export function createAppServer({
@@ -17,11 +18,19 @@ export function createAppServer({
   queueWaitSeconds,
   reconnectGraceMs,
   raceTimeoutSec,
+  persistRetryDelaysMs,
+  roomCleanupDelayMs,
+  trustProxy = (process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true') ? 1 : false,
+  authRateLimit = {},
 } = {}) {
   const app = express();
-  app.use(express.json());
+  if (trustProxy) {
+    app.set('trust proxy', trustProxy);
+  }
+  app.use(express.json({ limit: '64kb' }));
 
   const authStore = new AuthStore(dataDir);
+  const authLimiter = createAuthRateLimiter(authRateLimit);
 
   // Deduplicated client tracking: clientId -> Set<ws>
   const clientSockets = new Map();
@@ -61,6 +70,8 @@ export function createAppServer({
     queueWaitSeconds,
     reconnectGraceMs,
     raceTimeoutSec,
+    persistRetryDelaysMs,
+    roomCleanupDelayMs,
     onRoomActivityChange: broadcastOnlineCount,
   });
 
@@ -72,7 +83,7 @@ export function createAppServer({
     res.json({ ok: true, online, active });
   });
 
-  app.post('/api/auth/register', async (req, res) => {
+  app.post('/api/auth/register', authLimiter.middleware('register'), async (req, res) => {
     try {
       const result = await authStore.register(req.body || {});
       if (result.error) return res.status(400).json(result);
@@ -83,7 +94,7 @@ export function createAppServer({
     }
   });
 
-  app.post('/api/auth/login', async (req, res) => {
+  app.post('/api/auth/login', authLimiter.middleware('login'), async (req, res) => {
     try {
       const result = await authStore.login(req.body || {});
       if (result.error) return res.status(401).json(result);
@@ -102,7 +113,7 @@ export function createAppServer({
     return res.json({ user });
   });
 
-  app.post('/api/auth/refresh', async (req, res) => {
+  app.post('/api/auth/refresh', authLimiter.middleware('refresh'), async (req, res) => {
     try {
       const result = await authStore.refreshSession(req.body?.refreshToken);
       if (result.error) return res.status(401).json(result);
@@ -224,61 +235,78 @@ export function createAppServer({
     registerClientId(ws, urlClientId);
     broadcastOnlineCount();
 
+    ws.on('error', (err) => {
+      console.error('[WS] Socket error:', err?.message || 'Socket error');
+    });
+
     ws.on('message', async (raw) => {
-      let msg;
+      let msgType = 'UNKNOWN';
       try {
-        msg = JSON.parse(raw.toString());
-      } catch {
-        return;
-      }
-
-      if (!msg || typeof msg.type !== 'string') return;
-
-      switch (msg.type) {
-        case 'HELLO':
-          if (msg.clientId) {
-            registerClientId(ws, msg.clientId);
-            broadcastOnlineCount();
-          }
-          break;
-        case 'JOIN_QUEUE': {
-          let userId = null;
-          if (msg.token) {
-            const verified = await authStore.verifyToken(msg.token);
-            if (verified) userId = verified.id;
-          }
-          if (msg.clientId) {
-            registerClientId(ws, msg.clientId);
-          }
-          roomManager.joinQueue(ws, {
-            name: msg.name,
-            carId: msg.carId,
-            paintHex: msg.paintHex,
-            mapId: msg.mapId,
-            userId,
-          });
-          break;
+        let msg;
+        try {
+          msg = JSON.parse(raw.toString());
+        } catch {
+          return;
         }
-        case 'REJOIN_ROOM':
-          if (msg.clientId) registerClientId(ws, msg.clientId);
-          roomManager.rejoinRoom(ws, {
-            roomId: msg.roomId,
-            racerId: msg.racerId,
-            reconnectToken: msg.reconnectToken,
-          });
-          break;
-        case 'LEAVE_QUEUE':
-          roomManager.leaveRoom(ws);
-          break;
-        case 'START_NOW':
-          roomManager.startNow(ws);
-          break;
-        case 'PLAYER_STATE':
-          roomManager.updatePlayerState(ws, msg);
-          break;
-        case 'PING':
-          if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'PONG' }));
-          break;
+
+        if (!msg || typeof msg.type !== 'string') return;
+        msgType = msg.type.slice(0, 32);
+
+        switch (msg.type) {
+          case 'HELLO':
+            if (msg.clientId) {
+              registerClientId(ws, msg.clientId);
+              broadcastOnlineCount();
+            }
+            break;
+          case 'JOIN_QUEUE': {
+            let userId = null;
+            if (msg.token) {
+              const verified = await authStore.verifyToken(msg.token);
+              if (verified) userId = verified.id;
+            }
+            if (msg.clientId) {
+              registerClientId(ws, msg.clientId);
+            }
+            roomManager.joinQueue(ws, {
+              name: msg.name,
+              carId: msg.carId,
+              paintHex: msg.paintHex,
+              mapId: msg.mapId,
+              userId,
+            });
+            break;
+          }
+          case 'REJOIN_ROOM':
+            if (msg.clientId) registerClientId(ws, msg.clientId);
+            roomManager.rejoinRoom(ws, {
+              roomId: msg.roomId,
+              racerId: msg.racerId,
+              reconnectToken: msg.reconnectToken,
+            });
+            break;
+          case 'LEAVE_QUEUE':
+            roomManager.leaveRoom(ws);
+            break;
+          case 'START_NOW':
+            roomManager.startNow(ws);
+            break;
+          case 'PLAYER_STATE':
+            roomManager.updatePlayerState(ws, msg);
+            break;
+          case 'PING':
+            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'PONG' }));
+            break;
+        }
+      } catch (err) {
+        console.error(`[WS] Message handler error (type=${msgType}):`, err?.message || 'Internal error');
+        if (ws.readyState === 1) {
+          const payload =
+            msgType === 'JOIN_QUEUE'
+              ? { type: 'QUEUE_ERROR', message: 'Unable to join queue right now. Please try again.' }
+              : { type: 'ERROR', message: 'Request could not be processed.' };
+          ws.send(JSON.stringify(payload));
+        }
       }
     });
 

@@ -189,32 +189,30 @@ async function run() {
     await new Promise((r) => setTimeout(r, 120));
     console.log('✅ PASSED: Online player count deduplicates multiple tabs per clientId');
 
-    // 3b. Map-Separated Matchmaking Check (#7)
+    // 3b. Cross-Map Shared Matchmaking & Exact Backfill Timing Check (#1)
     const forestA = await connectClient(port, 'map-forest-a');
     const alpineB = await connectClient(port, 'map-alpine-b');
-    const forestC = await connectClient(port, 'map-forest-c');
 
+    const queueStartMs = Date.now();
     forestA.ws.send(JSON.stringify({ type: 'JOIN_QUEUE', name: 'FA', carId: 'pickup-truck', mapId: 'forest' }));
     alpineB.ws.send(JSON.stringify({ type: 'JOIN_QUEUE', name: 'AB', carId: 'city-bus', mapId: 'alpine' }));
-    forestC.ws.send(JSON.stringify({ type: 'JOIN_QUEUE', name: 'FC', carId: 'delivery-van', mapId: 'forest' }));
 
-    const [mfA, mfB, mfC] = await Promise.all([
+    const [mfA, mfB] = await Promise.all([
       waitForMsg(forestA.messages, 'MATCH_FOUND'),
       waitForMsg(alpineB.messages, 'MATCH_FOUND'),
-      waitForMsg(forestC.messages, 'MATCH_FOUND'),
     ]);
-    assert.strictEqual(mfA.roomId, mfC.roomId, 'Same-map (forest) players must match together');
-    assert.notStrictEqual(mfA.roomId, mfB.roomId, 'Different-map (alpine vs forest) players must not mix');
-    assert.strictEqual(mfA.mapId, 'forest');
-    assert.strictEqual(mfB.mapId, 'alpine');
+    const queueElapsedMs = Date.now() - queueStartMs;
+    assert.strictEqual(mfA.roomId, mfB.roomId, 'Clients requesting different maps must match into the same room');
+    assert.strictEqual(mfA.mapId, mfB.mapId, 'Matched clients must receive the same room mapId');
+    assert.strictEqual(mfA.racers.length, 4, 'Remaining 2 seats must be backfilled to MATCH_SIZE=4');
+    assert(queueElapsedMs >= 1600, `Backfill must wait for queueWaitSeconds (~2000ms), got ${queueElapsedMs}ms`);
     assert(!JSON.stringify(mfA.racers).toLowerCase().includes('bot'), 'Zero bot strings in racers');
     assert(!JSON.stringify(mfA.racers).includes('reconnectToken'), 'Reconnect tokens never leak in racers[]');
 
     forestA.ws.close();
     alpineB.ws.close();
-    forestC.ws.close();
     await new Promise((r) => setTimeout(r, 150));
-    console.log('✅ PASSED: Map-separated queues & private reconnect token isolation verified');
+    console.log('✅ PASSED: Cross-map matchmaking & exact bot-backfill timing verified');
 
     // 3c. Server-Side Progress Validation, Reconnect Recovery & Timeout Results (#2, #4, #5)
     const cheater = await connectClient(port, 'client-cheater');
@@ -240,7 +238,7 @@ async function run() {
     // Wait for GO!
     await waitForMsg(cheater.messages, (m) => m.type === 'COUNTDOWN' && m.value === 0, 'GO countdown');
 
-    // Send spoofed early finish + teleport z=1250 at charIndex=0
+    // Send spoofed early finish + teleport z=1250 at charIndex=0 (no typedText)
     cheater.ws.send(
       JSON.stringify({
         type: 'PLAYER_STATE',
@@ -259,7 +257,60 @@ async function run() {
     assert.strictEqual(serverSelf.finished, false, 'Server must ignore client finished flag & spoofed z');
     assert(serverSelf.z < 50, `Server clamped teleport z (got ${serverSelf.z})`);
     assert.strictEqual(serverSelf.wpm, 0, 'Server derived WPM=0 for charIndex=0');
-    console.log('✅ PASSED: Server rejects spoofed finished flag, teleport z, and spoofed WPM');
+
+    // Valid passage text advances progress
+    const validPrefix = matchFound.passage.slice(0, 12);
+    cheater.ws.send(
+      JSON.stringify({
+        type: 'PLAYER_STATE',
+        charIndex: 12,
+        typedText: validPrefix,
+        z: 18,
+        speed: 14,
+      })
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    assert.strictEqual(ownedRacer.charIndex, 12, 'Valid passage text advances server charIndex');
+
+    // Wrong text must be rejected
+    cheater.ws.send(
+      JSON.stringify({
+        type: 'PLAYER_STATE',
+        charIndex: 20,
+        typedText: validPrefix + 'zzzzzzzz',
+        z: 25,
+        speed: 14,
+      })
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    assert.strictEqual(ownedRacer.charIndex, 12, 'Wrong passage text must not advance charIndex');
+
+    // Skipped text must be rejected
+    cheater.ws.send(
+      JSON.stringify({
+        type: 'PLAYER_STATE',
+        charIndex: 20,
+        typedText: matchFound.passage.slice(2, 22),
+        z: 30,
+        speed: 14,
+      })
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    assert.strictEqual(ownedRacer.charIndex, 12, 'Skipped passage text must not advance charIndex');
+
+    // Paced fabricated charIndex without matching passage text must be rejected
+    cheater.ws.send(
+      JSON.stringify({
+        type: 'PLAYER_STATE',
+        charIndex: 25,
+        z: 500,
+        speed: 40,
+      })
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    assert.strictEqual(ownedRacer.charIndex, 12, 'Fabricated charIndex without typedText must not advance');
+    assert(ownedRacer.z < 120, `Progress-coupled z cap prevents 12-char teleport (got ${ownedRacer.z})`);
+    console.log('✅ PASSED: Server validates passage characters & rejects wrong/skipped/fabricated progress');
 
     // Disconnect mid-race and restore with REJOIN_ROOM
     cheater.ws.close();

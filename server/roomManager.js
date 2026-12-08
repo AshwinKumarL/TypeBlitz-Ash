@@ -20,12 +20,18 @@ export class RoomManager {
     queueWaitSeconds = QUEUE_WAIT_SECONDS,
     reconnectGraceMs = DEFAULT_RECONNECT_GRACE_MS,
     raceTimeoutSec = DEFAULT_RACE_TIMEOUT_SEC,
+    persistRetryDelaysMs = [250, 750, 2000],
+    roomCleanupDelayMs = 15000,
     onRoomActivityChange = null,
   } = {}) {
     this.authStore = authStore;
     this.queueWaitSeconds = queueWaitSeconds;
     this.reconnectGraceMs = reconnectGraceMs;
     this.raceTimeoutSec = raceTimeoutSec;
+    this.persistRetryDelaysMs = Array.isArray(persistRetryDelaysMs)
+      ? persistRetryDelaysMs
+      : [250, 750, 2000];
+    this.roomCleanupDelayMs = roomCleanupDelayMs;
     this.onRoomActivityChange = onRoomActivityChange;
     this.rooms = new Map(); // roomId -> room
     this.clientToRoom = new Map(); // ws -> roomId
@@ -94,9 +100,9 @@ export class RoomManager {
     };
   }
 
-  _findOpenWaitingRoom(mapId) {
+  _findOpenWaitingRoom() {
     for (const room of this.rooms.values()) {
-      if (room.status === 'WAITING' && room.mapId === mapId && room.racers.length < MATCH_SIZE) {
+      if (room.status === 'WAITING' && room.racers.length < MATCH_SIZE) {
         return room;
       }
     }
@@ -110,9 +116,12 @@ export class RoomManager {
     const cleanName = String(name || 'Guest').trim().slice(0, 18) || 'Guest';
     const validCar = CAR_SUMMARY_LIST.find(c => c.id === carId) || CAR_SUMMARY_LIST[0];
     const cleanPaint = typeof paintHex === 'number' ? paintHex : validCar.defaultColor;
-    const validMap = ['alpine', 'forest', 'nightcity'].includes(mapId) ? mapId : 'alpine';
+    const validMaps = ['alpine', 'forest', 'nightcity'];
+    const validMap = validMaps.includes(mapId)
+      ? mapId
+      : validMaps[Math.floor(Math.random() * validMaps.length)];
 
-    let room = this._findOpenWaitingRoom(validMap);
+    let room = this._findOpenWaitingRoom();
     if (!room) {
       const roomId = crypto.randomUUID().slice(0, 8);
       room = {
@@ -127,6 +136,8 @@ export class RoomManager {
         queueTimer: null,
         countdownTimer: null,
         tickTimer: null,
+        cleanupTimer: null,
+        persistRetryTimers: new Set(),
         raceStartMs: 0,
       };
       this.rooms.set(roomId, room);
@@ -158,6 +169,7 @@ export class RoomManager {
       finishTime: null,
       lastUpdateMs: 0,
       statsRecorded: false,
+      statsInFlight: false,
       reconnectToken: null,
       disconnectTimer: null,
     };
@@ -343,15 +355,32 @@ export class RoomManager {
     const elapsedSec = Math.max(0.05, (now - room.raceStartMs) / 1000);
     racer.lastUpdateMs = now;
 
-    // 1. Validate typing progress (charIndex) monotonically with rate limit
-    if (typeof state.charIndex === 'number' && Number.isFinite(state.charIndex)) {
-      const requestedIdx = Math.floor(state.charIndex);
-      if (requestedIdx >= racer.charIndex) {
-        const maxDeltaChars = Math.ceil(dt * MAX_CHARS_PER_SEC + 12);
-        const maxTotalChars = Math.ceil(elapsedSec * MAX_CHARS_PER_SEC + 15);
+    // 1. Validate typing progress against actual passage characters + rate limit.
+    // Client-supplied charIndex alone is never trusted without matching passage text.
+    const maxDeltaChars = Math.ceil(dt * MAX_CHARS_PER_SEC + 12);
+    const maxTotalChars = Math.ceil(elapsedSec * MAX_CHARS_PER_SEC + 15);
+    if (typeof state.typedText === 'string') {
+      const candidateLen = state.typedText.length;
+      if (
+        candidateLen > racer.charIndex &&
+        candidateLen <= room.passage.length &&
+        room.passage.startsWith(state.typedText)
+      ) {
         const clampedIdx = Math.min(
-          room.passage.length,
-          requestedIdx,
+          candidateLen,
+          racer.charIndex + maxDeltaChars,
+          maxTotalChars
+        );
+        racer.charIndex = Math.max(racer.charIndex, clampedIdx);
+      }
+    } else if (typeof state.typedDelta === 'string' && state.typedDelta.length > 0) {
+      const candidateLen = racer.charIndex + state.typedDelta.length;
+      if (
+        candidateLen <= room.passage.length &&
+        room.passage.startsWith(state.typedDelta, racer.charIndex)
+      ) {
+        const clampedIdx = Math.min(
+          candidateLen,
           racer.charIndex + maxDeltaChars,
           maxTotalChars
         );
@@ -359,13 +388,17 @@ export class RoomManager {
       }
     }
 
-    // 2. Validate forward Z & speed against plausible physics bounds
+    // 2. Validate forward Z & speed against plausible physics & typing progress bounds
     const incomingZ = Number(state.z);
     if (Number.isFinite(incomingZ) && incomingZ >= racer.z) {
       const maxDeltaZ = MAX_PLAUSIBLE_SPEED_MS * dt + 6.0;
       const maxTotalZ = MAX_PLAUSIBLE_SPEED_MS * elapsedSec + 10.0;
-      const untypedZCap = racer.charIndex === 0 ? 5.0 : FINISH_LINE_Z + 100;
-      const clampedZ = Math.min(incomingZ, racer.z + maxDeltaZ, maxTotalZ, untypedZCap);
+      const progressRatio = racer.charIndex / Math.max(1, room.passage.length);
+      const progressZCap =
+        racer.charIndex === 0
+          ? 5.0
+          : Math.min(FINISH_LINE_Z + 100, Math.max(30, progressRatio * (FINISH_LINE_Z * 1.65) + 40));
+      const clampedZ = Math.min(incomingZ, racer.z + maxDeltaZ, maxTotalZ, progressZCap);
       racer.z = Math.max(racer.z, clampedZ);
     }
 
@@ -423,34 +456,6 @@ export class RoomManager {
       ...this._publicRacerSummary(r),
     }));
 
-    if (this.authStore) {
-      const writes = standings.flatMap(entry => {
-        const orig = room.racers.find(r => r.id === entry.id);
-        if (orig && orig.userId && !orig.statsRecorded) {
-          orig.statsRecorded = true;
-          return [{
-            racer: orig,
-            promise: this.authStore.recordRaceResult(orig.userId, {
-              raceId: room.raceId,
-              rank: entry.rank,
-              wpm: entry.wpm,
-              accuracy: entry.accuracy,
-              finishTimeSec: entry.finishTime,
-              mapId: room.mapId,
-              carId: entry.carId,
-            }),
-          }];
-        }
-        return [];
-      });
-      const results = await Promise.allSettled(writes.map((write) => write.promise));
-      results.forEach((result, index) => {
-        if (result.status === 'fulfilled' && result.value) {
-          this._send(writes[index].racer.ws, { type: 'RACE_STATS_UPDATED', stats: result.value });
-        }
-      });
-    }
-
     this._broadcast(room, {
       type: 'MATCH_END',
       reason,
@@ -459,7 +464,89 @@ export class RoomManager {
     });
 
     this._notifyActivity();
-    setTimeout(() => this._cleanupRoom(room.id), 15000);
+
+    if (this.authStore) {
+      await this._persistRaceResults(room, standings, 0);
+    } else {
+      this._scheduleRoomCleanup(room);
+    }
+  }
+
+  _scheduleRoomCleanup(room) {
+    if (!room || room.cleanupTimer || !this.rooms.has(room.id)) return;
+    room.cleanupTimer = setTimeout(() => {
+      room.cleanupTimer = null;
+      this._cleanupRoom(room.id);
+    }, this.roomCleanupDelayMs);
+  }
+
+  async _persistRaceResults(room, standings, attempt = 0) {
+    if (!this.authStore || !this.rooms.has(room.id)) return;
+
+    const writes = [];
+    for (const entry of standings) {
+      const orig = room.racers.find(r => r.id === entry.id);
+      if (orig && orig.userId && !orig.statsRecorded && !orig.statsInFlight) {
+        orig.statsInFlight = true;
+        writes.push({
+          racer: orig,
+          promise: Promise.resolve().then(() =>
+            this.authStore.recordRaceResult(orig.userId, {
+              raceId: room.raceId,
+              rank: entry.rank,
+              wpm: entry.wpm,
+              accuracy: entry.accuracy,
+              finishTimeSec: entry.finishTime,
+              mapId: room.mapId,
+              carId: entry.carId,
+            })
+          ),
+        });
+      }
+    }
+
+    if (writes.length === 0) {
+      this._scheduleRoomCleanup(room);
+      return;
+    }
+
+    const results = await Promise.allSettled(writes.map((w) => w.promise));
+    let anyPendingRetry = false;
+
+    results.forEach((result, index) => {
+      const { racer } = writes[index];
+      racer.statsInFlight = false;
+      if (result.status === 'fulfilled' && result.value) {
+        racer.statsRecorded = true;
+        if (racer.ws) {
+          this._send(racer.ws, { type: 'RACE_STATS_UPDATED', stats: result.value });
+        }
+      } else {
+        anyPendingRetry = true;
+        const reason =
+          result.status === 'rejected'
+            ? (result.reason?.message || 'Unknown error')
+            : 'Persistence returned empty result';
+        console.error(
+          `[RoomManager] Race result persistence failed (room=${room.id}, attempt=${attempt + 1}): ${reason}`
+        );
+      }
+    });
+
+    if (anyPendingRetry && attempt < this.persistRetryDelaysMs.length && this.rooms.has(room.id)) {
+      const delayMs = this.persistRetryDelaysMs[attempt];
+      const timer = setTimeout(() => {
+        room.persistRetryTimers?.delete(timer);
+        this._persistRaceResults(room, standings, attempt + 1).catch((err) => {
+          console.error('[RoomManager] Retry persistence error:', err?.message || err);
+          this._scheduleRoomCleanup(room);
+        });
+      }, delayMs);
+      room.persistRetryTimers?.add(timer);
+      return;
+    }
+
+    this._scheduleRoomCleanup(room);
   }
 
   rejoinRoom(ws, { roomId, racerId, reconnectToken } = {}) {
@@ -641,6 +728,11 @@ export class RoomManager {
     if (room.queueTimer) clearInterval(room.queueTimer);
     if (room.countdownTimer) clearInterval(room.countdownTimer);
     if (room.tickTimer) clearInterval(room.tickTimer);
+    if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
+    if (room.persistRetryTimers) {
+      for (const t of room.persistRetryTimers) clearTimeout(t);
+      room.persistRetryTimers.clear();
+    }
     for (const r of room.racers) {
       if (r.disconnectTimer) clearTimeout(r.disconnectTimer);
       this._invalidateReconnectToken(r);

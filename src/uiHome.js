@@ -1,4 +1,4 @@
-﻿import { CAR_SUMMARY_LIST, PAINT_PALETTE } from '../shared/raceConfig.js';
+import { CAR_SUMMARY_LIST, PAINT_PALETTE } from '../shared/raceConfig.js';
 import { FONT_DISPLAY as FONT_ORBITRON, FONT_STAT, FONT_MONO, COLOR_PANEL } from './theme.js';
 
 const NAVY_BG =
@@ -461,7 +461,7 @@ export function buildHomeOverlay({
   const bodyContainer = el('main', { className: 'ttd-container' });
 
   // -------------------------------------------------------------------------
-  // 2. Hero Section ΓÇö Quick Match First + Live 3D Car Visual Showcase
+  // 2. Hero Section — Quick Match First + Live 3D Car Visual Showcase
   // -------------------------------------------------------------------------
   heroSection = el('section', { id: 'hero-section', className: 'ttd-mode-section' });
   const modeIntro = el('div', { className: 'ttd-mode-intro' }, [
@@ -623,7 +623,7 @@ export function buildHomeOverlay({
     return { card, valEl };
   };
 
-  const statBestWpm = makeStatCard('BEST WPM', 'ΓÇö', 'var(--blue)');
+  const statBestWpm = makeStatCard('BEST WPM', '—', 'var(--blue)');
   const statRaces = makeStatCard('RACES COMPLETED', '0', 'var(--ink)');
   const statWins = makeStatCard('RACE WINS', '0', 'var(--orange)');
   const statAccount = makeStatCard('PROFILE TYPE', 'Guest', '#c084fc');
@@ -705,7 +705,7 @@ export function buildHomeOverlay({
       color: 'var(--muted)',
     },
   }, [
-    el('span', { textContent: 'Type To Drive ΓÇó Multiplayer 3D Typing Racer' }),
+    el('span', { textContent: 'Type To Drive • Multiplayer 3D Typing Racer' }),
     el('button', {
       textContent: 'Back to Top & Race Γåæ',
       style: {
@@ -736,7 +736,7 @@ export function buildHomeOverlay({
     const totalRaces = user ? Math.max(accountRaces, recentRaces.length) : recentRaces.length;
     const totalWins = user ? Math.max(accountWins, localWins) : localWins;
 
-    statBestWpm.valEl.textContent = bestWpm > 0 ? `${bestWpm}` : 'ΓÇö';
+    statBestWpm.valEl.textContent = bestWpm > 0 ? `${bestWpm}` : '—';
     statRaces.valEl.textContent = `${totalRaces}`;
     statWins.valEl.textContent = `${totalWins}`;
     statAccount.valEl.textContent = user ? 'Account' : 'Guest';
@@ -746,7 +746,7 @@ export function buildHomeOverlay({
       recentListEl.appendChild(
         el('div', {
           textContent:
-            'No completed races recorded yet ΓÇö click Quick Match or Solo Practice above to log your speed and placement.',
+            'No completed races recorded yet — click Quick Match or Solo Practice above to log your speed and placement.',
           style: {
             padding: '14px',
             borderRadius: '10px',
@@ -779,12 +779,12 @@ export function buildHomeOverlay({
         },
       }, [
         el('span', {
-          textContent: `#${r.rank || '?'}  ${r.mode === 'ONLINE' ? 'Quick Match' : 'Solo'} ΓÇó ${r.carName || 'Race Car'}`,
+          textContent: `#${r.rank || '?'}  ${r.mode === 'ONLINE' ? 'Quick Match' : 'Solo'} • ${r.carName || 'Race Car'}`,
           style: { color: 'var(--ink)', fontWeight: '700' },
         }),
         el('span', {
           className: 'ttd-stat-value',
-          textContent: `${Math.round(r.wpm || 0)} WPM ΓÇó ${Math.round(r.accuracy || 100)}% Acc ΓÇó ${r.finishTimeSec ? `${Number(r.finishTimeSec).toFixed(1)}s` : 'ΓÇö'}`,
+          textContent: `${Math.round(r.wpm || 0)} WPM • ${Math.round(r.accuracy || 100)}% Acc • ${r.finishTimeSec ? `${Number(r.finishTimeSec).toFixed(1)}s` : '—'}`,
           style: { color: 'var(--blue)' },
         }),
       ]);

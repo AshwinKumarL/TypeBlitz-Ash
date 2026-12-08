@@ -460,6 +460,16 @@ export class AuthStore {
     const user = this.users.get(userId);
     if (!user) return null;
     user.stats = { races: 0, wins: 0, bestWpm: 0, typingTests: 0, bestAccuracy: 0, ...user.stats };
+    if (result.raceId) {
+      if (!Array.isArray(user.recentRaceIds)) user.recentRaceIds = [];
+      if (user.recentRaceIds.includes(result.raceId)) {
+        return { ...user.stats };
+      }
+      user.recentRaceIds.push(result.raceId);
+      if (user.recentRaceIds.length > 50) {
+        user.recentRaceIds = user.recentRaceIds.slice(-50);
+      }
+    }
     user.stats.races += 1;
     if (result.rank === 1 || result.won === true) user.stats.wins += 1;
     if (typeof result.wpm === 'number' && result.wpm > user.stats.bestWpm) {

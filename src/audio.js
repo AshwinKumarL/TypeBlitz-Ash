@@ -88,8 +88,11 @@ export class AudioManager {
 
     // Race music
     this.musicBus = null;
-    this._raceMusicGain = null;
-    this._raceMusicTimer = null;
+    this._musicTracks = ['/music/track1.mp3', '/music/track2.mp3', '/music/track3.mp3'];
+    this._musicTrackIndex = -1;
+    this._musicVolume = 0.34;
+    this._musicAudio = null;
+    this._musicFadeTimer = null;
     this._raceMusicRunning = false;
 
     // Shared Noise Buffers (Stereo and Pink)
@@ -1193,6 +1196,10 @@ export class AudioManager {
 
   setMuted(muted) {
     this._muted = muted;
+    if (this._musicAudio) {
+      this._musicAudio.muted = Boolean(muted);
+      this._musicAudio.volume = muted ? 0 : this._musicVolume;
+    }
     if (!this.masterGain || !this.audioCtx) return;
     const now = this.audioCtx.currentTime;
     this.masterGain.gain.setTargetAtTime(muted ? 0 : this._volume, now, 0.04);
@@ -1209,83 +1216,108 @@ export class AudioManager {
 
   startMusic() {
     this._ensureInit();
-    const ctx = this.audioCtx;
-    if (!ctx || !this.musicBus || this._raceMusicRunning) return;
-
-    const mix = ctx.createGain();
-    mix.gain.setValueAtTime(0, ctx.currentTime);
-    mix.gain.linearRampToValueAtTime(0.46, ctx.currentTime + 1.4);
-    mix.connect(this.musicBus);
-    this._raceMusicGain = mix;
-    this._raceMusicRunning = true;
-
-    // Original dark space-rock loop: a driving minor-key riff with a distant pad.
-    const bass = [73.42, null, 73.42, null, 87.31, null, 73.42, null, 65.41, null, 65.41, null, 77.78, null, 73.42, null];
-    const lead = [293.66, null, null, 349.23, null, null, 311.13, null, 261.63, null, null, 311.13, null, 293.66, null, null];
-    const stepDuration = 60 / 120 / 2;
-    let step = 0;
-    let nextTime = ctx.currentTime + 0.05;
-
-    this._raceMusicTimer = setInterval(() => {
-      if (!this._raceMusicRunning || ctx.state === 'closed') return;
-      if (nextTime < ctx.currentTime - stepDuration) nextTime = ctx.currentTime + 0.02;
-      while (nextTime < ctx.currentTime + 0.12) {
-        if (bass[step]) this._playRaceMusicNote(bass[step], nextTime, stepDuration * 1.7, 'sawtooth', 0.18, 270, mix);
-        if (lead[step]) this._playRaceMusicNote(lead[step], nextTime, stepDuration * 2.6, 'triangle', 0.07, 1500, mix);
-        if (step % 8 === 0) {
-          const root = step === 0 ? 146.83 : 130.81;
-          this._playRaceMusicNote(root, nextTime, stepDuration * 7.5, 'triangle', 0.045, 520, mix);
-          this._playRaceMusicNote(root * 1.5, nextTime, stepDuration * 7.5, 'triangle', 0.022, 780, mix);
-        }
-        nextTime += stepDuration;
-        step = (step + 1) % bass.length;
+    if (typeof Audio === 'undefined') return;
+    if (this._raceMusicRunning && this._musicAudio) {
+      if (this._musicAudio.paused) {
+        this._musicAudio.play().catch(() => {});
       }
-    }, 25);
+      return;
+    }
+
+    this._raceMusicRunning = true;
+    this._musicTrackIndex = (this._musicTrackIndex + 1) % this._musicTracks.length;
+    this._playMusicTrack(this._musicTracks[this._musicTrackIndex]);
   }
 
-  _playRaceMusicNote(frequency, startTime, duration, waveform, volume, cutoff, output) {
-    const ctx = this.audioCtx;
-    if (!ctx || !output) return;
+  _playMusicTrack(src) {
+    if (!this._raceMusicRunning || typeof Audio === 'undefined') return;
 
-    const osc = ctx.createOscillator();
-    osc.type = waveform;
-    osc.frequency.setValueAtTime(frequency, startTime);
+    if (this._musicFadeTimer) {
+      clearInterval(this._musicFadeTimer);
+      this._musicFadeTimer = null;
+    }
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(cutoff, startTime);
+    if (this._musicAudio) {
+      try {
+        this._musicAudio.pause();
+        this._musicAudio.src = '';
+      } catch (_) {}
+      this._musicAudio = null;
+    }
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, startTime);
-    gain.gain.linearRampToValueAtTime(volume, startTime + 0.025);
-    gain.gain.setValueAtTime(volume, startTime + duration * 0.55);
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+    const audio = new Audio(src);
+    audio.preload = 'auto';
+    audio.muted = Boolean(this._muted);
+    audio.volume = 0;
 
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(output);
-    osc.onended = () => {
-      osc.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    osc.start(startTime);
-    osc.stop(startTime + duration);
+    audio.addEventListener('ended', () => {
+      if (!this._raceMusicRunning || this._musicAudio !== audio) return;
+      this._musicTrackIndex = (this._musicTrackIndex + 1) % this._musicTracks.length;
+      this._playMusicTrack(this._musicTracks[this._musicTrackIndex]);
+    });
+
+    this._musicAudio = audio;
+    audio.play().catch(() => {});
+
+    // Smoothly fade in so race start stays punchy without clipping SFX
+    const targetVol = this._muted ? 0 : this._musicVolume;
+    const stepMs = 40;
+    const steps = 18;
+    let tick = 0;
+    this._musicFadeTimer = setInterval(() => {
+      if (!this._raceMusicRunning || this._musicAudio !== audio) {
+        clearInterval(this._musicFadeTimer);
+        this._musicFadeTimer = null;
+        return;
+      }
+      tick += 1;
+      const progress = Math.min(1, tick / steps);
+      audio.volume = this._muted ? 0 : targetVol * progress;
+      if (progress >= 1) {
+        clearInterval(this._musicFadeTimer);
+        this._musicFadeTimer = null;
+      }
+    }, stepMs);
   }
 
   stopMusic() {
-    if (this._raceMusicTimer) clearInterval(this._raceMusicTimer);
-    this._raceMusicTimer = null;
     this._raceMusicRunning = false;
+    if (this._musicFadeTimer) {
+      clearInterval(this._musicFadeTimer);
+      this._musicFadeTimer = null;
+    }
 
-    const gain = this._raceMusicGain;
-    this._raceMusicGain = null;
-    if (!gain || !this.audioCtx) return;
+    const audio = this._musicAudio;
+    this._musicAudio = null;
+    if (!audio) return;
 
-    const now = this.audioCtx.currentTime;
-    gain.gain.cancelScheduledValues(now);
-    gain.gain.setTargetAtTime(0, now, 0.12);
-    setTimeout(() => gain.disconnect(), 700);
+    const startVol = audio.volume;
+    if (startVol <= 0.01 || audio.paused) {
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.src = '';
+      } catch (_) {}
+      return;
+    }
+
+    let tick = 0;
+    const steps = 6;
+    const fadeOut = setInterval(() => {
+      tick += 1;
+      const factor = Math.max(0, 1 - tick / steps);
+      try {
+        audio.volume = startVol * factor;
+      } catch (_) {}
+      if (tick >= steps) {
+        clearInterval(fadeOut);
+        try {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.src = '';
+        } catch (_) {}
+      }
+    }, 35);
   }
   playCollision() {
     this.playExhaustPop();

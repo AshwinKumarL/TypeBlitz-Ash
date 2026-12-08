@@ -17,7 +17,7 @@ import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels } from './
 import { CarPreviewShowcase, renderCarThumbnails } from './carPreview.js';
 import { NetworkClient } from './network.js';
 import { RemoteRacerManager } from './remoteRacers.js';
-import { LANE_CENTERS, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
+import { LANE_CENTERS, PAINT_PALETTE, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
 
 export class Game {
   constructor() {
@@ -37,9 +37,20 @@ export class Game {
     this.localRacerId = null;
     this.latestStandings = null;
 
-    // Selected Player Car & Paint (from Home Garage)
-    this.selectedCarId = 'race-car';
-    this.selectedPaintHex = 0xdc2626;
+    // Selected Player Car & Paint (restore saved or pick random)
+    const savedCarId = typeof localStorage !== 'undefined' ? localStorage.getItem('ttd_selected_car') : null;
+    const savedPaintRaw = typeof localStorage !== 'undefined' ? localStorage.getItem('ttd_selected_paint') : null;
+    const savedPaint = savedPaintRaw !== null ? Number(savedPaintRaw) : NaN;
+    const validSavedCar = CAR_CATALOG.find(c => c.id === savedCarId);
+    if (validSavedCar && Number.isFinite(savedPaint)) {
+      this.selectedCarId = validSavedCar.id;
+      this.selectedPaintHex = savedPaint;
+    } else {
+      const randomCar = CAR_CATALOG[Math.floor(Math.random() * CAR_CATALOG.length)] || CAR_CATALOG[0];
+      const randomPaint = PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)]?.hex ?? randomCar.defaultColor;
+      this.selectedCarId = randomCar.id;
+      this.selectedPaintHex = randomPaint;
+    }
 
     // 1. Scene & Three.js Renderer
     this._initScene();
@@ -47,12 +58,9 @@ export class Game {
     // 2. Straight Highway World (4 Lanes, Finish Line Arch at FINISH_LINE_Z, Continuous Terrain, 3 Playable Maps)
     const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const urlMap = urlParams?.get('map');
-    const savedMap = typeof localStorage !== 'undefined' ? localStorage.getItem('ttd_selected_map') : null;
     this.currentMapId = (urlMap && ['alpine', 'forest', 'nightcity'].includes(urlMap))
       ? urlMap
-      : (savedMap && ['alpine', 'forest', 'nightcity'].includes(savedMap))
-        ? savedMap
-        : 'nightcity'; // Default to the newest map: Night City!
+      : 'forest'; // Always show Redwood Forest on the homepage background!
     this.world = new StraightWorld(this.scene, this.currentMapId);
 
     // 3. Player Car (Overhauled Aerodynamic Low-Poly GT Supercar with Dual Exhausts)
@@ -84,7 +92,7 @@ export class Game {
     // 9. Modern UI Controller + Hero 3D Car Turntable Showcase + Garage Showroom
     this.ui = new UIController();
     const previewCanvas = this.ui.getPreviewCanvas();
-    this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas) : null;
+    this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas, { shiftRight: true }) : null;
     if (this.carPreview) {
       const initialPreviewCar = CAR_CATALOG.find(car => car.id === this.selectedCarId) || CAR_CATALOG[0];
       this.carPreview.setCar(initialPreviewCar, this.selectedPaintHex);
@@ -238,14 +246,22 @@ export class Game {
     this._refreshHomeProgress();
   }
 
-  _pickRandomMap() {
-    const maps = ['alpine', 'forest', 'nightcity'];
-    const picked = maps[Math.floor(Math.random() * maps.length)];
+  _nextQueuedMap() {
+    if (!Array.isArray(this._mapQueue)) {
+      this._mapQueue = ['alpine', 'forest', 'nightcity'];
+      this._mapQueueIndex = 0;
+    }
+    const picked = this._mapQueue[this._mapQueueIndex % this._mapQueue.length];
+    this._mapQueueIndex = (this._mapQueueIndex + 1) % this._mapQueue.length;
     this.currentMapId = picked;
     this.world.setMap(picked);
     if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(picked);
     this.ui.setSelectedMap(picked);
     return picked;
+  }
+
+  _pickRandomMap() {
+    return this._nextQueuedMap();
   }
 
   _loadRecentRaces() {
@@ -357,6 +373,12 @@ export class Game {
   applySelectedPlayerCar(carId, paintHex) {
     this.selectedCarId = carId;
     this.selectedPaintHex = paintHex;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem('ttd_selected_car', carId);
+        localStorage.setItem('ttd_selected_paint', String(paintHex));
+      } catch {}
+    }
     const def = CAR_CATALOG.find(c => c.id === carId) || CAR_CATALOG[0];
     const mesh = getCarMesh(def, paintHex);
     if (mesh && this.car) {
@@ -371,6 +393,22 @@ export class Game {
     }
     if (this.garagePreview) {
       this.garagePreview.setCar(def, paintHex);
+    }
+  }
+
+  _assignRandomPlayerCar() {
+    const randomCar = CAR_CATALOG[Math.floor(Math.random() * CAR_CATALOG.length)] || CAR_CATALOG[0];
+    const randomPaint = PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)]?.hex ?? randomCar.defaultColor;
+    this.applySelectedPlayerCar(randomCar.id, randomPaint);
+    if (this.ui) {
+      this.ui.selectedCarId = randomCar.id;
+      this.ui.selectedPaintHex = randomPaint;
+      if (this.ui.homeView && this.ui.homeView.setCarSelection) {
+        this.ui.homeView.setCarSelection(randomCar.id, randomPaint);
+      }
+      if (this.ui.garageView && this.ui.garageView.setSelectedCar) {
+        this.ui.garageView.setSelectedCar(randomCar.id, randomPaint);
+      }
     }
   }
 
@@ -534,7 +572,6 @@ export class Game {
     this.ui.onPlayEndless = () => this.startEndlessGame();
     this.ui.onPlayTypingTest = (durationSec) => this.startTypingTest(durationSec);
     this.ui.onQuickMatch = () => this.enterQuickMatch();
-    this.ui.onStartNow = () => this.network.startNow();
     this.ui.onCancelQueue = () => this.cancelQuickMatch();
     this.ui.onRetryQueue = () => this.enterQuickMatch();
     this.ui.onLeaveMatch = () => {
@@ -563,6 +600,14 @@ export class Game {
     };
     this.ui.onPauseClick = () => this.togglePause();
     this.ui.onMuteToggle = (muted) => this.audio.setMuted(muted);
+    this.ui.onTestNitro = () => {
+      if (this.carPreview && this.carPreview.triggerNitroPreview) {
+        this.carPreview.triggerNitroPreview(1.6);
+      }
+      if (this.audio && this.audio.playBoostSound) {
+        this.audio.playBoostSound(1);
+      }
+    };
     this.ui.onSelectCar = (carId, paintHex) => {
       this.applySelectedPlayerCar(carId, paintHex);
       if (this.audio && this.audio.playKeyClick) {
@@ -589,7 +634,11 @@ export class Game {
       this._refreshHomeProgress();
     };
     this.ui.onGuestSubmit = (name) => {
+      const isFirstGuest = !this.network.guestName;
       const clean = this.network.setGuestName(name);
+      if (isFirstGuest) {
+        this._assignRandomPlayerCar();
+      }
       this.ui.updateProfileBadge(clean, null);
       this._refreshHomeProgress();
       this.ui.hideAuth();
@@ -597,6 +646,9 @@ export class Game {
     };
     this.ui.onRegister = async (payload) => {
       const res = await this.network.register(payload);
+      if (res && !res.error) {
+        this._assignRandomPlayerCar();
+      }
       if (res.user) {
         this.ui.updateProfileBadge(res.user.name, res.user);
         this._refreshHomeProgress();
@@ -896,6 +948,9 @@ export class Game {
     this.typingTestStarted = false;
     this.mode = 'SOLO';
     this.state = 'MENU';
+    this.currentMapId = 'forest';
+    this.world.setMap('forest');
+    this._menuCruiseZ = 0;
     this.car.reset(PLAYER_LANE_X);
     this.world.reset();
     this._refreshHomeProgress();
@@ -952,6 +1007,8 @@ export class Game {
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
     this.setupRandomRaceFleet();
+    this._menuCruiseZ = 0;
+    this.world.reset();
     this.car.reset(PLAYER_LANE_X);
     this.world.reset();
     this.chaseCamera.snap();
@@ -1319,14 +1376,11 @@ export class Game {
     const now = performance.now();
 
     if (this.state === 'MENU' || this.state === 'LOBBY') {
-      this.menuAngle += dt * 0.25;
-      const radius = 9.5;
-      this.camera.position.set(
-        Math.cos(this.menuAngle) * radius,
-        2.8,
-        Math.sin(this.menuAngle) * radius
-      );
-      this.camera.lookAt(0, 0.8, 0);
+      this._menuCruiseZ = (this._menuCruiseZ || 0) + dt * 6.5;
+      this.world.update(this._menuCruiseZ);
+      this.carMesh.position.set(0, 0, this._menuCruiseZ + 4.5);
+      this.camera.position.set(2.4, 2.35, this._menuCruiseZ - 4.2);
+      this.camera.lookAt(0, 1.35, this._menuCruiseZ + 24);
       if (this.carPreview && this.state === 'MENU') {
         this.carPreview.render(dt);
       }
@@ -1374,6 +1428,9 @@ export class Game {
         position: this.remoteRacers.getLiveRank(this.car.position.z),
         finishDistanceM: Math.max(0, FINISH_LINE_Z - this.car.position.z),
         distanceM: this.car.position.z,
+        totalDistanceM: FINISH_LINE_Z,
+        cleanWordStreak: progress.cleanWordStreak || 0,
+        boostLevel: this.typingEngine.lastBoostLevel || 0,
       });
     } else if (this.state === 'PLAYING') {
       // The timed test clock starts on its first printable keystroke.
@@ -1466,6 +1523,9 @@ export class Game {
         position: rank,
         finishDistanceM: finishDistM,
         distanceM: playerZ,
+        totalDistanceM: FINISH_LINE_Z,
+        cleanWordStreak: progress.cleanWordStreak || 0,
+        boostLevel: this.typingEngine.lastBoostLevel || 0,
         isEndless: this.mode === 'ENDLESS',
         isTypingTest: this.mode === 'TYPING_TEST',
         timeRemainingSec,

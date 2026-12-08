@@ -36,6 +36,14 @@ export class RoomManager {
     this.rooms = new Map(); // roomId -> room
     this.clientToRoom = new Map(); // ws -> roomId
     this.reconnectGrants = new Map(); // token -> { roomId, racerId, expiresAt }
+    this.mapQueue = ['alpine', 'forest', 'nightcity'];
+    this.mapQueueIndex = 0;
+  }
+
+  _nextQueuedMap() {
+    const mapId = this.mapQueue[this.mapQueueIndex % this.mapQueue.length];
+    this.mapQueueIndex = (this.mapQueueIndex + 1) % this.mapQueue.length;
+    return mapId;
   }
 
   _send(ws, payload) {
@@ -116,10 +124,6 @@ export class RoomManager {
     const cleanName = String(name || 'Guest').trim().slice(0, 18) || 'Guest';
     const validCar = CAR_SUMMARY_LIST.find(c => c.id === carId) || CAR_SUMMARY_LIST[0];
     const cleanPaint = typeof paintHex === 'number' ? paintHex : validCar.defaultColor;
-    const validMaps = ['alpine', 'forest', 'nightcity'];
-    const validMap = validMaps.includes(mapId)
-      ? mapId
-      : validMaps[Math.floor(Math.random() * validMaps.length)];
 
     let room = this._findOpenWaitingRoom();
     if (!room) {
@@ -128,7 +132,7 @@ export class RoomManager {
         id: roomId,
         raceId: crypto.randomUUID(),
         status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
-        mapId: validMap,
+        mapId: this.mapQueue[this.mapQueueIndex % this.mapQueue.length],
         passage: generateRandomPassage(55),
         racers: [],
         queueRemaining: this.queueWaitSeconds,
@@ -219,17 +223,10 @@ export class RoomManager {
     }
   }
 
-  startNow(ws) {
-    const roomId = this.clientToRoom.get(ws);
-    if (!roomId) return;
-    const room = this.rooms.get(roomId);
-    if (!room || room.status !== 'WAITING') return;
-    this._launchRoom(room);
-  }
-
   _launchRoom(room) {
     if (room.status !== 'WAITING') return;
     room.status = 'COUNTDOWN';
+    room.mapId = this._nextQueuedMap();
     room.currentCountdown = 3;
     if (room.queueTimer) {
       clearInterval(room.queueTimer);

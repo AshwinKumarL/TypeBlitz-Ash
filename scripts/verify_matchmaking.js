@@ -189,30 +189,55 @@ async function run() {
     await new Promise((r) => setTimeout(r, 120));
     console.log('✅ PASSED: Online player count deduplicates multiple tabs per clientId');
 
-    // 3b. Cross-Map Shared Matchmaking & Exact Backfill Timing Check (#1)
-    const forestA = await connectClient(port, 'map-forest-a');
-    const alpineB = await connectClient(port, 'map-alpine-b');
-
+    // 3b. 10-Player Queue, Circular Map Queue (map1->map2->map3->map1) & No START_NOW
+    const tenPlayers = [];
+    for (let i = 0; i < 10; i++) {
+      tenPlayers.push(await connectClient(port, `ten-p-${i}`));
+    }
     const queueStartMs = Date.now();
-    forestA.ws.send(JSON.stringify({ type: 'JOIN_QUEUE', name: 'FA', carId: 'pickup-truck', mapId: 'forest' }));
-    alpineB.ws.send(JSON.stringify({ type: 'JOIN_QUEUE', name: 'AB', carId: 'city-bus', mapId: 'alpine' }));
+    for (let i = 0; i < 10; i++) {
+      tenPlayers[i].ws.send(JSON.stringify({
+        type: 'JOIN_QUEUE',
+        name: `P${i + 1}`,
+        carId: 'pickup-truck',
+      }));
+    }
 
-    const [mfA, mfB] = await Promise.all([
-      waitForMsg(forestA.messages, 'MATCH_FOUND'),
-      waitForMsg(alpineB.messages, 'MATCH_FOUND'),
-    ]);
-    const queueElapsedMs = Date.now() - queueStartMs;
-    assert.strictEqual(mfA.roomId, mfB.roomId, 'Clients requesting different maps must match into the same room');
-    assert.strictEqual(mfA.mapId, mfB.mapId, 'Matched clients must receive the same room mapId');
-    assert.strictEqual(mfA.racers.length, 4, 'Remaining 2 seats must be backfilled to MATCH_SIZE=4');
-    assert(queueElapsedMs >= 1600, `Backfill must wait for queueWaitSeconds (~2000ms), got ${queueElapsedMs}ms`);
-    assert(!JSON.stringify(mfA.racers).toLowerCase().includes('bot'), 'Zero bot strings in racers');
-    assert(!JSON.stringify(mfA.racers).includes('reconnectToken'), 'Reconnect tokens never leak in racers[]');
+    // First 8 players fill 2 rooms (4 each) and start immediately without waiting for queueWaitSeconds
+    const first8Matches = await Promise.all(
+      tenPlayers.slice(0, 8).map((c) => waitForMsg(c.messages, 'MATCH_FOUND', 'immediate MATCH_FOUND', 1200))
+    );
+    const immediateElapsedMs = Date.now() - queueStartMs;
+    assert(immediateElapsedMs < 1200, `First 2 rooms must start immediately, took ${immediateElapsedMs}ms`);
 
-    forestA.ws.close();
-    alpineB.ws.close();
+    const room1Ids = new Set(first8Matches.slice(0, 4).map((m) => m.roomId));
+    const room2Ids = new Set(first8Matches.slice(4, 8).map((m) => m.roomId));
+    assert.strictEqual(room1Ids.size, 1, 'Players 1-4 share Room 1');
+    assert.strictEqual(room2Ids.size, 1, 'Players 5-8 share Room 2');
+    assert.notStrictEqual(first8Matches[0].roomId, first8Matches[4].roomId, 'Room 1 and Room 2 are distinct');
+    assert.strictEqual(first8Matches[0].mapId, 'alpine', 'Match 1 uses map1 (alpine)');
+    assert.strictEqual(first8Matches[4].mapId, 'forest', 'Match 2 uses map2 (forest)');
+
+    // Remaining 2 players (9 & 10) cannot force-start with START_NOW
+    tenPlayers[8].ws.send(JSON.stringify({ type: 'START_NOW' }));
+    const startNowErr = await waitForMsg(tenPlayers[8].messages, 'ERROR', 'START_NOW disabled error');
+    assert(startNowErr.message.includes('disabled'), 'START_NOW must be rejected');
+
+    // Remaining 2 players wait for queueWaitSeconds (~2000ms) and backfill with 2 bots on map3 (nightcity)
+    const last2Matches = await Promise.all(
+      tenPlayers.slice(8, 10).map((c) => waitForMsg(c.messages, 'MATCH_FOUND', 'backfilled MATCH_FOUND', 5000))
+    );
+    const backfillElapsedMs = Date.now() - queueStartMs;
+    assert(backfillElapsedMs >= 1600, `Remaining 2 players must wait for queueWaitSeconds (~2000ms), got ${backfillElapsedMs}ms`);
+    assert.strictEqual(last2Matches[0].roomId, last2Matches[1].roomId, 'Players 9-10 share Room 3');
+    assert.strictEqual(last2Matches[0].racers.length, 4, 'Room 3 backfilled to 4 racers');
+    assert.strictEqual(last2Matches[0].mapId, 'nightcity', 'Match 3 uses map3 (nightcity)');
+    assert(!JSON.stringify(last2Matches[0].racers).toLowerCase().includes('bot'), 'Zero bot strings in racers');
+    assert(!JSON.stringify(last2Matches[0].racers).includes('reconnectToken'), 'Reconnect tokens never leak in racers[]');
+
+    for (const c of tenPlayers) c.ws.close();
     await new Promise((r) => setTimeout(r, 150));
-    console.log('✅ PASSED: Cross-map matchmaking & exact bot-backfill timing verified');
+    console.log('✅ PASSED: 10-player queue (2 instant + 1 bot-backfilled), START_NOW disabled & circular map queue verified');
 
     // 3c. Server-Side Progress Validation, Reconnect Recovery & Timeout Results (#2, #4, #5)
     const cheater = await connectClient(port, 'client-cheater');
@@ -231,6 +256,7 @@ async function run() {
     assert(queueAck.yourReconnectToken, 'Owning client receives private reconnectToken');
 
     const matchFound = await waitForMsg(cheater.messages, 'MATCH_FOUND');
+    assert.strictEqual(matchFound.mapId, 'alpine', 'Match 4 wraps circular map queue back to map1 (alpine)');
     const origToken = matchFound.yourReconnectToken;
     const ownedRacer = srv.roomManager.rooms.get(matchFound.roomId).racers.find(r => r.id === matchFound.yourId);
     assert.strictEqual(ownedRacer.userId, account.user.id, 'WebSocket identity comes from the validated token');

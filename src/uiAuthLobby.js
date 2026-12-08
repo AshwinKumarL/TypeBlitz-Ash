@@ -426,7 +426,7 @@ export function buildCarSelectorUI(initialCarId, initialPaintHex, onSelectCar) {
 /**
  * Builds the Quick Match Lobby overlay (no bot labels anywhere).
  */
-export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
+export function buildLobbyOverlay({ onCancel, onRetry }) {
   const overlay = el('div', {
     id: 'lobby-overlay',
     style: {
@@ -501,23 +501,6 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
   }
 
   const btnRow = el('div', { style: { display: 'flex', gap: '12px' } });
-  const startNowBtn = el('button', {
-    textContent: 'START NOW',
-    style: {
-      display: 'none',
-      padding: '12px 28px',
-      borderRadius: '10px',
-      border: 'none',
-      background: 'linear-gradient(135deg, var(--orange) 0%, var(--orange) 55%, #ea580c 100%)',
-      color: '#0b1120',
-      fontFamily: FONT_ORBITRON,
-      fontSize: '14px',
-      fontWeight: '900',
-      cursor: 'pointer',
-      boxShadow: '0 6px 20px rgba(249, 115, 22, 0.4)',
-    },
-    onclick: () => onStartNow && onStartNow(),
-  });
   const retryBtn = el('button', {
     textContent: 'RETRY',
     style: {
@@ -549,7 +532,6 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
     },
     onclick: () => onCancel && onCancel(),
   });
-  btnRow.appendChild(startNowBtn);
   btnRow.appendChild(retryBtn);
   btnRow.appendChild(cancelBtn);
 
@@ -564,7 +546,6 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
     setConnecting: () => {
       errorBanner.style.display = 'none';
       retryBtn.style.display = 'none';
-      startNowBtn.style.display = 'none';
       timerText.style.color = CYAN;
       timerText.textContent = 'Connecting to matchmaking server...';
       slotEls.forEach(s => {
@@ -576,7 +557,6 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
       });
     },
     setError: (msg) => {
-      startNowBtn.style.display = 'none';
       retryBtn.style.display = 'inline-block';
       timerText.style.color = 'var(--danger)';
       timerText.textContent = 'Connection Issue';
@@ -586,7 +566,6 @@ export function buildLobbyOverlay({ onStartNow, onCancel, onRetry }) {
     update: ({ countdown, racers = [] }) => {
       errorBanner.style.display = 'none';
       retryBtn.style.display = 'none';
-      startNowBtn.style.display = 'inline-block';
       timerText.style.color = CYAN;
       timerText.textContent = `Finding racers... 0:0${Math.max(0, countdown)}`;
       for (let i = 0; i < 4; i++) {

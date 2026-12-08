@@ -289,7 +289,9 @@ export function createAppServer({
             roomManager.leaveRoom(ws);
             break;
           case 'START_NOW':
-            roomManager.startNow(ws);
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ type: 'ERROR', message: 'Manual start is disabled.' }));
+            }
             break;
           case 'PLAYER_STATE':
             roomManager.updatePlayerState(ws, msg);

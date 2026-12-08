@@ -33,32 +33,181 @@ function injectResponsiveStyles() {
       scrollbar-width: thin;
       scrollbar-color: rgba(56, 189, 248, 0.35) rgba(6, 11, 25, 0.6);
     }
+    .ttd-navbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      width: 100%;
+      background: linear-gradient(180deg, rgba(6, 11, 25, 0.96) 0%, rgba(11, 20, 40, 0.9) 100%);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 12px 34px rgba(2, 6, 18, 0.65);
+    }
+    .ttd-navbar::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent 0%, var(--blue) 28%, var(--ink) 50%, var(--orange) 72%, transparent 100%);
+      background-size: 200% 100%;
+      animation: ttd-header-sweep 7s linear infinite;
+      pointer-events: none;
+    }
+    @keyframes ttd-header-sweep {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
     .ttd-nav-inner {
-      max-width: 1120px;
+      max-width: 1140px;
       margin: 0 auto;
-      padding: 14px 24px;
-      display: flex;
+      padding: 12px 24px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
       align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .ttd-brand-btn {
+      justify-self: start;
+      display: inline-flex;
+      align-items: center;
+      background: none;
+      border: none;
+      padding: 2px 6px 2px 0;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.18s ease, filter 0.18s ease;
+    }
+    .ttd-brand-btn:hover {
+      transform: translateY(-1px);
+      filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.38));
     }
     .ttd-nav-links {
+      justify-self: center;
       display: flex;
       align-items: center;
-      gap: 18px;
+      gap: 6px;
+      padding: 4px 6px;
+      background: rgba(11, 20, 40, 0.88);
+      border: 1px solid var(--edge);
+      clip-path: polygon(11px 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
+      box-shadow: inset 0 0 16px rgba(56, 189, 248, 0.05);
     }
     .ttd-nav-link {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       color: var(--muted);
-      font-family: ${FONT_ORBITRON};
-      font-size: 12px;
+      background: transparent;
+      border: none;
+      padding: 8px 16px;
+      font-family: var(--font-nav, 'Chakra Petch', 'Saira Condensed', sans-serif);
+      font-size: 14px;
       font-weight: 700;
       letter-spacing: 1.5px;
+      text-transform: uppercase;
       text-decoration: none;
       cursor: pointer;
-      transition: color 0.15s ease;
+      clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+      transition: color 0.16s ease, background 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
     }
-    .ttd-nav-link:hover { color: var(--blue); }
+    .ttd-nav-link::after {
+      content: '';
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 3px;
+      height: 2px;
+      background: var(--blue);
+      transform: scaleX(0);
+      transform-origin: center;
+      transition: transform 0.2s ease;
+    }
+    .ttd-nav-link:hover {
+      color: var(--ink);
+      background: rgba(56, 189, 248, 0.12);
+      transform: translateY(-1px);
+    }
+    .ttd-nav-link:hover::after {
+      transform: scaleX(1);
+    }
+    .ttd-nav-link.is-active {
+      color: #060b19;
+      background: linear-gradient(135deg, #7dd3fc 0%, var(--blue) 100%);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.38);
+    }
+    .ttd-nav-link.is-active::after {
+      display: none;
+    }
+    .ttd-nav-link--accent {
+      color: var(--orange);
+    }
+    .ttd-nav-link--accent::after {
+      background: var(--orange);
+    }
+    .ttd-nav-link--accent:hover {
+      color: #fff7ed;
+      background: rgba(251, 146, 60, 0.16);
+    }
+    .ttd-nav-right {
+      justify-self: end;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+    .ttd-nav-chip {
+      padding: 8px 16px;
+      clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+      background: rgba(11, 20, 40, 0.92);
+      font-size: 13px;
+      font-weight: 700;
+      font-family: var(--font-nav, 'Chakra Petch', 'Saira Condensed', sans-serif);
+      letter-spacing: 0.9px;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    }
+    .ttd-nav-chip--online {
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      color: var(--blue);
+      box-shadow: inset 0 0 12px rgba(56, 189, 248, 0.1);
+      animation: ttd-online-glow 2.8s ease-in-out infinite;
+    }
+    @keyframes ttd-online-glow {
+      0%, 100% { box-shadow: inset 0 0 12px rgba(56, 189, 248, 0.1), 0 0 8px rgba(56, 189, 248, 0.12); }
+      50% { box-shadow: inset 0 0 14px rgba(56, 189, 248, 0.2), 0 0 16px rgba(56, 189, 248, 0.28); }
+    }
+    .ttd-nav-chip--profile {
+      border: 1px solid rgba(251, 146, 60, 0.48);
+      color: var(--ink);
+      cursor: pointer;
+      box-shadow: 0 0 14px rgba(251, 146, 60, 0.12), inset 0 0 10px rgba(56, 189, 248, 0.08);
+    }
+    .ttd-nav-chip--profile:hover {
+      transform: translateY(-1px);
+      background: rgba(20, 32, 60, 0.96);
+      border-color: var(--orange);
+      box-shadow: 0 0 18px rgba(251, 146, 60, 0.28);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ttd-navbar::before, .ttd-nav-chip--online { animation: none !important; }
+    }
+      border-color: rgba(192, 132, 252, 0.8);
+      box-shadow: 0 0 18px rgba(168, 85, 247, 0.34);
+    }
+    .ttd-nav-chip--signout {
+      display: none;
+      padding: 7px 12px;
+      border: 1px solid rgba(248, 113, 113, 0.42);
+      font-size: 10px;
+      color: #fecaca;
+      cursor: pointer;
+    }
+    .ttd-nav-chip--signout:hover {
+      background: rgba(127, 29, 29, 0.45);
+      border-color: rgba(248, 113, 113, 0.75);
+    }
     .ttd-container {
       width: 100%;
       max-width: 1120px;
@@ -189,13 +338,12 @@ function injectResponsiveStyles() {
     .ttd-infinity-icon .inf-base { opacity:.58; }
     .ttd-infinity-icon .inf-lap { stroke-dasharray:8 48; filter:drop-shadow(0 0 3px currentColor); animation:ttd-infinity-dash 3s linear infinite; }
     @keyframes ttd-infinity-dash { to { stroke-dashoffset:-56; } }
-    .ttd-mini-track { position:relative; z-index:1; flex:none; align-self:center; width:min(100%,clamp(292px,72%,var(--track-max-width))); aspect-ratio:2.5 / 1; margin:auto 0; }
+    .ttd-mini-track { position:relative; z-index:1; flex:none; align-self:center; width:min(100%,clamp(310px,78%,400px)); aspect-ratio:2.5 / 1; margin:auto 0; }
     .ttd-mini-track svg { display:block; width:100%; height:100%; overflow:visible; }
-    .ttd-track-glow { fill:none; stroke:var(--orange); stroke-width:28; opacity:.22; filter:blur(5px); }
-    .ttd-track-curb { fill:none; stroke:var(--ink); stroke-width:22; stroke-linecap:round; stroke-linejoin:round; }
-    .ttd-track-curb-stripe { fill:none; stroke:#ef4444; stroke-width:22; stroke-dasharray:9 8; }
-    .ttd-track-road { fill:none; stroke:#35445e; stroke-width:15; stroke-linecap:round; stroke-linejoin:round; }
-    .ttd-track-center { fill:none; stroke:var(--ink); stroke-width:1.4; stroke-dasharray:5 7; opacity:.48; }
+    .ttd-track-glow { fill:none; stroke:var(--orange); stroke-width:32; opacity:.2; filter:blur(5px); }
+    .ttd-track-curb { fill:none; stroke:rgba(120,157,204,.38); stroke-width:22.5; stroke-linecap:round; stroke-linejoin:round; }
+    .ttd-track-road { fill:none; stroke:#2b3a55; stroke-width:20; stroke-linecap:round; stroke-linejoin:round; }
+    .ttd-track-center { fill:none; stroke:var(--ink); stroke-width:1.4; stroke-dasharray:5 7; opacity:.45; }
     .ttd-track-grid rect { stroke:#101827; stroke-width:.5; }
     .ttd-track-dot { stroke:#101827; stroke-width:1.5; filter:drop-shadow(0 0 4px currentColor); }
     @keyframes ttd-live-pulse { 50% { box-shadow:0 0 0 5px rgba(251,146,60,0); } }
@@ -206,26 +354,151 @@ function injectResponsiveStyles() {
       .ttd-infinity-icon .inf-lap { animation:none !important; stroke-dashoffset:0; }
     }
     .ttd-showcase-section { width:100%; margin:0; }
-    .ttd-showcase-card { position:relative; height:400px; border-radius:16px; border:1px solid var(--edge); background:radial-gradient(circle at 50% 55%,color-mix(in srgb,var(--blue) 14%,transparent),rgba(168,85,247,.1) 48%,color-mix(in srgb,var(--bg) 88%,transparent)); box-shadow:0 20px 50px rgba(0,0,0,.45),0 0 28px color-mix(in srgb,var(--blue) 12%,transparent); display:flex; flex-direction:column; padding:12px 16px; }
-    .ttd-showcase-top { display:flex; justify-content:space-between; align-items:center; gap:8px; font:700 10px ${FONT_MONO}; letter-spacing:1.2px; }
-    .ttd-showcase-stage { position:relative; flex:1; min-height:280px; }
-    .ttd-showcase-stage canvas { width:100%; height:100%; display:block; }
-    .ttd-showcase-bottom { display:flex; justify-content:space-between; align-items:center; gap:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,.08); }
-    .ttd-garage-cta {
-      color:#07101e; background:linear-gradient(135deg,#67e8f9,var(--blue)); border:0; cursor:pointer;
-      font-family:${FONT_ORBITRON}; font-weight:900; clip-path:polygon(12px 0,calc(100% - 10px) 0,100% 10px,calc(100% - 12px) 100%,0 100%);
-      box-shadow:0 0 18px rgba(56,189,248,.24); transition:filter .18s ease,transform .18s ease;
+    .ttd-showcase-card {
+      --pit-accent:#38bdf8;
+      --pit-shape:polygon(18px 0,calc(100% - 18px) 0,100% 18px,100% calc(100% - 18px),calc(100% - 18px) 100%,18px 100%,0 calc(100% - 18px),0 18px);
+      position:relative; min-height:400px; isolation:isolate;
+      clip-path:var(--pit-shape);
+      background:linear-gradient(135deg,color-mix(in srgb,var(--pit-accent) 72%,#fff) 0%,rgba(120,157,204,.28) 46%,rgba(251,146,60,.55) 100%);
+      display:flex; flex-direction:column; padding:18px 24px 20px; overflow:hidden;
+      filter:drop-shadow(0 20px 44px rgba(0,0,0,.55));
+      transition:background .25s ease,filter .25s ease;
     }
-    .ttd-garage-cta:hover { filter:brightness(1.1); transform:translateY(-2px); }
+    .ttd-showcase-card::before {
+      content:''; position:absolute; inset:1.5px; z-index:-1;
+      clip-path:var(--pit-shape);
+      backdrop-filter:blur(10px);
+      background:
+        radial-gradient(ellipse 60% 52% at 58% 52%,color-mix(in srgb,var(--pit-accent) 18%,rgba(52,211,153,.09)) 0%,rgba(12,34,54,.5) 46%,transparent 78%),
+        radial-gradient(ellipse 48% 42% at 18% 24%,rgba(56,189,248,.12) 0%,transparent 70%),
+        radial-gradient(ellipse 46% 40% at 86% 80%,rgba(52,211,153,.08) 0%,transparent 72%),
+        linear-gradient(155deg,rgba(9,24,42,.86) 0%,rgba(8,30,42,.82) 48%,rgba(5,12,24,.92) 100%);
+    }
+    .ttd-showcase-card::after { display:none; }
+    .ttd-showcase-card.is-nitro {
+      background:linear-gradient(135deg,#ff5500 0%,#fb923c 48%,#facc15 100%);
+      filter:drop-shadow(0 20px 48px rgba(255,85,0,.34));
+    }
+    .ttd-showcase-top { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; font:700 10px ${FONT_MONO}; letter-spacing:1.2px; z-index:2; }
+    .ttd-pit-live-group { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+    .ttd-pit-live-pill {
+      display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:999px;
+      background:rgba(40,12,20,.88); border:1px solid rgba(239,68,68,.72);
+      color:#fecaca; font:800 10px ${FONT_ORBITRON}; letter-spacing:1.2px;
+      box-shadow:0 0 14px rgba(239,68,68,.28);
+    }
+    .ttd-pit-live-pill i { width:6px; height:6px; border-radius:50%; background:#ef4444; box-shadow:0 0 8px #ef4444; }
+    .ttd-pit-orbit-tag {
+      padding:3px 10px;
+      border-left:1px solid rgba(148,163,184,.4); border-right:1px solid rgba(148,163,184,.4);
+      border-radius:4px; color:rgba(174,189,210,.88); font:700 10px ${FONT_MONO}; letter-spacing:1px;
+    }
+    .ttd-pit-pill {
+      padding:6px 16px; border-radius:999px;
+      background:linear-gradient(135deg,rgba(13,24,48,.92),rgba(32,20,56,.92));
+      border:1px solid rgba(56,189,248,.52);
+      font:800 11px ${FONT_ORBITRON}; letter-spacing:1.2px; color:#e0f2fe;
+      box-shadow:0 0 20px rgba(56,189,248,.22),inset 0 1px 0 rgba(255,255,255,.14);
+    }
+    .ttd-showcase-stage { position:relative; height:320px; width:100%; }
+    .ttd-showcase-stage canvas { width:100%; height:100%; display:block; }
+    .ttd-speedo-widget {
+      position:absolute; left:8px; top:50%; transform:translateY(-50%);
+      width:200px; padding:14px 14px 12px; border-radius:14px;
+      background:radial-gradient(circle at 25% 18%,rgba(56,189,248,.24) 0%,rgba(11,20,40,.92) 72%);
+      border:1px solid rgba(56,189,248,.55);
+      box-shadow:0 16px 38px rgba(0,0,0,.55),0 0 24px rgba(56,189,248,.18),inset 0 0 18px rgba(56,189,248,.1);
+      backdrop-filter:blur(12px);
+      display:flex; flex-direction:column; align-items:center; gap:6px;
+      z-index:3; pointer-events:none;
+      transition:border-color .22s ease,box-shadow .22s ease,transform .22s ease;
+    }
+    .ttd-speedo-widget.is-nitro {
+      border-color:rgba(255,115,0,.92);
+      box-shadow:0 16px 40px rgba(0,0,0,.6),0 0 34px rgba(255,90,0,.55),0 0 18px rgba(250,204,21,.35) inset;
+      transform:translateY(-50%) scale(1.03);
+    }
+    .ttd-speedo-header {
+      width:100%; display:flex; justify-content:space-between; align-items:center;
+      font:700 9px ${FONT_MONO}; letter-spacing:1.2px; color:#94a3b8;
+    }
+    .ttd-speedo-status {
+      padding:2px 6px; border-radius:4px;
+      background:rgba(34,211,238,.14); border:1px solid rgba(34,211,238,.35);
+      color:#22d3ee; font:800 8px ${FONT_ORBITRON}; letter-spacing:1px;
+      transition:all .18s ease;
+    }
+    .ttd-speedo-widget.is-nitro .ttd-speedo-status {
+      background:rgba(255,90,0,.28); border-color:#facc15; color:#fde047;
+      box-shadow:0 0 12px rgba(255,115,0,.65);
+    }
+    .ttd-speedo-svg { width:156px; height:124px; overflow:visible; }
+    .ttd-speedo-arc-bg { fill:none; stroke:rgba(148,163,184,.18); stroke-width:10; stroke-linecap:round; }
+    .ttd-speedo-arc-fill {
+      fill:none; stroke:url(#ttd-speedo-grad-idle); stroke-width:10; stroke-linecap:round;
+      filter:drop-shadow(0 0 6px rgba(34,211,238,.55));
+      transition:filter .18s ease;
+    }
+    .ttd-speedo-widget.is-nitro .ttd-speedo-arc-fill {
+      stroke:url(#ttd-speedo-grad-nitro);
+      filter:drop-shadow(0 0 12px rgba(255,102,0,.95));
+    }
+    .ttd-speedo-needle {
+      stroke:#38bdf8; stroke-width:3; stroke-linecap:round;
+      filter:drop-shadow(0 0 6px rgba(56,189,248,.9));
+      transition:stroke .16s ease,filter .16s ease;
+    }
+    .ttd-speedo-widget.is-nitro .ttd-speedo-needle {
+      stroke:#fde047;
+      filter:drop-shadow(0 0 12px rgba(255,115,0,1));
+    }
+    .ttd-speedo-readout {
+      display:flex; align-items:baseline; gap:5px; margin-top:-12px;
+    }
+    .ttd-speedo-val {
+      font:900 28px ${FONT_ORBITRON}; color:#f8fafc; letter-spacing:1px;
+      text-shadow:0 0 14px rgba(34,211,238,.45);
+      font-variant-numeric:tabular-nums;
+      transition:color .16s ease,text-shadow .16s ease;
+    }
+    .ttd-speedo-widget.is-nitro .ttd-speedo-val {
+      color:#fef08a;
+      text-shadow:0 0 20px rgba(255,102,0,.95);
+    }
+    .ttd-speedo-unit {
+      font:700 10px ${FONT_MONO}; color:#94a3b8; letter-spacing:1px;
+    }
+    .ttd-showcase-stage canvas { width:100%; height:100%; display:block; }
+    .ttd-showcase-bottom { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding-top:4px; z-index:2; }
+    .ttd-nitro-btn {
+      color:#fff7ed; background:linear-gradient(180deg,rgba(194,65,12,.92) 0%,rgba(124,45,18,.95) 100%);
+      border:1.5px solid rgba(251,146,60,.85); border-radius:999px; padding:10px 26px; cursor:pointer;
+      font-family:${FONT_ORBITRON}; font-size:12px; font-weight:900; letter-spacing:1.6px;
+      box-shadow:0 0 24px rgba(249,115,22,.52),inset 0 0 12px rgba(250,204,21,.28);
+      text-shadow:0 1px 4px rgba(0,0,0,.65); transition:all .16s ease;
+    }
+    .ttd-nitro-btn:hover { filter:brightness(1.15); transform:translateY(-2px) scale(1.03); box-shadow:0 0 34px rgba(251,146,60,.82),inset 0 0 14px rgba(250,204,21,.4); }
+    .ttd-nitro-btn:active { transform:scale(0.97); }
+    .ttd-garage-cta {
+      color:#e0f2fe; background:linear-gradient(135deg,rgba(14,38,76,.92),rgba(11,25,52,.94));
+      border:1.5px solid rgba(56,189,248,.78); border-radius:8px; cursor:pointer;
+      font-family:${FONT_ORBITRON}; font-weight:800;
+      box-shadow:0 0 20px rgba(56,189,248,.28),inset 0 0 14px rgba(56,189,248,.16);
+      transition:all .18s ease;
+    }
+    .ttd-garage-cta:hover { filter:brightness(1.14); transform:translateY(-2px); box-shadow:0 0 28px rgba(56,189,248,.48),inset 0 0 16px rgba(56,189,248,.24); }
     @media (max-width:960px) { .ttd-mode-grid { grid-template-columns:1fr 1fr; grid-template-rows:auto; } }
     @media (max-width:760px) {
       .ttd-mode-grid { grid-template-columns:1fr; grid-template-rows:none; }
       .ttd-mode-card.ttd-mode-card-quick { grid-row:auto; min-height:0; }
       .ttd-mode-card { padding:22px 20px; }
-      .ttd-showcase-card { height:260px; }
-      .ttd-showcase-stage { min-height:175px; }
+      .ttd-showcase-stage { height:240px; }
+      .ttd-speedo-widget { width:142px; padding:10px; left:4px; }
+      .ttd-speedo-svg { width:112px; height:90px; }
+      .ttd-speedo-val { font-size:21px; }
     }
     @media (max-width: 960px) {
+      .ttd-nav-inner { display: flex; flex-wrap: wrap; justify-content: space-between; }
       .ttd-hero-grid {
         grid-template-columns: 1fr;
         min-height: auto;
@@ -238,8 +511,9 @@ function injectResponsiveStyles() {
       }
     }
     @media (max-width: 640px) {
-      .ttd-nav-inner { padding: 12px 16px; }
-      .ttd-nav-links { gap: 12px; }
+      .ttd-nav-inner { padding: 10px 14px; gap: 10px; }
+      .ttd-nav-links { width: 100%; justify-content: space-between; gap: 2px; overflow-x: auto; }
+      .ttd-nav-link { padding: 6px 10px; font-size: 10px; letter-spacing: 1px; }
       .ttd-container { padding: 18px 16px 48px; gap: 32px; }
       .ttd-stats-grid { grid-template-columns: 1fr; }
       .ttd-garage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -266,7 +540,8 @@ function injectResponsiveStyles() {
       }
       #hud-bottom-right {
         bottom: 112px !important;
-        right: 10px !important;
+        left: 10px !important;
+        right: auto !important;
         padding: 8px 14px !important;
         min-width: 96px !important;
       }
@@ -297,6 +572,7 @@ export function buildHomeOverlay({
   onOpenAuth,
   onLogout,
   onOpenGarage,
+  onTestNitro,
   onSelectCar,
   onSelectMap,
 }) {
@@ -304,7 +580,7 @@ export function buildHomeOverlay({
 
   let selectedCarId = initialCarId || CAR_SUMMARY_LIST[0].id;
   let selectedPaintHex = initialPaintHex ?? CAR_SUMMARY_LIST[0].defaultColor;
-  let selectedMapId = initialMapId || 'nightcity';
+  let selectedMapId = initialMapId || 'forest';
 
   const overlay = el('div', {
     id: 'menu-overlay',
@@ -312,7 +588,7 @@ export function buildHomeOverlay({
       position: 'absolute',
       inset: '0',
       background:
-        'radial-gradient(ellipse at 25% 15%, rgba(21, 35, 72, 0.92) 0%, rgba(6, 11, 25, 0.96) 55%, rgba(4, 7, 17, 0.99) 100%)',
+        'radial-gradient(ellipse at 50% 25%, rgba(11, 20, 40, 0.32) 0%, rgba(6, 11, 25, 0.52) 55%, rgba(4, 7, 17, 0.68) 100%)',
       display: 'flex',
       flexDirection: 'column',
       overflowY: 'auto',
@@ -325,35 +601,14 @@ export function buildHomeOverlay({
   // 1. Compact Top Navigation Bar
   // -------------------------------------------------------------------------
   const navbar = el('header', {
-    style: {
-      position: 'sticky',
-      top: '0',
-      zIndex: '20',
-      width: '100%',
-      background: 'rgba(6, 11, 25, 0.86)',
-      backdropFilter: 'blur(14px)',
-      borderBottom: '1px solid rgba(56, 189, 248, 0.16)',
-    },
+    className: 'ttd-navbar',
   });
 
   const navInner = el('div', { className: 'ttd-nav-inner' });
 
-  const brandBox = el('div', {
-    style: { display: 'flex', alignItems: 'center', gap: '10px' },
-  }, [
-    el('span', {
-      textContent: 'TYPE TO DRIVE',
-      style: {
-        fontFamily: FONT_ORBITRON,
-        fontSize: '18px',
-        fontWeight: '900',
-        letterSpacing: '2.5px',
-        background: 'linear-gradient(135deg, #ffffff 20%, var(--blue) 70%, #a855f7 100%)',
-        WebkitBackgroundClip: 'text',
-        WebkitTextFillColor: 'transparent',
-      },
-    }),
-  ]);
+  let heroSection;
+  let progressSection;
+  let showcaseSection;
 
   const scrollToSection = (targetEl) => {
     if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
@@ -362,88 +617,107 @@ export function buildHomeOverlay({
     }
   };
 
-  let heroSection;
-  let progressSection;
-  let showcaseSection;
-
-  const navLinks = el('nav', { className: 'ttd-nav-links' }, [
-    el('button', {
-      textContent: 'PLAY',
-      className: 'ttd-nav-link',
-      style: { background: 'none', border: 'none', padding: '4px 0' },
-      onclick: () => scrollToSection(heroSection),
-    }),
-    el('button', {
-      textContent: 'PROGRESS',
-      className: 'ttd-nav-link',
-      style: { background: 'none', border: 'none', padding: '4px 0' },
-      onclick: () => scrollToSection(progressSection),
-    }),
-    el('button', {
-      id: 'btn-nav-typing-test',
-      textContent: 'TYPING TEST',
-      className: 'ttd-nav-link',
-      style: { background: 'none', border: 'none', padding: '4px 0' },
-      onclick: () => onOpenTypingTest && onOpenTypingTest(),
-    }),
-    el('button', {
-      id: 'btn-nav-garage',
-      textContent: 'GARAGE',
-      className: 'ttd-nav-link',
-      style: { background: 'none', border: 'none', padding: '4px 0' },
-      onclick: () => scrollToSection(showcaseSection),
-    }),
+  const brandBox = el('button', {
+    className: 'ttd-brand-btn',
+    onclick: () => scrollToSection(heroSection),
+  }, [
+    el('span', {
+      style: { display: 'flex', flexDirection: 'column', lineHeight: '1.05', gap: '3px' },
+    }, [
+      el('span', {
+        style: {
+          fontFamily: FONT_ORBITRON,
+          fontSize: '22px',
+          fontWeight: '900',
+          fontStyle: 'italic',
+          letterSpacing: '2px',
+          display: 'inline-flex',
+          alignItems: 'baseline',
+        },
+      }, [
+        el('span', {
+          textContent: 'TYPE',
+          style: { color: 'var(--blue)', textShadow: '0 0 16px rgba(56, 189, 248, 0.45)' },
+        }),
+        el('span', {
+          textContent: 'DRIVE',
+          style: { color: 'var(--ink)' },
+        }),
+      ]),
+      el('span', {
+        textContent: 'THE FASTER YOU TYPE, THE FASTER YOU GO',
+        style: {
+          fontFamily: "var(--font-nav, 'Chakra Petch', sans-serif)",
+          fontSize: '10.5px',
+          fontWeight: '700',
+          letterSpacing: '1.5px',
+          color: 'var(--muted)',
+        },
+      }),
+    ]),
   ]);
 
-  const navRight = el('div', {
-    style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
+  const navButtons = [];
+  const setActiveNav = (activeBtn) => {
+    navButtons.forEach(btn => btn.classList.toggle('is-active', btn === activeBtn));
+  };
+
+  const btnNavPlay = el('button', {
+    textContent: 'PLAY',
+    className: 'ttd-nav-link is-active',
+    onclick: () => {
+      setActiveNav(btnNavPlay);
+      scrollToSection(heroSection);
+    },
   });
+  const btnNavProgress = el('button', {
+    textContent: 'PROGRESS',
+    className: 'ttd-nav-link',
+    onclick: () => {
+      setActiveNav(btnNavProgress);
+      scrollToSection(progressSection);
+    },
+  });
+  const btnNavTypingTest = el('button', {
+    id: 'btn-nav-typing-test',
+    textContent: 'TYPING TEST',
+    className: 'ttd-nav-link ttd-nav-link--accent',
+    onclick: () => onOpenTypingTest && onOpenTypingTest(),
+  });
+  const btnNavGarage = el('button', {
+    id: 'btn-nav-garage',
+    textContent: 'GARAGE',
+    className: 'ttd-nav-link',
+    onclick: () => {
+      setActiveNav(btnNavGarage);
+      scrollToSection(showcaseSection);
+    },
+  });
+  navButtons.push(btnNavPlay, btnNavProgress, btnNavGarage);
+
+  const navLinks = el('nav', { className: 'ttd-nav-links' }, [
+    btnNavPlay,
+    btnNavProgress,
+    btnNavTypingTest,
+    btnNavGarage,
+  ]);
+
+  const navRight = el('div', { className: 'ttd-nav-right' });
 
   const onlineBadgeEl = el('div', {
-    textContent: '≡ƒƒó 1 Online',
-    style: {
-      padding: '7px 12px',
-      borderRadius: '999px',
-      background: 'rgba(13, 22, 44, 0.9)',
-      border: '1px solid rgba(56, 189, 248, 0.3)',
-      fontSize: '11px',
-      fontWeight: '700',
-      color: 'var(--blue)',
-      fontFamily: FONT_MONO,
-    },
+    className: 'ttd-nav-chip ttd-nav-chip--online',
+    textContent: '● 1 ONLINE',
   });
 
   const profilePillEl = el('button', {
-    textContent: '≡ƒæñ Guest (Switch / Account)',
-    style: {
-      padding: '7px 14px',
-      borderRadius: '999px',
-      background: 'rgba(13, 22, 44, 0.9)',
-      border: '1px solid rgba(168, 85, 247, 0.45)',
-      fontSize: '11px',
-      fontWeight: '700',
-      color: 'var(--ink)',
-      fontFamily: FONT_MONO,
-      cursor: 'pointer',
-      boxShadow: '0 0 12px rgba(168, 85, 247, 0.18)',
-    },
+    className: 'ttd-nav-chip ttd-nav-chip--profile',
+    textContent: 'Guest (Switch / Account)',
     onclick: () => onOpenAuth && onOpenAuth(),
   });
 
   const signOutBtnEl = el('button', {
+    className: 'ttd-nav-chip ttd-nav-chip--signout',
     textContent: 'SIGN OUT',
-    style: {
-      display: 'none',
-      padding: '7px 11px',
-      borderRadius: '999px',
-      background: 'rgba(13, 22, 44, 0.9)',
-      border: '1px solid rgba(248, 113, 113, 0.4)',
-      fontSize: '10px',
-      fontWeight: '700',
-      color: '#fecaca',
-      fontFamily: FONT_MONO,
-      cursor: 'pointer',
-    },
     onclick: () => onLogout && onLogout(),
   });
 
@@ -465,9 +739,48 @@ export function buildHomeOverlay({
   // -------------------------------------------------------------------------
   heroSection = el('section', { id: 'hero-section', className: 'ttd-mode-section' });
   const modeIntro = el('div', { className: 'ttd-mode-intro' }, [
-    el('div', { textContent: 'TYPE TO DRIVE • RACE MODES', style: { alignSelf: 'flex-start', padding: '5px 12px', borderRadius: '999px', background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.38)', color: 'var(--blue)', fontFamily: FONT_MONO, fontSize: '11px', fontWeight: '700', letterSpacing: '1.5px' } }),
-    el('h1', { textContent: 'CHOOSE YOUR RACE MODE', style: { fontFamily: FONT_ORBITRON, fontSize: 'clamp(32px, 4.6vw, 54px)', fontWeight: '900', lineHeight: '1.08', letterSpacing: '2px', margin: '0', color: 'var(--ink)' } }),
-    el('p', { textContent: 'Pick a mode and race a randomly assigned track. Clean typing streaks fire Nitro Boosts—typos cost you speed.', style: { fontFamily: FONT_MONO, fontSize: '18px', lineHeight: '1.7', color: 'var(--muted)', margin: '0', maxWidth: '620px' } }),
+    el('div', {
+      textContent: 'TYPEDRIVE • RACE MODES',
+      style: {
+        alignSelf: 'flex-start',
+        padding: '6px 14px',
+        clipPath: 'polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%)',
+        background: 'rgba(11, 20, 40, 0.9)',
+        border: '1px solid rgba(56, 189, 248, 0.42)',
+        color: 'var(--blue)',
+        fontFamily: "var(--font-nav, 'Chakra Petch', sans-serif)",
+        fontSize: '12px',
+        fontWeight: '700',
+        letterSpacing: '1.6px',
+      },
+    }),
+    el('h1', {
+      style: {
+        fontFamily: FONT_ORBITRON,
+        fontSize: 'clamp(32px, 4.6vw, 52px)',
+        fontWeight: '900',
+        fontStyle: 'italic',
+        lineHeight: '1.08',
+        letterSpacing: '2px',
+        margin: '0',
+        color: 'var(--ink)',
+      },
+    }, [
+      el('span', { textContent: 'CHOOSE YOUR ', style: { color: 'var(--ink)' } }),
+      el('span', { textContent: 'RACE MODE', style: { color: 'var(--blue)', textShadow: '0 0 18px rgba(56, 189, 248, 0.4)' } }),
+    ]),
+    el('p', {
+      textContent: 'Pick a mode and race a randomly assigned track. Clean typing streaks fire Nitro Boosts—typos cost you speed.',
+      style: {
+        fontFamily: "var(--font-nav, 'Chakra Petch', sans-serif)",
+        fontSize: '17px',
+        fontWeight: '600',
+        lineHeight: '1.6',
+        color: 'var(--muted)',
+        margin: '0',
+        maxWidth: '640px',
+      },
+    }),
   ]);
   const makeQuickTrack = () => {
     const ns = 'http://www.w3.org/2000/svg';
@@ -480,7 +793,7 @@ export function buildHomeOverlay({
     const svg = svgEl('svg', { viewBox: '0 0 350 140', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
     const route = svgEl('path', { d, fill: 'none', stroke: 'none' });
     svg.appendChild(route);
-    for (const className of ['ttd-track-glow', 'ttd-track-curb', 'ttd-track-curb-stripe', 'ttd-track-road', 'ttd-track-center']) {
+    for (const className of ['ttd-track-glow', 'ttd-track-curb', 'ttd-track-road', 'ttd-track-center']) {
       svg.appendChild(svgEl('path', { d, class: className }));
     }
 
@@ -488,7 +801,7 @@ export function buildHomeOverlay({
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 6; col++) {
         grid.appendChild(svgEl('rect', {
-          x: 218 + col * 6, y: 3 + row * 6, width: 6, height: 6,
+          x: 218 + col * 6, y: 1 + row * 8, width: 6, height: 8,
           fill: (row + col) % 2 ? '#111827' : 'var(--ink)',
         }));
       }
@@ -567,15 +880,214 @@ export function buildHomeOverlay({
 
   showcaseSection = el('section', { id: 'garage-preview-section', className: 'ttd-showcase-section' });
   const previewCanvas = el('canvas', { id: 'hero-preview-canvas' });
-  const showcaseCarTitleEl = el('div', { textContent: CAR_SUMMARY_LIST[0].name, style: { fontFamily: FONT_ORBITRON, fontSize: '15px', fontWeight: '700', color: 'var(--ink)' } });
-  const showcaseCarCategoryEl = el('div', { textContent: CAR_SUMMARY_LIST[0].category, style: { fontFamily: FONT_MONO, fontSize: '11px', color: 'var(--muted)' } });
-  const trackNames = { nightcity: 'NIGHT CITY', forest: 'REDWOOD', alpine: 'ALPINE PASS' };
-  const trackNameEl = el('span', { textContent: `TRACK: ${trackNames[selectedMapId] || 'RANDOMIZED'}`, style: { color: '#c084fc' } });
-  showcaseSection.appendChild(el('div', { className: 'ttd-showcase-card' }, [
-    el('div', { className: 'ttd-showcase-top' }, [el('span', { textContent: 'LIVE 3D PREVIEW', style: { color: 'var(--blue)' } }), trackNameEl]),
-    el('div', { className: 'ttd-showcase-stage' }, [previewCanvas]),
-    el('div', { className: 'ttd-showcase-bottom' }, [el('div', {}, [showcaseCarTitleEl, showcaseCarCategoryEl]), el('button', { id: 'btn-hero-open-garage', textContent: '🎨 CUSTOMIZE CAR', className: 'ttd-garage-cta', style: { fontSize: '11px', letterSpacing: '1px', padding: '10px 20px' }, onclick: () => onOpenGarage && onOpenGarage() })]),
+  const showcaseCard = el('div', { className: 'ttd-showcase-card' });
+
+  const trackMeta = {
+    nightcity: { label: '🌆 NIGHT CITY', border: 'rgba(56, 189, 248, 0.45)', color: '#7dd3fc' },
+    forest: { label: '🌲 REDWOOD FOREST', border: 'rgba(16, 185, 129, 0.45)', color: '#6ee7b7' },
+    alpine: { label: '🏔️ ALPINE PASS', border: 'rgba(192, 132, 252, 0.45)', color: '#d8b4fe' },
+  };
+  const trackNameEl = el('span', {
+    className: 'ttd-pit-pill',
+    textContent: trackMeta[selectedMapId]?.label || '🏁 TRACK',
+    style: {
+      borderColor: trackMeta[selectedMapId]?.border || 'rgba(192,132,252,0.45)',
+      color: trackMeta[selectedMapId]?.color || '#d8b4fe',
+    },
+  });
+
+  let nitroCardTimeout = null;
+  let speedoRaf = null;
+  let currentSpeed = 0;
+  let targetSpeed = 0;
+
+  // Cyber-HUD Speedometer SVG Widget (dials up & glows on Nitro)
+  const SPEEDO_MAX = 260;
+  const SPEEDO_CX = 80;
+  const SPEEDO_CY = 76;
+  const SPEEDO_R = 58;
+  const START_DEG = 135;
+  const SWEEP_DEG = 270;
+
+  const polarToXY = (deg, r) => {
+    const rad = (deg * Math.PI) / 180;
+    return [SPEEDO_CX + r * Math.cos(rad), SPEEDO_CY + r * Math.sin(rad)];
+  };
+  const describeArc = (startDeg, endDeg, r) => {
+    const [sx, sy] = polarToXY(startDeg, r);
+    const [ex, ey] = polarToXY(endDeg, r);
+    const largeArc = endDeg - startDeg <= 180 ? '0' : '1';
+    return `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+  };
+
+  const svgNs = 'http://www.w3.org/2000/svg';
+  const makeSvg = (tag, attrs = {}) => {
+    const node = document.createElementNS(svgNs, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  };
+
+  const speedoSvg = makeSvg('svg', { viewBox: '0 0 160 132', class: 'ttd-speedo-svg', 'aria-hidden': 'true' });
+  const defs = makeSvg('defs');
+  const gradIdle = makeSvg('linearGradient', { id: 'ttd-speedo-grad-idle', x1: '0%', y1: '100%', x2: '100%', y2: '0%' });
+  gradIdle.appendChild(makeSvg('stop', { offset: '0%', 'stop-color': '#22d3ee' }));
+  gradIdle.appendChild(makeSvg('stop', { offset: '100%', 'stop-color': '#a855f7' }));
+  const gradNitro = makeSvg('linearGradient', { id: 'ttd-speedo-grad-nitro', x1: '0%', y1: '100%', x2: '100%', y2: '0%' });
+  gradNitro.appendChild(makeSvg('stop', { offset: '0%', 'stop-color': '#ff4500' }));
+  gradNitro.appendChild(makeSvg('stop', { offset: '60%', 'stop-color': '#f97316' }));
+  gradNitro.appendChild(makeSvg('stop', { offset: '100%', 'stop-color': '#fde047' }));
+  defs.appendChild(gradIdle);
+  defs.appendChild(gradNitro);
+  speedoSvg.appendChild(defs);
+
+  const fullArcD = describeArc(START_DEG, START_DEG + SWEEP_DEG, SPEEDO_R);
+  const arcBg = makeSvg('path', { d: fullArcD, class: 'ttd-speedo-arc-bg' });
+  const arcLength = Math.PI * SPEEDO_R * (SWEEP_DEG / 180);
+  const arcFill = makeSvg('path', {
+    d: fullArcD,
+    class: 'ttd-speedo-arc-fill',
+    'stroke-dasharray': `${arcLength.toFixed(1)}`,
+    'stroke-dashoffset': `${arcLength.toFixed(1)}`,
+  });
+  speedoSvg.appendChild(arcBg);
+  speedoSvg.appendChild(arcFill);
+
+  // Tick marks around the gauge
+  for (let i = 0; i <= 10; i++) {
+    const deg = START_DEG + (SWEEP_DEG * i) / 10;
+    const [x1, y1] = polarToXY(deg, SPEEDO_R - 11);
+    const [x2, y2] = polarToXY(deg, SPEEDO_R - 6);
+    speedoSvg.appendChild(makeSvg('line', {
+      x1: x1.toFixed(1), y1: y1.toFixed(1),
+      x2: x2.toFixed(1), y2: y2.toFixed(1),
+      stroke: i >= 8 ? 'rgba(249, 115, 22, 0.7)' : 'rgba(148, 163, 184, 0.45)',
+      'stroke-width': i % 2 === 0 ? '2' : '1.2',
+      'stroke-linecap': 'round',
+    }));
+  }
+
+  const [initNx, initNy] = polarToXY(START_DEG, SPEEDO_R - 14);
+  const speedoNeedle = makeSvg('line', {
+    x1: SPEEDO_CX, y1: SPEEDO_CY,
+    x2: initNx.toFixed(1), y2: initNy.toFixed(1),
+    class: 'ttd-speedo-needle',
+  });
+  const speedoPivot = makeSvg('circle', {
+    cx: SPEEDO_CX, cy: SPEEDO_CY, r: 5,
+    fill: '#0f172a', stroke: '#38bdf8', 'stroke-width': 2.5,
+  });
+  speedoSvg.appendChild(speedoNeedle);
+  speedoSvg.appendChild(speedoPivot);
+
+  const speedoStatusEl = el('span', { className: 'ttd-speedo-status', textContent: 'READY' });
+  const speedoValEl = el('span', { className: 'ttd-speedo-val', textContent: '0' });
+
+  const speedoWidget = el('div', { className: 'ttd-speedo-widget' }, [
+    el('div', { className: 'ttd-speedo-header' }, [
+      el('span', { textContent: 'SPEEDOMETER' }),
+      speedoStatusEl,
+    ]),
+    speedoSvg,
+    el('div', { className: 'ttd-speedo-readout' }, [
+      speedoValEl,
+      el('span', { className: 'ttd-speedo-unit', textContent: 'KM/H' }),
+    ]),
+  ]);
+
+  const renderSpeedo = (kmh) => {
+    const clamped = Math.max(0, Math.min(SPEEDO_MAX, kmh));
+    const ratio = clamped / SPEEDO_MAX;
+    const offset = arcLength * (1 - ratio);
+    arcFill.setAttribute('stroke-dashoffset', offset.toFixed(1));
+    const needleDeg = START_DEG + SWEEP_DEG * ratio;
+    const [nx, ny] = polarToXY(needleDeg, SPEEDO_R - 14);
+    speedoNeedle.setAttribute('x2', nx.toFixed(1));
+    speedoNeedle.setAttribute('y2', ny.toFixed(1));
+    speedoValEl.textContent = String(Math.round(clamped));
+  };
+
+  const stepSpeedo = () => {
+    const diff = targetSpeed - currentSpeed;
+    const rate = targetSpeed > currentSpeed ? 0.16 : 0.065;
+    currentSpeed += diff * rate;
+    if (Math.abs(diff) < 0.4) currentSpeed = targetSpeed;
+
+    // Slight realistic rev flutter when at peak nitro
+    const jitter = targetSpeed > 200 ? (Math.sin(performance.now() * 0.045) * 2.5) : 0;
+    renderSpeedo(currentSpeed + jitter);
+
+    if (Math.abs(targetSpeed - currentSpeed) > 0.3 || targetSpeed > 0) {
+      speedoRaf = requestAnimationFrame(stepSpeedo);
+    } else {
+      speedoRaf = null;
+      renderSpeedo(0);
+    }
+  };
+
+  showcaseCard.appendChild(el('div', { className: 'ttd-showcase-top' }, [
+    el('div', { className: 'ttd-pit-live-group' }, [
+      el('span', { className: 'ttd-pit-live-pill' }, [el('i'), document.createTextNode('LIVE 3D')]),
+      el('span', { className: 'ttd-pit-orbit-tag', textContent: 'VIEW: 360° ORBIT' }),
+    ]),
   ]));
+  showcaseCard.appendChild(el('div', { className: 'ttd-showcase-stage' }, [speedoWidget, previewCanvas]));
+  showcaseCard.appendChild(el('div', { className: 'ttd-showcase-bottom' }, [
+    el('button', {
+      id: 'btn-hero-test-nitro',
+      type: 'button',
+      textContent: '🔥 NITRO',
+      className: 'ttd-nitro-btn',
+      onclick: () => {
+        if (onTestNitro) onTestNitro();
+        showcaseCard.style.setProperty('--pit-accent', '#ff4500');
+        showcaseCard.classList.add('is-nitro');
+        speedoWidget.classList.add('is-nitro');
+        speedoStatusEl.textContent = 'NITRO MAX';
+        targetSpeed = 248;
+        if (!speedoRaf && typeof requestAnimationFrame === 'function') {
+          speedoRaf = requestAnimationFrame(stepSpeedo);
+        }
+        clearTimeout(nitroCardTimeout);
+        nitroCardTimeout = setTimeout(() => {
+          showcaseCard.classList.remove('is-nitro');
+          speedoWidget.classList.remove('is-nitro');
+          speedoStatusEl.textContent = 'READY';
+          targetSpeed = 0;
+          syncCarDisplay();
+        }, 1600);
+      },
+    }),
+    el('div', {
+      style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
+    }, [
+      el('button', {
+        id: 'btn-hero-randomize',
+        type: 'button',
+        textContent: '🎲 RANDOMIZE',
+        className: 'ttd-garage-cta',
+        style: { fontSize: '11px', letterSpacing: '1px', padding: '10px 18px' },
+        onclick: () => {
+          const otherCars = CAR_SUMMARY_LIST.filter(c => c.id !== selectedCarId);
+          const carPool = otherCars.length > 0 ? otherCars : CAR_SUMMARY_LIST;
+          const randomCar = carPool[Math.floor(Math.random() * carPool.length)] || CAR_SUMMARY_LIST[0];
+          const randomPaint = PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)] || PAINT_PALETTE[0];
+          selectedCarId = randomCar.id;
+          selectedPaintHex = randomPaint.hex;
+          syncCarDisplay();
+          if (onSelectCar) onSelectCar(selectedCarId, selectedPaintHex);
+        },
+      }),
+      el('button', {
+        id: 'btn-hero-open-garage',
+        type: 'button',
+        textContent: '🎨 CUSTOMIZE CAR',
+        className: 'ttd-garage-cta',
+        style: { fontSize: '11px', letterSpacing: '1px', padding: '10px 22px' },
+        onclick: () => onOpenGarage && onOpenGarage(),
+      }),
+    ]),
+  ]));
+  showcaseSection.appendChild(showcaseCard);
   bodyContainer.insertBefore(showcaseSection, heroSection);
   // 3. Player Progress & Recent Races Section (Real Data Only)
   // -------------------------------------------------------------------------
@@ -683,8 +1195,9 @@ export function buildHomeOverlay({
 
   const syncCarDisplay = () => {
     const activeCar = CAR_SUMMARY_LIST.find(c => c.id === selectedCarId) || CAR_SUMMARY_LIST[0];
-    showcaseCarTitleEl.textContent = activeCar.name;
-    showcaseCarCategoryEl.textContent = activeCar.category;
+    const activeHex = typeof selectedPaintHex === 'number' ? selectedPaintHex : activeCar.defaultColor;
+    const cssHex = `#${activeHex.toString(16).padStart(6, '0')}`;
+    showcaseCard.style.setProperty('--pit-accent', cssHex);
   };
   syncCarDisplay();
 
@@ -707,7 +1220,7 @@ export function buildHomeOverlay({
   }, [
     el('span', { textContent: 'Type To Drive • Multiplayer 3D Typing Racer' }),
     el('button', {
-      textContent: 'Back to Top & Race Γåæ',
+      textContent: 'Back to Top & Race ↑',
       style: {
         background: 'none',
         border: 'none',
@@ -807,7 +1320,12 @@ export function buildHomeOverlay({
     setSelectedMap: (mapId) => {
       if (mapId) {
         selectedMapId = mapId;
-        trackNameEl.textContent = `TRACK: ${trackNames[mapId] || 'RANDOMIZED'}`;
+        const meta = trackMeta[mapId];
+        trackNameEl.textContent = meta ? meta.label : '🏁 RANDOMIZED TRACK';
+        if (meta) {
+          trackNameEl.style.borderColor = meta.border;
+          trackNameEl.style.color = meta.color;
+        }
       }
     },
   };

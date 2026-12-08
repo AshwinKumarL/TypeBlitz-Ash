@@ -102,6 +102,7 @@ export class UIController {
     this.onRestart = null;
     this.onPauseClick = null;
     this.onMuteToggle = null;
+    this.onTestNitro = null;
     this.onSelectMap = null;
     this.onSelectCar = null;
     this.onGuestSubmit = null;
@@ -173,64 +174,90 @@ export class UIController {
       id: 'hud-top-left',
       style: {
         position: 'absolute',
-        top: '20px',
-        left: '24px',
+        top: '18px',
+        left: '22px',
         display: 'flex',
         flexDirection: 'column',
-        gap: '8px',
+        gap: '7px',
       },
     });
 
     const cardStyle = {
-      background: BG_PANEL,
-      border: '1px solid rgba(255, 255, 255, 0.12)',
-      borderRadius: '12px',
-      padding: '8px 16px',
-      backdropFilter: 'blur(10px)',
-      boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
-      minWidth: '150px',
+      background: 'rgba(11, 20, 40, 0.86)',
+      border: '1px solid rgba(56, 189, 248, 0.25)',
+      borderRadius: '10px',
+      padding: '7px 14px',
+      backdropFilter: 'blur(12px)',
+      boxShadow: '0 8px 22px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)',
+      minWidth: '164px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px',
     };
+
+    const makeHudIcon = (glyph, color = 'var(--blue)') => el('span', {
+      textContent: glyph,
+      style: {
+        width: '26px',
+        height: '26px',
+        borderRadius: '7px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'rgba(15, 28, 56, 0.9)',
+        border: '1px solid rgba(120, 157, 204, 0.28)',
+        color,
+        fontSize: '13px',
+        flexShrink: '0',
+      },
+    });
 
     // 1. Elapsed Time Card
     const elapsedCard = el('div', { style: cardStyle });
+    const elapsedTextCol = el('div');
     const elapsedLabel = el('div', {
       className: 'ttd-stat-label',
-      textContent: 'ELAPSED TIME',
-      style: { fontSize: '10px', color: 'var(--muted)', letterSpacing: '1.5px', marginBottom: '2px' },
+      textContent: 'ELAPSED',
+      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
     });
     this.elapsedTimeLabelEl = elapsedLabel;
     this.elapsedTimeValueEl = el('div', {
       textContent: '00:00.0',
       className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '20px', fontWeight: '700', color: CYAN, letterSpacing: '1px' },
+      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '19px', fontWeight: '700', color: CYAN, letterSpacing: '0.8px', lineHeight: '1.1' },
     });
-    elapsedCard.appendChild(elapsedLabel);
-    elapsedCard.appendChild(this.elapsedTimeValueEl);
+    elapsedTextCol.appendChild(elapsedLabel);
+    elapsedTextCol.appendChild(this.elapsedTimeValueEl);
+    elapsedCard.appendChild(makeHudIcon('⏱', CYAN));
+    elapsedCard.appendChild(elapsedTextCol);
 
     // 2. Words Counter Card
     const wordsCard = el('div', { style: cardStyle });
+    const wordsTextCol = el('div');
     const wordsLabel = el('div', {
       className: 'ttd-stat-label',
-      textContent: 'WORDS TYPED',
-      style: { fontSize: '10px', color: 'var(--muted)', letterSpacing: '1.5px', marginBottom: '2px' },
+      textContent: 'TYPED',
+      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
     });
     this.wordsLabelEl = wordsLabel;
     this.wordsCounterValueEl = el('div', {
       textContent: '0 / 60',
       className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '20px', fontWeight: '700', color: 'var(--ink)', letterSpacing: '1px' },
+      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '19px', fontWeight: '700', color: 'var(--ink)', letterSpacing: '0.8px', lineHeight: '1.1' },
     });
-    wordsCard.appendChild(wordsLabel);
-    wordsCard.appendChild(this.wordsCounterValueEl);
+    wordsTextCol.appendChild(wordsLabel);
+    wordsTextCol.appendChild(this.wordsCounterValueEl);
+    wordsCard.appendChild(makeHudIcon('📝', 'var(--ink)'));
+    wordsCard.appendChild(wordsTextCol);
 
     // 3. Position Badge Card
-    const posCard = el('div', { style: { ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between' } });
+    const posCard = el('div', { style: cardStyle });
     this.positionCardEl = posCard;
     const posLeft = el('div');
     this.posLabelEl = el('div', {
       className: 'ttd-stat-label',
       textContent: 'POSITION',
-      style: { fontSize: '10px', color: 'var(--muted)', letterSpacing: '1.5px', marginBottom: '2px' },
+      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
     });
     posLeft.appendChild(this.posLabelEl);
     this.positionBadgeEl = el('div', {
@@ -238,31 +265,36 @@ export class UIController {
       style: {
         fontFamily: FONT_STAT,
         fontVariantNumeric: 'tabular-nums',
-        fontSize: '24px',
+        fontSize: '20px',
         fontWeight: '700',
         color: GOLD,
         textShadow: `0 0 12px color-mix(in srgb, ${GOLD} 55%, transparent)`,
-        letterSpacing: '1px',
+        letterSpacing: '0.8px',
+        lineHeight: '1.1',
       },
     });
+    posLeft.appendChild(this.positionBadgeEl);
+    posCard.appendChild(makeHudIcon('🏆', GOLD));
     posCard.appendChild(posLeft);
-    posCard.appendChild(this.positionBadgeEl);
 
     // 4. Finish Distance Card
     const finishDistCard = el('div', { style: cardStyle });
     this.finishDistanceCardEl = finishDistCard;
+    const distTextCol = el('div');
     this.finishDistLabelEl = el('div', {
       className: 'ttd-stat-label',
-      textContent: 'FINISH DISTANCE',
-      style: { fontSize: '10px', color: 'var(--muted)', letterSpacing: '1.5px', marginBottom: '2px' },
+      textContent: 'DISTANCE',
+      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
     });
     this.finishDistanceValueEl = el('div', {
       textContent: '1250 M',
       className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '20px', fontWeight: '700', color: EMERALD, letterSpacing: '1px' },
+      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '19px', fontWeight: '700', color: EMERALD, letterSpacing: '0.8px', lineHeight: '1.1' },
     });
-    finishDistCard.appendChild(this.finishDistLabelEl);
-    finishDistCard.appendChild(this.finishDistanceValueEl);
+    distTextCol.appendChild(this.finishDistLabelEl);
+    distTextCol.appendChild(this.finishDistanceValueEl);
+    finishDistCard.appendChild(makeHudIcon('🏁', EMERALD));
+    finishDistCard.appendChild(distTextCol);
 
     topLeft.appendChild(elapsedCard);
     topLeft.appendChild(wordsCard);
@@ -271,31 +303,34 @@ export class UIController {
     this.hudRoot.appendChild(topLeft);
 
     // ───────────────────────────────────────────────────────────────────────
-    // TOP CENTER: Massive Live WPM, Accuracy, and Progress
+    // TOP CENTER: Compact Live WPM, Accuracy, and Progress
     // ───────────────────────────────────────────────────────────────────────
     this.wpmBoxEl = el('div', {
       id: 'hud-top-center',
       style: {
         position: 'absolute',
-        top: '20px',
+        top: '14px',
         left: '50%',
         transform: 'translateX(-50%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: '6px',
-        background: BG_PANEL,
-        border: '1px solid rgba(56, 189, 248, 0.25)',
-        borderRadius: '16px',
-        padding: '14px 32px',
-        backdropFilter: 'blur(14px)',
-        boxShadow: '0 12px 32px rgba(0,0,0,0.4), 0 0 20px rgba(56, 189, 248, 0.12)',
-        transition: 'border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease, transform 0.22s ease',
+        gap: '4px',
+        background: 'rgba(11, 20, 40, 0.88)',
+        border: '1px solid rgba(56, 189, 248, 0.3)',
+        borderRadius: '12px',
+        padding: '8px 20px',
+        backdropFilter: 'blur(12px)',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.42), 0 0 16px rgba(56, 189, 248, 0.14)',
+        transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease',
       },
     });
 
     const wpmRow = el('div', {
-      style: { display: 'flex', alignItems: 'baseline', gap: '8px' },
+      style: { display: 'flex', alignItems: 'baseline', gap: '10px' },
+    });
+    const wpmPair = el('div', {
+      style: { display: 'flex', alignItems: 'baseline', gap: '5px' },
     });
     this.wpmValueEl = el('span', {
       className: 'ttd-stat-value',
@@ -303,62 +338,62 @@ export class UIController {
       style: {
         fontFamily: FONT_STAT,
         fontVariantNumeric: 'tabular-nums',
-        fontSize: '48px',
+        fontSize: '34px',
         fontWeight: '700',
+        lineHeight: '1',
         color: 'var(--blue)',
         letterSpacing: '-1px',
-        textShadow: '0 0 16px rgba(56, 189, 248, 0.6)',
+        textShadow: '0 0 14px rgba(56, 189, 248, 0.65)',
       },
     });
     const wpmLabel = el('span', {
       className: 'ttd-stat-label',
       textContent: 'WPM',
       style: {
-        fontSize: '16px',
+        fontSize: '12px',
         fontWeight: '700',
         color: 'var(--muted)',
-        letterSpacing: '2px',
+        letterSpacing: '1.5px',
       },
     });
-    wpmRow.appendChild(this.wpmValueEl);
-    wpmRow.appendChild(wpmLabel);
+    wpmPair.appendChild(this.wpmValueEl);
+    wpmPair.appendChild(wpmLabel);
 
-    // Stats line: Accuracy + Inline Boost Tag
-    const statsRow = el('div', {
+    this.accuracyValueEl = el('span', {
+      className: 'ttd-stat-value ttd-stat-label',
+      textContent: 'ACCURACY: 100%',
       style: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: '14px',
-        fontSize: '13px',
+        fontFamily: FONT_STAT,
+        fontVariantNumeric: 'tabular-nums',
+        fontSize: '12px',
         color: 'var(--ink)',
         fontWeight: '700',
-        letterSpacing: '1px',
+        letterSpacing: '0.8px',
       },
     });
-    this.accuracyValueEl = el('span', { className: 'ttd-stat-value ttd-stat-label', textContent: 'ACCURACY: 100%', style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums' } });
     this.wpmBoostTagEl = el('span', {
       textContent: '',
       style: {
         display: 'none',
         padding: '2px 8px',
         borderRadius: '999px',
-        fontSize: '10px',
+        fontSize: '9px',
         fontWeight: '900',
         letterSpacing: '1.2px',
       },
     });
-    statsRow.appendChild(this.accuracyValueEl);
-    statsRow.appendChild(this.wpmBoostTagEl);
+    wpmRow.appendChild(wpmPair);
+    wpmRow.appendChild(this.accuracyValueEl);
+    wpmRow.appendChild(this.wpmBoostTagEl);
 
     // Sentence Progress Bar
     const progressBarBg = el('div', {
       style: {
-        width: '280px',
-        height: '6px',
-        background: 'rgba(255, 255, 255, 0.15)',
-        borderRadius: '3px',
+        width: '220px',
+        height: '4px',
+        background: 'rgba(255, 255, 255, 0.14)',
+        borderRadius: '2px',
         overflow: 'hidden',
-        marginTop: '4px',
       },
     });
     this.progressBarFillEl = el('div', {
@@ -367,46 +402,57 @@ export class UIController {
         height: '100%',
         background: 'linear-gradient(90deg, var(--blue), var(--green))',
         transition: 'width 0.1s ease-out',
-        borderRadius: '3px',
+        borderRadius: '2px',
       },
     });
     progressBarBg.appendChild(this.progressBarFillEl);
 
     this.wpmBoxEl.appendChild(wpmRow);
-    this.wpmBoxEl.appendChild(statsRow);
     this.wpmBoxEl.appendChild(progressBarBg);
     this.hudRoot.appendChild(this.wpmBoxEl);
 
     // ───────────────────────────────────────────────────────────────────────
-    // TOP RIGHT: Controls (Pause, Sound)
+    // TOP RIGHT: Controls (Leave, Pause, Sound) + Mini Race Progress Track
     // ───────────────────────────────────────────────────────────────────────
     const topRight = el('div', {
       id: 'hud-top-right',
       style: {
         position: 'absolute',
-        top: '24px',
-        right: '24px',
+        top: '18px',
+        right: '22px',
         display: 'flex',
-        gap: '10px',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        gap: '8px',
         pointerEvents: 'auto',
       },
     });
 
+    const topRightBtns = el('div', {
+      style: { display: 'flex', alignItems: 'center', gap: '8px' },
+    });
+
+    const ctrlBtnStyle = {
+      width: '38px',
+      height: '38px',
+      borderRadius: '9px',
+      background: 'rgba(11, 20, 40, 0.88)',
+      border: '1px solid rgba(120, 157, 204, 0.32)',
+      color: 'var(--ink)',
+      fontSize: '16px',
+      cursor: 'pointer',
+      backdropFilter: 'blur(10px)',
+      boxShadow: '0 6px 16px rgba(0,0,0,0.35)',
+      transition: 'all 0.15s ease',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+    };
+
     const pauseBtn = el('button', {
       innerHTML: '⏸',
       title: 'Pause (Esc)',
-      style: {
-        width: '44px',
-        height: '44px',
-        borderRadius: '10px',
-        background: BG_PANEL,
-        border: '1px solid rgba(255, 255, 255, 0.15)',
-        color: '#fff',
-        fontSize: '18px',
-        cursor: 'pointer',
-        backdropFilter: 'blur(8px)',
-        transition: 'all 0.15s ease',
-      },
+      style: ctrlBtnStyle,
       onclick: (e) => {
         e.currentTarget?.blur?.();
         if (this.onPauseClick) this.onPauseClick();
@@ -418,18 +464,7 @@ export class UIController {
     this.soundBtn = el('button', {
       innerHTML: '🔊',
       title: 'Toggle Sound',
-      style: {
-        width: '44px',
-        height: '44px',
-        borderRadius: '10px',
-        background: BG_PANEL,
-        border: '1px solid rgba(255, 255, 255, 0.15)',
-        color: '#fff',
-        fontSize: '18px',
-        cursor: 'pointer',
-        backdropFilter: 'blur(8px)',
-        transition: 'all 0.15s ease',
-      },
+      style: ctrlBtnStyle,
       onclick: (e) => {
         e.currentTarget?.blur?.();
         this._toggleSound();
@@ -445,18 +480,19 @@ export class UIController {
       style: {
         display: 'none',
         alignItems: 'center',
-        height: '44px',
-        padding: '0 16px',
-        borderRadius: '10px',
-        background: 'rgba(239, 68, 68, 0.22)',
-        border: '1px solid rgba(239, 68, 68, 0.55)',
-        color: '#fecaca',
+        height: '38px',
+        padding: '0 14px',
+        borderRadius: '9px',
+        background: 'rgba(127, 29, 29, 0.85)',
+        border: '1px solid rgba(248, 113, 113, 0.6)',
+        color: '#fee2e2',
         fontFamily: FONT_ORBITRON,
-        fontSize: '12px',
-        fontWeight: '700',
-        letterSpacing: '1.5px',
+        fontSize: '11px',
+        fontWeight: '800',
+        letterSpacing: '1.4px',
         cursor: 'pointer',
-        backdropFilter: 'blur(8px)',
+        backdropFilter: 'blur(10px)',
+        boxShadow: '0 6px 16px rgba(0,0,0,0.35)',
         transition: 'all 0.15s ease',
       },
       onclick: (e) => {
@@ -467,10 +503,13 @@ export class UIController {
     this.leaveEndlessBtn.onmouseenter = () => this.leaveEndlessBtn.style.transform = 'scale(1.05)';
     this.leaveEndlessBtn.onmouseleave = () => this.leaveEndlessBtn.style.transform = 'scale(1)';
 
-    topRight.appendChild(this.leaveEndlessBtn);
-    topRight.appendChild(pauseBtn);
-    topRight.appendChild(this.soundBtn);
+    topRightBtns.appendChild(this.leaveEndlessBtn);
+    topRightBtns.appendChild(pauseBtn);
+    topRightBtns.appendChild(this.soundBtn);
+
+    topRight.appendChild(topRightBtns);
     this.hudRoot.appendChild(topRight);
+
 
     // ───────────────────────────────────────────────────────────────────────
     // BOTTOM STREAMLINED RIBBON: Unobstructed Typing Interface at Bottom
@@ -517,22 +556,38 @@ export class UIController {
     });
     this.boostBannerEl.innerHTML = '🔥 NITRO BOOST ACTIVATED! 🔥';
 
+    this.typingTopTabEl = el('div', {
+      textContent: '⌨ TYPE WORDS TO ACCELERATE • NITRO AT 2x / 4x / 6x STREAK',
+      style: {
+        padding: '4px 16px',
+        borderRadius: '999px',
+        background: 'rgba(11, 20, 40, 0.92)',
+        border: '1px solid rgba(56, 189, 248, 0.4)',
+        color: 'var(--blue)',
+        fontFamily: FONT_MONO,
+        fontSize: '10px',
+        fontWeight: '700',
+        letterSpacing: '1px',
+        boxShadow: '0 4px 14px rgba(0,0,0,0.4)',
+      },
+    });
+
     this.typingContainerEl = el('div', {
       id: 'typing-box',
       style: {
         position: 'relative',
         width: '100%',
-        maxWidth: '780px',
-        height: '56px',
+        maxWidth: '760px',
+        height: '58px',
         display: 'flex',
         alignItems: 'center',
         overflow: 'hidden',
-        background: 'linear-gradient(180deg, rgba(11, 19, 40, 0.88) 0%, rgba(6, 11, 26, 0.94) 100%)',
-        border: '1px solid rgba(56, 189, 248, 0.42)',
+        background: 'linear-gradient(180deg, rgba(11, 20, 40, 0.9) 0%, rgba(6, 11, 25, 0.95) 100%)',
+        border: '1.5px solid rgba(56, 189, 248, 0.65)',
         borderRadius: '14px',
         padding: '0 26px',
         backdropFilter: 'blur(18px)',
-        boxShadow: '0 14px 36px rgba(0,0,0,0.55), 0 0 24px rgba(56, 189, 248, 0.14), inset 0 1px 0 rgba(255,255,255,0.10)',
+        boxShadow: '0 14px 36px rgba(0,0,0,0.55), 0 0 28px rgba(56, 189, 248, 0.2), inset 0 1px 0 rgba(255,255,255,0.12)',
         userSelect: 'none',
         transition: 'border-color 0.12s ease, box-shadow 0.12s ease',
       },
@@ -579,13 +634,13 @@ export class UIController {
     this.cursorSpan = el('span', {
       style: {
         color: '#ffffff',
-        background: 'rgba(56, 189, 248, 0.32)',
-        borderBottom: `3px solid ${CYAN}`,
-        borderRadius: '5px',
-        padding: '2px 4px',
+        background: 'rgba(56, 189, 248, 0.3)',
+        border: `1.5px solid ${CYAN}`,
+        borderRadius: '6px',
+        padding: '1px 5px',
         margin: '0 1px',
         fontWeight: '700',
-        boxShadow: '0 0 14px rgba(56, 189, 248, 0.75)',
+        boxShadow: '0 0 14px rgba(56, 189, 248, 0.78)',
       },
     });
 
@@ -727,28 +782,29 @@ export class UIController {
     typingRibbonWrapper.appendChild(this.typingContainerEl);
     typingRibbonWrapper.appendChild(this.typingTestTrackEl);
     typingRibbonWrapper.appendChild(typingTestControls);
-    typingRibbonWrapper.appendChild(hintEl);
     this.hudRoot.appendChild(typingRibbonWrapper);
 
     // ───────────────────────────────────────────────────────────────────────
-    // BOTTOM RIGHT: Digital Speedometer
+    // BOTTOM LEFT: Chamfered Digital Speedometer Pod (Nitro-reactive)
     // ───────────────────────────────────────────────────────────────────────
     const bottomRight = el('div', {
       id: 'hud-bottom-right',
       style: {
         position: 'absolute',
-        bottom: '36px',
-        right: '28px',
-        background: BG_PANEL,
-        border: '1px solid rgba(255, 255, 255, 0.12)',
-        borderRadius: '16px',
-        padding: '16px 24px',
+        bottom: '24px',
+        left: '24px',
+        background: 'linear-gradient(155deg, rgba(13, 24, 48, 0.92) 0%, rgba(6, 11, 25, 0.95) 100%)',
+        border: '1px solid rgba(56, 189, 248, 0.34)',
+        borderLeft: '4px solid var(--blue)',
+        clipPath: 'polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%)',
+        padding: '12px 20px',
         backdropFilter: 'blur(12px)',
-        boxShadow: '0 12px 32px rgba(0,0,0,0.4)',
+        boxShadow: '0 12px 32px rgba(0,0,0,0.48), 0 0 18px rgba(56, 189, 248, 0.14)',
         display: 'flex',
         flexDirection: 'column',
-        alignItems: 'center',
-        minWidth: '130px',
+        alignItems: 'flex-start',
+        minWidth: '148px',
+        transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease',
       },
     });
     this.speedometerEl = bottomRight;
@@ -759,12 +815,12 @@ export class UIController {
     this.speedValueEl = el('div', {
       className: 'ttd-stat-value',
       textContent: '0',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '42px', fontWeight: '700', color: 'var(--ink)', letterSpacing: '-1px' },
+      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '40px', fontWeight: '700', lineHeight: '1', color: 'var(--ink)', letterSpacing: '-1px', textShadow: '0 0 14px rgba(56, 189, 248, 0.4)' },
     });
     const kmhLabel = el('div', {
       className: 'ttd-stat-label',
       textContent: 'KM/H',
-      style: { fontSize: '14px', fontWeight: '600', color: 'var(--muted)', letterSpacing: '1.5px' },
+      style: { fontSize: '12px', fontWeight: '700', color: 'var(--blue)', letterSpacing: '1.5px' },
     });
     speedRow.appendChild(this.speedValueEl);
     speedRow.appendChild(kmhLabel);
@@ -773,7 +829,7 @@ export class UIController {
       style: {
         width: '100%',
         height: '6px',
-        background: 'rgba(255, 255, 255, 0.1)',
+        background: 'rgba(255, 255, 255, 0.12)',
         borderRadius: '3px',
         overflow: 'hidden',
         marginTop: '8px',
@@ -783,7 +839,7 @@ export class UIController {
       style: {
         width: '0%',
         height: '100%',
-        background: 'linear-gradient(90deg, var(--green), var(--blue), #ef4444)',
+        background: 'linear-gradient(90deg, var(--blue), var(--orange), #ef4444)',
         transition: 'width 0.08s ease-out',
         borderRadius: '3px',
       },
@@ -812,6 +868,7 @@ export class UIController {
       onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
       onLogout: () => this.onLogout && this.onLogout(),
       onOpenGarage: () => this.showGarage(),
+      onTestNitro: () => this.onTestNitro && this.onTestNitro(),
       onCancelQuickMatch: () => this.onCancelQueue && this.onCancelQueue(),
       onModeHover: (mode) => this.onModeHover && this.onModeHover(mode),
       onModeClick: (mode) => this.onModeClick && this.onModeClick(mode),
@@ -1051,7 +1108,7 @@ export class UIController {
     const options = { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' };
     const animations = [
       this.raceIntroEl.animate([{ opacity: 0 }, { opacity: 1, offset: 0.16 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }], options),
-      this.raceIntroTopBar.animate([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0)' , offset: 0.16 }, { transform: 'translateY(0)', offset: 0.78 }, { transform: 'translateY(-100%)' }], options),
+      this.raceIntroTopBar.animate([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0)', offset: 0.16 }, { transform: 'translateY(0)', offset: 0.78 }, { transform: 'translateY(-100%)' }], options),
       this.raceIntroBottomBar.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)', offset: 0.16 }, { transform: 'translateY(0)', offset: 0.78 }, { transform: 'translateY(100%)' }], options),
     ];
     this._raceIntroAnimations = animations;
@@ -1534,11 +1591,11 @@ export class UIController {
     if (stats.isTypingTest) {
       this.finishPlacementHeader.textContent = 'TYPING TEST COMPLETE';
       this.finishPlacementHeader.style.color = CYAN;
-        this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${CYAN} 55%, transparent)`;
+      this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${CYAN} 55%, transparent)`;
     } else if (stats.isEndless) {
       this.finishPlacementHeader.textContent = '♾️ ENDLESS RUN COMPLETE';
       this.finishPlacementHeader.style.color = EMERALD;
-        this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${EMERALD} 55%, transparent)`;
+      this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${EMERALD} 55%, transparent)`;
     } else {
       const pos = stats.position !== undefined ? stats.position : (stats.placement || 1);
       if (pos === 1 || String(pos).includes('1')) {
@@ -1746,76 +1803,115 @@ export class UIController {
   }
 
   showBoostBanner(level = 1, durationSec = 3.0) {
-    // Keep the separate floating banner hidden; light up the WPM box instead!
     if (this.boostBannerEl) {
       this.boostBannerEl.style.display = 'none';
     }
     if (!this.wpmBoxEl) return;
 
     if (level === 1) {
-      this.wpmBoxEl.style.borderColor = 'var(--blue)';
-      this.wpmBoxEl.style.background = 'rgba(14, 42, 74, 0.92)';
-      this.wpmBoxEl.style.boxShadow = '0 12px 36px rgba(0,0,0,0.45), 0 0 36px rgba(56, 189, 248, 0.58), inset 0 0 20px rgba(56, 189, 248, 0.2)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.03)';
+      this.wpmBoxEl.style.borderColor = '#38bdf8';
+      this.wpmBoxEl.style.background = 'rgba(12, 42, 78, 0.94)';
+      this.wpmBoxEl.style.boxShadow = '0 0 28px rgba(56, 189, 248, 0.85), 0 0 58px rgba(56, 189, 248, 0.45), inset 0 0 24px rgba(56, 189, 248, 0.28)';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.04)';
       if (this.wpmValueEl) {
-        this.wpmValueEl.style.color = '#7dd3fc';
-        this.wpmValueEl.style.textShadow = '0 0 24px rgba(56, 189, 248, 0.95)';
+        this.wpmValueEl.style.color = '#bae6fd';
+        this.wpmValueEl.style.textShadow = '0 0 28px rgba(56, 189, 248, 1)';
       }
       if (this.wpmBoostTagEl) {
-        this.wpmBoostTagEl.textContent = '⚡ TURBO';
+        this.wpmBoostTagEl.textContent = 'TURBO';
         this.wpmBoostTagEl.style.display = 'inline-block';
-        this.wpmBoostTagEl.style.background = 'rgba(56, 189, 248, 0.22)';
-        this.wpmBoostTagEl.style.border = '1px solid var(--blue)';
+        this.wpmBoostTagEl.style.background = 'rgba(56, 189, 248, 0.28)';
+        this.wpmBoostTagEl.style.border = '1px solid #38bdf8';
         this.wpmBoostTagEl.style.color = '#e0f2fe';
       }
+      if (this.speedometerEl) {
+        this.speedometerEl.style.borderColor = '#38bdf8';
+        this.speedometerEl.style.borderLeftColor = '#38bdf8';
+        this.speedometerEl.style.boxShadow = '0 0 28px rgba(56, 189, 248, 0.75), inset 0 0 20px rgba(56, 189, 248, 0.25)';
+        this.speedometerEl.style.transform = 'scale(1.04)';
+      }
+      if (this.speedValueEl) {
+        this.speedValueEl.style.color = '#bae6fd';
+        this.speedValueEl.style.textShadow = '0 0 24px rgba(56, 189, 248, 0.95)';
+      }
     } else if (level === 2) {
-      this.wpmBoxEl.style.borderColor = '#f59e0b';
-      this.wpmBoxEl.style.background = 'rgba(58, 24, 14, 0.92)';
-      this.wpmBoxEl.style.boxShadow = '0 12px 38px rgba(0,0,0,0.48), 0 0 42px rgba(245, 158, 11, 0.65), inset 0 0 24px rgba(239, 68, 68, 0.24)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.05)';
+      this.wpmBoxEl.style.borderColor = '#fb923c';
+      this.wpmBoxEl.style.background = 'rgba(64, 24, 10, 0.94)';
+      this.wpmBoxEl.style.boxShadow = '0 0 32px rgba(251, 146, 60, 0.9), 0 0 64px rgba(245, 158, 11, 0.55), inset 0 0 26px rgba(251, 146, 60, 0.3)';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.06)';
       if (this.wpmValueEl) {
-        this.wpmValueEl.style.color = '#fbbf24';
-        this.wpmValueEl.style.textShadow = '0 0 26px rgba(245, 158, 11, 0.95)';
+        this.wpmValueEl.style.color = '#fde047';
+        this.wpmValueEl.style.textShadow = '0 0 30px rgba(251, 146, 60, 1)';
       }
       if (this.wpmBoostTagEl) {
-        this.wpmBoostTagEl.textContent = '🔥 TWIN NITRO';
+        this.wpmBoostTagEl.textContent = 'TWIN NITRO';
         this.wpmBoostTagEl.style.display = 'inline-block';
-        this.wpmBoostTagEl.style.background = 'rgba(245, 158, 11, 0.25)';
+        this.wpmBoostTagEl.style.background = 'rgba(245, 158, 11, 0.3)';
         this.wpmBoostTagEl.style.border = '1px solid #fbbf24';
         this.wpmBoostTagEl.style.color = '#fef3c7';
       }
+      if (this.speedometerEl) {
+        this.speedometerEl.style.borderColor = '#fb923c';
+        this.speedometerEl.style.borderLeftColor = '#fb923c';
+        this.speedometerEl.style.boxShadow = '0 0 32px rgba(251, 146, 60, 0.85), inset 0 0 22px rgba(251, 146, 60, 0.28)';
+        this.speedometerEl.style.transform = 'scale(1.05)';
+      }
+      if (this.speedValueEl) {
+        this.speedValueEl.style.color = '#fde047';
+        this.speedValueEl.style.textShadow = '0 0 26px rgba(251, 146, 60, 0.95)';
+      }
     } else {
       this.wpmBoxEl.style.borderColor = '#e879f9';
-      this.wpmBoxEl.style.background = 'rgba(48, 14, 64, 0.94)';
-      this.wpmBoxEl.style.boxShadow = '0 12px 42px rgba(0,0,0,0.5), 0 0 48px rgba(168, 85, 247, 0.78), 0 0 24px rgba(236, 72, 153, 0.6), inset 0 0 26px rgba(168, 85, 247, 0.3)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.07)';
+      this.wpmBoxEl.style.background = 'rgba(56, 14, 72, 0.95)';
+      this.wpmBoxEl.style.boxShadow = '0 0 36px rgba(232, 121, 249, 0.95), 0 0 72px rgba(168, 85, 247, 0.65), inset 0 0 28px rgba(232, 121, 249, 0.35)';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.08)';
       if (this.wpmValueEl) {
-        this.wpmValueEl.style.color = '#f472b6';
-        this.wpmValueEl.style.textShadow = '0 0 28px rgba(236, 72, 153, 0.95)';
+        this.wpmValueEl.style.color = '#f5d0fe';
+        this.wpmValueEl.style.textShadow = '0 0 32px rgba(236, 72, 153, 1)';
       }
       if (this.wpmBoostTagEl) {
-        this.wpmBoostTagEl.textContent = '💥 HYPER OVERDRIVE';
+        this.wpmBoostTagEl.textContent = 'HYPER OVERDRIVE';
         this.wpmBoostTagEl.style.display = 'inline-block';
-        this.wpmBoostTagEl.style.background = 'rgba(236, 72, 153, 0.28)';
+        this.wpmBoostTagEl.style.background = 'rgba(236, 72, 153, 0.32)';
         this.wpmBoostTagEl.style.border = '1px solid #f472b6';
         this.wpmBoostTagEl.style.color = '#fdf2f8';
+      }
+      if (this.speedometerEl) {
+        this.speedometerEl.style.borderColor = '#e879f9';
+        this.speedometerEl.style.borderLeftColor = '#e879f9';
+        this.speedometerEl.style.boxShadow = '0 0 36px rgba(232, 121, 249, 0.9), inset 0 0 24px rgba(168, 85, 247, 0.32)';
+        this.speedometerEl.style.transform = 'scale(1.06)';
+      }
+      if (this.speedValueEl) {
+        this.speedValueEl.style.color = '#f5d0fe';
+        this.speedValueEl.style.textShadow = '0 0 28px rgba(236, 72, 153, 1)';
       }
     }
 
     clearTimeout(this._boostTimeout);
     this._boostTimeout = setTimeout(() => {
       if (this.wpmBoxEl) {
-        this.wpmBoxEl.style.borderColor = 'rgba(56, 189, 248, 0.25)';
-        this.wpmBoxEl.style.background = BG_PANEL;
-        this.wpmBoxEl.style.boxShadow = '0 12px 32px rgba(0,0,0,0.4), 0 0 20px rgba(56, 189, 248, 0.12)';
+        this.wpmBoxEl.style.borderColor = 'rgba(56, 189, 248, 0.3)';
+        this.wpmBoxEl.style.background = 'rgba(11, 20, 40, 0.88)';
+        this.wpmBoxEl.style.boxShadow = '0 8px 24px rgba(0,0,0,0.42), 0 0 16px rgba(56, 189, 248, 0.14)';
         this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1)';
       }
       if (this.wpmValueEl) {
         this.wpmValueEl.style.color = 'var(--blue)';
-        this.wpmValueEl.style.textShadow = '0 0 16px rgba(56, 189, 248, 0.6)';
+        this.wpmValueEl.style.textShadow = '0 0 14px rgba(56, 189, 248, 0.65)';
       }
       if (this.wpmBoostTagEl) {
         this.wpmBoostTagEl.style.display = 'none';
+      }
+      if (this.speedometerEl) {
+        this.speedometerEl.style.borderColor = 'rgba(56, 189, 248, 0.34)';
+        this.speedometerEl.style.borderLeftColor = 'var(--blue)';
+        this.speedometerEl.style.boxShadow = '0 12px 32px rgba(0,0,0,0.48), 0 0 18px rgba(56, 189, 248, 0.14)';
+        this.speedometerEl.style.transform = 'scale(1)';
+      }
+      if (this.speedValueEl) {
+        this.speedValueEl.style.color = 'var(--ink)';
+        this.speedValueEl.style.textShadow = '0 0 14px rgba(56, 189, 248, 0.4)';
       }
     }, durationSec * 1000);
   }
@@ -1845,6 +1941,9 @@ export class UIController {
     position = 1,
     finishDistanceM = 0,
     distanceM = 0,
+    totalDistanceM = 1250,
+    cleanWordStreak = 0,
+    boostLevel = 0,
     timeRemainingSec = undefined,
     isEndless = false,
     isTypingTest = false,

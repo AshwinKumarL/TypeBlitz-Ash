@@ -450,10 +450,6 @@ export class NetworkClient {
     return this._send({ type: 'LEAVE_QUEUE' });
   }
 
-  startNow() {
-    return this._send({ type: 'START_NOW' });
-  }
-
   sendPlayerState(state) {
     return this._send({
       type: 'PLAYER_STATE',

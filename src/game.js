@@ -238,14 +238,22 @@ export class Game {
     this._refreshHomeProgress();
   }
 
-  _pickRandomMap() {
-    const maps = ['alpine', 'forest', 'nightcity'];
-    const picked = maps[Math.floor(Math.random() * maps.length)];
+  _nextQueuedMap() {
+    if (!Array.isArray(this._mapQueue)) {
+      this._mapQueue = ['alpine', 'forest', 'nightcity'];
+      this._mapQueueIndex = 0;
+    }
+    const picked = this._mapQueue[this._mapQueueIndex % this._mapQueue.length];
+    this._mapQueueIndex = (this._mapQueueIndex + 1) % this._mapQueue.length;
     this.currentMapId = picked;
     this.world.setMap(picked);
     if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(picked);
     this.ui.setSelectedMap(picked);
     return picked;
+  }
+
+  _pickRandomMap() {
+    return this._nextQueuedMap();
   }
 
   _loadRecentRaces() {
@@ -534,7 +542,6 @@ export class Game {
     this.ui.onPlayEndless = () => this.startEndlessGame();
     this.ui.onPlayTypingTest = (durationSec) => this.startTypingTest(durationSec);
     this.ui.onQuickMatch = () => this.enterQuickMatch();
-    this.ui.onStartNow = () => this.network.startNow();
     this.ui.onCancelQueue = () => this.cancelQuickMatch();
     this.ui.onRetryQueue = () => this.enterQuickMatch();
     this.ui.onLeaveMatch = () => {

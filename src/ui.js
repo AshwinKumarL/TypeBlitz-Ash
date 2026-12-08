@@ -94,7 +94,6 @@ export class UIController {
     this.onPlayEndless = null;
     this.onPlayTypingTest = null;
     this.onQuickMatch = null;
-    this.onStartNow = null;
     this.onCancelQueue = null;
     this.onRetryQueue = null;
     this.onLeaveMatch = null;
@@ -935,7 +934,6 @@ export class UIController {
 
   _createLobbyOverlay() {
     this.lobbyView = buildLobbyOverlay({
-      onStartNow: () => this.onStartNow && this.onStartNow(),
       onCancel: () => this.onCancelQueue && this.onCancelQueue(),
       onRetry: () => this.onRetryQueue && this.onRetryQueue(),
     });

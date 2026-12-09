@@ -640,7 +640,7 @@ export function buildHomeOverlay({
           style: { color: 'var(--blue)', textShadow: '0 0 16px rgba(56, 189, 248, 0.45)' },
         }),
         el('span', {
-          textContent: 'DRIVE',
+          textContent: 'BLITZ',
           style: { color: 'var(--ink)' },
         }),
       ]),
@@ -688,10 +688,7 @@ export function buildHomeOverlay({
     id: 'btn-nav-garage',
     textContent: 'GARAGE',
     className: 'ttd-nav-link',
-    onclick: () => {
-      setActiveNav(btnNavGarage);
-      scrollToSection(showcaseSection);
-    },
+    onclick: () => onOpenGarage && onOpenGarage(),
   });
   navButtons.push(btnNavPlay, btnNavProgress, btnNavGarage);
 
@@ -740,7 +737,7 @@ export function buildHomeOverlay({
   heroSection = el('section', { id: 'hero-section', className: 'ttd-mode-section' });
   const modeIntro = el('div', { className: 'ttd-mode-intro' }, [
     el('div', {
-      textContent: 'TYPEDRIVE • RACE MODES',
+      textContent: 'TYPEBLITZ • RACE MODES',
       style: {
         alignSelf: 'flex-start',
         padding: '6px 14px',
@@ -1218,7 +1215,7 @@ export function buildHomeOverlay({
       color: 'var(--muted)',
     },
   }, [
-    el('span', { textContent: 'Type To Drive • Multiplayer 3D Typing Racer' }),
+    el('span', { textContent: 'TypeBlitz • Multiplayer 3D Typing Racer' }),
     el('button', {
       textContent: 'Back to Top & Race ↑',
       style: {

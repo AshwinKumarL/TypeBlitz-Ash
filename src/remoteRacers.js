@@ -182,6 +182,17 @@ export class RemoteRacerManager {
         }
       }
 
+      // Continuous exhaust & tire smoke trail for moving remote racers
+      if (speedEffects && typeof speedEffects.spawnExhaustTrail === 'function' && r.speed > 3.8) {
+        r.smokeTimer = (r.smokeTimer || 0) + dt;
+        const speedKmh = r.speed * 3.6;
+        const interval = r.isBoosting ? 0.085 : 0.14;
+        if (r.smokeTimer >= interval) {
+          r.smokeTimer = 0;
+          speedEffects.spawnExhaustTrail(r.mesh.position.x, r.mesh.position.z, speedKmh, r.isBoosting);
+        }
+      }
+
       // Spin wheels
       r.wheelSpin += (r.speed * dt) / r.wheelRadius;
       const wheels = r.mesh.userData.wheels;

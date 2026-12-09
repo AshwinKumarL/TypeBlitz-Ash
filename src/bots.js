@@ -388,12 +388,13 @@ export class BotManager {
             adaptiveSpeed = Math.max(minFloor, playerSpeed + catchupFactor);
           }
 
-          // Near finish line (< 120m remaining):
-          // If player is genuinely typing well (WPM > 38 or driving fast),
-          // allow a tight photo finish. BUT if player is typing poorly, bots cross to win!
-          if (playerZ > FINISH_LINE_Z - 120) {
-            if (playerWpm > 38 || playerSpeed > 22.0) {
-              adaptiveSpeed = Math.max(minFloor, adaptiveSpeed * 0.90);
+          // Near finish line (< 160m remaining):
+          // Keep the mid-race battle intense, but ease bot throttle & curb finish-line boost slingshots
+          // when the player is typing solidly. If the player stalls, bots still cross to win!
+          const inFinishStretch = playerZ > FINISH_LINE_Z - 160;
+          if (inFinishStretch) {
+            if (playerWpm > 35 || playerSpeed > 18.0) {
+              adaptiveSpeed = Math.max(minFloor, adaptiveSpeed * 0.84);
             } else {
               adaptiveSpeed = Math.max(bot.baseSpeed, adaptiveSpeed);
             }
@@ -411,9 +412,10 @@ export class BotManager {
           bot.targetSpeed = Math.max(bot.minFloorSpeed * 0.70, bot.targetSpeed * 0.72);
         }
 
-        // Apply bot turbo boost speed surge
+        // Apply bot turbo boost speed surge (tamed in the final stretch so bots don't unfairly slingshot at the line)
         if (bot.isBoosting && !bot.isStumbling) {
-          bot.targetSpeed += 6.5; // +24 km/h boost surge
+          const inFinishStretch = playerZ > FINISH_LINE_Z - 160 && (playerWpm > 35 || playerSpeed > 18.0);
+          bot.targetSpeed += inFinishStretch ? 2.0 : 6.5;
         }
 
         // Smooth physical acceleration / braking
@@ -434,6 +436,17 @@ export class BotManager {
         bot.mesh.position.x = bot.laneX; // strictly locked to its own highway lane
       }
       bot.mesh.position.y = 0;
+
+      // Continuous exhaust & tire smoke trail for moving bots
+      if (speedEffects && typeof speedEffects.spawnExhaustTrail === 'function' && bot.speed > 3.8) {
+        bot.smokeTimer = (bot.smokeTimer || 0) + dt;
+        const speedKmh = bot.speed * 3.6;
+        const interval = bot.isBoosting ? 0.085 : 0.14;
+        if (bot.smokeTimer >= interval) {
+          bot.smokeTimer = 0;
+          speedEffects.spawnExhaustTrail(bot.mesh.position.x, bot.mesh.position.z, speedKmh, bot.isBoosting);
+        }
+      }
 
       // Wheel rotation
       const spinDelta = (bot.speed * dt) / bot.wheelRadius;

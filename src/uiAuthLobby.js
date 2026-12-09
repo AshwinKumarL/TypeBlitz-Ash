@@ -60,7 +60,7 @@ export function buildAuthOverlay(callbacks) {
   });
 
   const title = el('h1', {
-    textContent: 'TYPE TO DRIVE',
+    textContent: 'TYPEBLITZ',
     style: {
       fontSize: '48px',
       fontWeight: '900',

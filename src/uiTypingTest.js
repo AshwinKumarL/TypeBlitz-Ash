@@ -166,7 +166,7 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
   ]);
 
   shell.appendChild(el('div', { className: 'ttd-test-page-nav' }, [
-    el('span', { className: 'ttd-test-kicker', textContent: 'TYPE TO DRIVE / DRIVER DEVELOPMENT' }),
+    el('span', { className: 'ttd-test-kicker', textContent: 'TYPEBLITZ / DRIVER DEVELOPMENT' }),
     el('button', { className: 'ttd-test-back', textContent: '← BACK TO PLAY', onclick: () => onBack && onBack() }),
   ]));
   shell.appendChild(el('header', { className: 'ttd-test-hero' }, [

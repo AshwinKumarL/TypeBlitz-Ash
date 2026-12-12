@@ -18,9 +18,11 @@ import { CarPreviewShowcase, renderCarThumbnails } from './carPreview.js';
 import { NetworkClient } from './network.js';
 import { RemoteRacerManager } from './remoteRacers.js';
 import { LANE_CENTERS, PAINT_PALETTE, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
+import { installCursorTubes } from './cursorTubes.js';
 
 export class Game {
   constructor() {
+    this.removeCursorTubes = installCursorTubes();
     this.canvas = document.getElementById('game-canvas');
     this.state = 'MENU'; // 'MENU' | 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'FINISHED'
     this.mode = 'SOLO';  // 'SOLO' | 'ONLINE' | 'ENDLESS' | 'TYPING_TEST'

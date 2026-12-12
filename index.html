@@ -101,6 +101,19 @@
       z-index: 0;
     }
 
+    #cursor-tubes-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 2;
+      opacity: 0.52;
+      mix-blend-mode: screen;
+      pointer-events: none;
+      touch-action: none;
+    }
+
     @media (prefers-reduced-motion: reduce) {
 
       *,

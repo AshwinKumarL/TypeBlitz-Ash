@@ -78,36 +78,45 @@ async function run() {
 
   // 3. Spin up isolated server with trustProxy + tight auth rate limits + fast persist retries
   let mockNow = 100_000;
-  const originalEnv = {
-    NODE_ENV: process.env.NODE_ENV,
-    ALLOW_LOCAL_AUTH: process.env.ALLOW_LOCAL_AUTH,
-    SUPABASE_URL: process.env.SUPABASE_URL,
-  };
-  process.env.NODE_ENV = 'test';
-  process.env.ALLOW_LOCAL_AUTH = 'true';
-  delete process.env.SUPABASE_URL;
-
-  const srv = createAppServer({
-    port: 0,
-    dataDir: path.join(tmpDir, 'data'),
-    queueWaitSeconds: 1,
-    reconnectGraceMs: 1000,
-    raceTimeoutSec: 2,
-    persistRetryDelaysMs: [60, 100, 150],
-    roomCleanupDelayMs: 500,
-    trustProxy: 1,
-    authRateLimit: {
-      windowMs: 10_000,
-      loginIpMax: 10,
-      loginAccountMax: 2,
-      registerIpMax: 3,
-      registerAccountMax: 2,
-      refreshIpMax: 2,
-      nowFn: () => mockNow,
-    },
-  });
-
+  const authEnvKeys = [
+    'NODE_ENV',
+    'SESSION_SECRET',
+    'ALLOW_LOCAL_AUTH',
+    'SUPABASE_URL',
+    'SUPABASE_PUBLISHABLE_KEY',
+    'SUPABASE_SECRET_KEY',
+    'SUPABASE_ANON_KEY',
+    'SUPABASE_SERVICE_ROLE_KEY',
+  ];
+  const originalEnv = Object.fromEntries(
+    authEnvKeys.map((key) => [key, process.env[key]])
+  );
+  let srv;
   try {
+    process.env.NODE_ENV = 'test';
+    process.env.ALLOW_LOCAL_AUTH = 'true';
+    for (const key of authEnvKeys.slice(1)) delete process.env[key];
+
+    srv = createAppServer({
+      port: 0,
+      dataDir: path.join(tmpDir, 'data'),
+      queueWaitSeconds: 1,
+      reconnectGraceMs: 1000,
+      raceTimeoutSec: 2,
+      persistRetryDelaysMs: [60, 100, 150],
+      roomCleanupDelayMs: 500,
+      trustProxy: 1,
+      authRateLimit: {
+        windowMs: 10_000,
+        loginIpMax: 10,
+        loginAccountMax: 2,
+        registerIpMax: 3,
+        registerAccountMax: 2,
+        refreshIpMax: 2,
+        nowFn: () => mockNow,
+      },
+    });
+
     const { port } = await srv.start();
     const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -267,7 +276,7 @@ async function run() {
 
     console.log('ALL SECURITY & RELIABILITY TESTS PASSED!');
   } finally {
-    await srv.close();
+    await srv?.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
     for (const [k, v] of Object.entries(originalEnv)) {
       if (v === undefined) delete process.env[k];

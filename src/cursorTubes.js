@@ -1,7 +1,19 @@
 const TUBES_MODULE_URL = 'https://cdn.jsdelivr.net/npm/threejs-components@0.0.19/build/cursors/tubes1.min.js';
 
-function randomHexColors(count) {
-  return Array.from({ length: count }, () => `#${Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0')}`);
+function randomVividHexColors(count) {
+  return Array.from({ length: count }, () => {
+    const hue = Math.floor(Math.random() * 360);
+    const saturation = 0.9;
+    const lightness = 0.62;
+    const chroma = saturation * Math.min(lightness, 1 - lightness);
+    const channel = (offset) => {
+      const k = (offset + hue / 30) % 12;
+      const value = lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(value * 255).toString(16).padStart(2, '0');
+    };
+
+    return `#${channel(0)}${channel(8)}${channel(4)}`;
+  });
 }
 
 export function installCursorTubes() {
@@ -11,6 +23,21 @@ export function installCursorTubes() {
   const canvas = document.createElement('canvas');
   canvas.id = 'cursor-tubes-canvas';
   canvas.setAttribute('aria-hidden', 'true');
+  for (const [property, value] of Object.entries({
+    position: 'fixed',
+    inset: '0',
+    width: '100vw',
+    height: '100vh',
+    display: 'block',
+    'z-index': '2147483647',
+    opacity: '1',
+    'mix-blend-mode': 'screen',
+    filter: 'brightness(1.3) saturate(1.35) drop-shadow(0 0 8px rgba(56, 189, 248, 0.45))',
+    'pointer-events': 'none',
+    'touch-action': 'none',
+  })) {
+    canvas.style.setProperty(property, value, 'important');
+  }
   document.body.appendChild(canvas);
 
   let active = true;
@@ -37,8 +64,8 @@ export function installCursorTubes() {
 
   const randomizeColors = () => {
     if (!tubesApp?.tubes) return;
-    tubesApp.tubes.setColors(randomHexColors(3));
-    tubesApp.tubes.setLightsColors(randomHexColors(4));
+    tubesApp.tubes.setColors(randomVividHexColors(3));
+    tubesApp.tubes.setLightsColors(randomVividHexColors(4));
   };
 
   document.addEventListener('click', randomizeColors);

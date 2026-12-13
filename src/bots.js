@@ -9,7 +9,8 @@ import { getCarMesh } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
 export class BotManager {
-  constructor(scene) {
+  constructor(scene, carReflectionMap = null) {
+    this.carReflectionMap = carReflectionMap;
     this.scene = scene;
     this.bots = [];
 
@@ -226,7 +227,7 @@ export class BotManager {
       }
 
       // Build new 3D model mesh from catalog
-      const newMesh = getCarMesh(def, paintHex);
+      const newMesh = getCarMesh(def, paintHex, this.carReflectionMap);
       if (newMesh) {
         newMesh.position.set(bot.laneX, 0, 0);
         this.scene.add(newMesh);

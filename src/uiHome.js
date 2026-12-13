@@ -1,6 +1,8 @@
 import { CAR_SUMMARY_LIST, PAINT_PALETTE } from '../shared/raceConfig.js';
 import { FONT_DISPLAY as FONT_ORBITRON, FONT_STAT, FONT_MONO, COLOR_PANEL } from './theme.js';
 
+const garageBayUrl = new URL('./assets/home-garage-bay.webp', import.meta.url).href;
+
 const NAVY_BG =
   'linear-gradient(180deg, color-mix(in srgb, var(--bg) 72%, transparent) 0%, color-mix(in srgb, var(--bg) 88%, transparent) 48%, var(--bg) 100%)';
 const CARD_BG = COLOR_PANEL;
@@ -357,30 +359,32 @@ function injectResponsiveStyles() {
     .ttd-showcase-card {
       --pit-accent:#38bdf8;
       --pit-shape:polygon(18px 0,calc(100% - 18px) 0,100% 18px,100% calc(100% - 18px),calc(100% - 18px) 100%,18px 100%,0 calc(100% - 18px),0 18px);
-      position:relative; min-height:400px; isolation:isolate;
+      position:relative; min-height:380px; isolation:isolate;
       clip-path:var(--pit-shape);
-      background:linear-gradient(135deg,color-mix(in srgb,var(--pit-accent) 72%,#fff) 0%,rgba(120,157,204,.28) 46%,rgba(251,146,60,.55) 100%);
-      display:flex; flex-direction:column; padding:18px 24px 20px; overflow:hidden;
+      background:linear-gradient(120deg,#44c8ee 0%,#4c6d88 18%,#25364a 67%,#f39232 100%);
+      display:flex; flex-direction:column; padding:9px 16px 10px; overflow:hidden;
       filter:drop-shadow(0 20px 44px rgba(0,0,0,.55));
       transition:background .25s ease,filter .25s ease;
     }
     .ttd-showcase-card::before {
       content:''; position:absolute; inset:1.5px; z-index:-1;
       clip-path:var(--pit-shape);
-      backdrop-filter:blur(10px);
       background:
-        radial-gradient(ellipse 60% 52% at 58% 52%,color-mix(in srgb,var(--pit-accent) 18%,rgba(52,211,153,.09)) 0%,rgba(12,34,54,.5) 46%,transparent 78%),
-        radial-gradient(ellipse 48% 42% at 18% 24%,rgba(56,189,248,.12) 0%,transparent 70%),
-        radial-gradient(ellipse 46% 40% at 86% 80%,rgba(52,211,153,.08) 0%,transparent 72%),
-        linear-gradient(155deg,rgba(9,24,42,.86) 0%,rgba(8,30,42,.82) 48%,rgba(5,12,24,.92) 100%);
+        linear-gradient(0deg,rgba(4,10,19,.64),transparent 29%),
+        url("${garageBayUrl}") center 54% / cover no-repeat #0b1725;
     }
     .ttd-showcase-card::after { display:none; }
     .ttd-showcase-card.is-nitro {
       background:linear-gradient(135deg,#ff5500 0%,#fb923c 48%,#facc15 100%);
       filter:drop-shadow(0 20px 48px rgba(255,85,0,.34));
     }
-    .ttd-showcase-top { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; font:700 10px ${FONT_MONO}; letter-spacing:1.2px; z-index:2; }
-    .ttd-pit-live-group { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+    .ttd-showcase-top { position:relative; z-index:2; }
+    .ttd-pit-live-group {
+      display:inline-flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 34px 9px 16px;
+      background:linear-gradient(145deg,#142943,#09121e 78%);
+      border-bottom:1px solid rgba(56,189,248,.48);
+      clip-path:polygon(9px 0,100% 0,calc(100% - 24px) 100%,0 100%,0 9px);
+    }
     .ttd-pit-live-pill {
       display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:999px;
       background:rgba(40,12,20,.88); border:1px solid rgba(239,68,68,.72);
@@ -400,23 +404,28 @@ function injectResponsiveStyles() {
       font:800 11px ${FONT_ORBITRON}; letter-spacing:1.2px; color:#e0f2fe;
       box-shadow:0 0 20px rgba(56,189,248,.22),inset 0 1px 0 rgba(255,255,255,.14);
     }
-    .ttd-showcase-stage { position:relative; height:320px; width:100%; }
-    .ttd-showcase-stage canvas { width:100%; height:100%; display:block; }
+    .ttd-showcase-stage { position:relative; height:clamp(270px,30vw,338px); width:100%; }
+    .ttd-showcase-viewport { position:absolute; inset:0 0 0 10%; }
+    .ttd-showcase-viewport canvas { width:100%; height:100%; display:block; }
     .ttd-speedo-widget {
-      position:absolute; left:8px; top:50%; transform:translateY(-50%);
-      width:200px; padding:14px 14px 12px; border-radius:14px;
-      background:radial-gradient(circle at 25% 18%,rgba(56,189,248,.24) 0%,rgba(11,20,40,.92) 72%);
-      border:1px solid rgba(56,189,248,.55);
-      box-shadow:0 16px 38px rgba(0,0,0,.55),0 0 24px rgba(56,189,248,.18),inset 0 0 18px rgba(56,189,248,.1);
-      backdrop-filter:blur(12px);
-      display:flex; flex-direction:column; align-items:center; gap:6px;
+      position:absolute; left:16px; top:10px;
+      --gauge-shape:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 9px),calc(100% - 9px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
+      width:166px; padding:11px 12px 9px; isolation:isolate; clip-path:var(--gauge-shape);
+      background:linear-gradient(152deg,#39bde7 0%,#1a637a 61%,#f39232 100%);
+      box-shadow:0 12px 28px rgba(0,0,0,.4),0 0 20px rgba(56,189,248,.1),inset 0 1px 0 rgba(255,255,255,.08);
+      backdrop-filter:blur(10px);
+      display:flex; flex-direction:column; align-items:center; gap:4px;
       z-index:3; pointer-events:none;
       transition:border-color .22s ease,box-shadow .22s ease,transform .22s ease;
     }
+    .ttd-speedo-widget::before {
+      content:''; position:absolute; inset:1px; z-index:-1; clip-path:var(--gauge-shape);
+      background:linear-gradient(145deg,#152e47,#091421 78%);
+    }
     .ttd-speedo-widget.is-nitro {
-      border-color:rgba(255,115,0,.92);
+      background:linear-gradient(152deg,#ff6900,#57270c 65%,#facc15);
       box-shadow:0 16px 40px rgba(0,0,0,.6),0 0 34px rgba(255,90,0,.55),0 0 18px rgba(250,204,21,.35) inset;
-      transform:translateY(-50%) scale(1.03);
+      transform:scale(1.03);
     }
     .ttd-speedo-header {
       width:100%; display:flex; justify-content:space-between; align-items:center;
@@ -432,7 +441,7 @@ function injectResponsiveStyles() {
       background:rgba(255,90,0,.28); border-color:#facc15; color:#fde047;
       box-shadow:0 0 12px rgba(255,115,0,.65);
     }
-    .ttd-speedo-svg { width:156px; height:124px; overflow:visible; }
+    .ttd-speedo-svg { width:140px; height:112px; overflow:visible; }
     .ttd-speedo-arc-bg { fill:none; stroke:rgba(148,163,184,.18); stroke-width:10; stroke-linecap:round; }
     .ttd-speedo-arc-fill {
       fill:none; stroke:url(#ttd-speedo-grad-idle); stroke-width:10; stroke-linecap:round;
@@ -456,7 +465,7 @@ function injectResponsiveStyles() {
       display:flex; align-items:baseline; gap:5px; margin-top:-12px;
     }
     .ttd-speedo-val {
-      font:900 28px ${FONT_ORBITRON}; color:#f8fafc; letter-spacing:1px;
+      font:900 25px ${FONT_ORBITRON}; color:#f8fafc; letter-spacing:1px;
       text-shadow:0 0 14px rgba(34,211,238,.45);
       font-variant-numeric:tabular-nums;
       transition:color .16s ease,text-shadow .16s ease;
@@ -468,8 +477,19 @@ function injectResponsiveStyles() {
     .ttd-speedo-unit {
       font:700 10px ${FONT_MONO}; color:#94a3b8; letter-spacing:1px;
     }
-    .ttd-showcase-stage canvas { width:100%; height:100%; display:block; }
-    .ttd-showcase-bottom { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding-top:4px; z-index:2; }
+    .ttd-showcase-bottom {
+      --rail-shape:polygon(40px 0,calc(100% - 40px) 0,100% 58%,calc(100% - 18px) 100%,18px 100%,0 58%);
+      position:relative; isolation:isolate; z-index:2; align-self:center; width:min(83%,820px);
+      display:grid; grid-template-columns:.85fr 1fr 1.1fr; align-items:center;
+      gap:clamp(10px,3vw,44px); padding:10px clamp(26px,4vw,58px) 9px;
+      background:linear-gradient(110deg,#48c9ef,#45627d 60%,#af774e); clip-path:var(--rail-shape);
+    }
+    .ttd-showcase-bottom::before {
+      content:''; position:absolute; z-index:-1; inset:1px; clip-path:var(--rail-shape);
+      background:linear-gradient(170deg,#1d354c,#071220 75%);
+    }
+    .ttd-showcase-bottom > button { min-height:46px; display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
+    .ttd-showcase-bottom .ttd-garage-cta { font-size:11px; letter-spacing:1px; padding:10px 14px; }
     .ttd-nitro-btn {
       color:#fff7ed; background:linear-gradient(180deg,rgba(194,65,12,.92) 0%,rgba(124,45,18,.95) 100%);
       border:1.5px solid rgba(251,146,60,.85); border-radius:999px; padding:10px 26px; cursor:pointer;
@@ -492,10 +512,17 @@ function injectResponsiveStyles() {
       .ttd-mode-grid { grid-template-columns:1fr; grid-template-rows:none; }
       .ttd-mode-card.ttd-mode-card-quick { grid-row:auto; min-height:0; }
       .ttd-mode-card { padding:22px 20px; }
-      .ttd-showcase-stage { height:240px; }
-      .ttd-speedo-widget { width:142px; padding:10px; left:4px; }
-      .ttd-speedo-svg { width:112px; height:90px; }
+      .ttd-showcase-card { min-height:0; padding:12px 12px 14px; }
+      .ttd-showcase-stage { height:290px; }
+      .ttd-showcase-viewport { inset:55px 0 0; }
+      .ttd-speedo-widget { width:auto; padding:6px 9px; left:0; top:5px; gap:8px; flex-direction:row; }
+      .ttd-speedo-header { gap:5px; }
+      .ttd-speedo-svg { width:42px; height:34px; }
+      .ttd-speedo-readout { margin-top:0; }
       .ttd-speedo-val { font-size:21px; }
+      .ttd-showcase-bottom { --rail-shape:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px); width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:9px; }
+      .ttd-showcase-bottom > :first-child { grid-column:1 / -1; }
+      .ttd-showcase-bottom .ttd-garage-cta { font-size:10px; padding:10px 8px; }
     }
     @media (max-width: 960px) {
       .ttd-nav-inner { display: flex; flex-wrap: wrap; justify-content: space-between; }
@@ -1027,7 +1054,8 @@ export function buildHomeOverlay({
       el('span', { className: 'ttd-pit-orbit-tag', textContent: 'VIEW: 360° ORBIT' }),
     ]),
   ]));
-  showcaseCard.appendChild(el('div', { className: 'ttd-showcase-stage' }, [speedoWidget, previewCanvas]));
+  const previewViewport = el('div', { className: 'ttd-showcase-viewport' }, [previewCanvas]);
+  showcaseCard.appendChild(el('div', { className: 'ttd-showcase-stage' }, [speedoWidget, previewViewport]));
   showcaseCard.appendChild(el('div', { className: 'ttd-showcase-bottom' }, [
     el('button', {
       id: 'btn-hero-test-nitro',
@@ -1054,35 +1082,29 @@ export function buildHomeOverlay({
         }, 1600);
       },
     }),
-    el('div', {
-      style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
-    }, [
-      el('button', {
-        id: 'btn-hero-randomize',
-        type: 'button',
-        textContent: '🎲 RANDOMIZE',
-        className: 'ttd-garage-cta',
-        style: { fontSize: '11px', letterSpacing: '1px', padding: '10px 18px' },
-        onclick: () => {
-          const otherCars = CAR_SUMMARY_LIST.filter(c => c.id !== selectedCarId);
-          const carPool = otherCars.length > 0 ? otherCars : CAR_SUMMARY_LIST;
-          const randomCar = carPool[Math.floor(Math.random() * carPool.length)] || CAR_SUMMARY_LIST[0];
-          const randomPaint = PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)] || PAINT_PALETTE[0];
-          selectedCarId = randomCar.id;
-          selectedPaintHex = randomPaint.hex;
-          syncCarDisplay();
-          if (onSelectCar) onSelectCar(selectedCarId, selectedPaintHex);
-        },
-      }),
-      el('button', {
-        id: 'btn-hero-open-garage',
-        type: 'button',
-        textContent: '🎨 CUSTOMIZE CAR',
-        className: 'ttd-garage-cta',
-        style: { fontSize: '11px', letterSpacing: '1px', padding: '10px 22px' },
-        onclick: () => onOpenGarage && onOpenGarage(),
-      }),
-    ]),
+    el('button', {
+      id: 'btn-hero-randomize',
+      type: 'button',
+      textContent: '🎲 RANDOMIZE',
+      className: 'ttd-garage-cta',
+      onclick: () => {
+        const otherCars = CAR_SUMMARY_LIST.filter(c => c.id !== selectedCarId);
+        const carPool = otherCars.length > 0 ? otherCars : CAR_SUMMARY_LIST;
+        const randomCar = carPool[Math.floor(Math.random() * carPool.length)] || CAR_SUMMARY_LIST[0];
+        const randomPaint = PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)] || PAINT_PALETTE[0];
+        selectedCarId = randomCar.id;
+        selectedPaintHex = randomPaint.hex;
+        syncCarDisplay();
+        if (onSelectCar) onSelectCar(selectedCarId, selectedPaintHex);
+      },
+    }),
+    el('button', {
+      id: 'btn-hero-open-garage',
+      type: 'button',
+      textContent: '🎨 CUSTOMIZE CAR',
+      className: 'ttd-garage-cta',
+      onclick: () => onOpenGarage && onOpenGarage(),
+    }),
   ]));
   showcaseSection.appendChild(showcaseCard);
   bodyContainer.insertBefore(showcaseSection, heroSection);

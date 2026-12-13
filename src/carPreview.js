@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { CAR_REFLECTION_INTENSITY, createCarReflectionEnvironment } from './carFinish.js';
 import { getCarMesh } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
@@ -8,11 +10,10 @@ import { disposeObjectResources } from './dispose.js';
  * showcase card so the player's equipped car is always crisp, well-lit, and centered.
  */
 export class CarPreviewShowcase {
-  constructor(canvas, options = {}) {
+  constructor(canvas) {
     this.canvas = canvas;
-    this.shiftRight = Boolean(options.shiftRight);
     this.scene = new THREE.Scene();
-    this.angle = 0.65;
+    this.angle = -0.12;
     this.autoSpinSpeed = 0.52;
     this.isDragging = false;
     this.lastPointerX = 0;
@@ -33,13 +34,11 @@ export class CarPreviewShowcase {
     this.width = width;
     this.height = height;
 
-    this.camera = new THREE.PerspectiveCamera(38, width / Math.max(1, height), 0.2, 50);
-    this.camera.position.set(4.15, 1.92, 4.75);
-    if (this.shiftRight) {
-      this.camera.lookAt(-0.42, 0.28, 0.36);
-    } else {
-      this.camera.lookAt(0, 0.35, 0);
-    }
+    this.camera = new THREE.PerspectiveCamera(32, width / Math.max(1, height), 0.2, 50);
+    this.camera.position.set(4.1, 1.30, 4.7);
+    this.camera.lookAt(0, 0.36, 0);
+    this.camera.zoom = Math.min(1, this.camera.aspect / 1.76);
+    this.camera.updateProjectionMatrix();
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -51,7 +50,11 @@ export class CarPreviewShowcase {
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.04;
+
+    this.environmentTarget = createCarReflectionEnvironment(this.renderer);
+    this.scene.environment = this.environmentTarget.texture;
+    this.scene.environmentIntensity = CAR_REFLECTION_INTENSITY;
 
     this._setupLightsAndPedestal();
     this._bindOrbitControls();
@@ -94,14 +97,14 @@ export class CarPreviewShowcase {
 
   _setupLightsAndPedestal() {
     // Clean 3-point studio + dual rim lighting for crisp low-poly facet definition
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0b1224, 1.35);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0b1224, 0.72);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
     keyLight.position.set(4.5, 7.5, 5.5);
     this.scene.add(keyLight);
 
-    const coolRim = new THREE.DirectionalLight(0x38bdf8, 1.35);
+    const coolRim = new THREE.DirectionalLight(0x80c7ee, 0.75);
     coolRim.position.set(-5.0, 3.2, -4.0);
     this.scene.add(coolRim);
 
@@ -113,6 +116,20 @@ export class CarPreviewShowcase {
     const warmRim = new THREE.PointLight(0xfb923c, 18, 16);
     warmRim.position.set(4.2, 2.2, -3.2);
     this.scene.add(warmRim);
+
+    const target = new THREE.Object3D();
+    target.position.set(0, 0.28, 0);
+    this.scene.add(target);
+    const overheadSpots = [
+      { color: 0xeaf6ff, intensity: 48, position: [-2.2, 7, 2.8], angle: 0.5 },
+      { color: 0x91dcff, intensity: 34, position: [2.8, 6.4, -1.8], angle: 0.44 },
+    ];
+    for (const { color, intensity, position, angle } of overheadSpots) {
+      const spot = new THREE.SpotLight(color, intensity, 18, angle, 0.72, 1.4);
+      spot.position.set(...position);
+      spot.target = target;
+      this.scene.add(spot);
+    }
 
     // Soft radial floor ambient glow (replaces hard-edged cone/puck)
     if (typeof document !== 'undefined') {
@@ -138,38 +155,26 @@ export class CarPreviewShowcase {
       }
     }
 
-    // Flush cyber-pit-bay floor pad + concentric telemetry rings
-    const padGeo = new THREE.CircleGeometry(2.38, 64);
-    padGeo.rotateX(-Math.PI / 2);
-    const padMat = new THREE.MeshStandardMaterial({
-      color: 0x091122,
-      roughness: 0.72,
-      metalness: 0.35,
-    });
-    const pad = new THREE.Mesh(padGeo, padMat);
-    pad.position.set(0, -0.008, 0);
-    this.scene.add(pad);
-
-    const innerRingGeo = new THREE.RingGeometry(2.1, 2.13, 64);
+    const innerRingGeo = new THREE.RingGeometry(2.25, 2.267, 96);
     innerRingGeo.rotateX(-Math.PI / 2);
     const innerRing = new THREE.Mesh(
       innerRingGeo,
-      new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.26 })
+      new THREE.MeshBasicMaterial({ color: 0x46a8c5 })
     );
     innerRing.position.set(0, -0.002, 0);
     this.scene.add(innerRing);
 
-    const ringGeo = new THREE.RingGeometry(2.37, 2.43, 64);
+    const ringGeo = new THREE.RingGeometry(2.69, 2.75, 96);
     ringGeo.rotateX(-Math.PI / 2);
     this.ringMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.85,
+      color: 0x45e0ff,
+      toneMapped: false,
     });
     const ring = new THREE.Mesh(ringGeo, this.ringMat);
     ring.position.set(0, 0.001, 0);
     this.scene.add(ring);
 
+    this._addShowroomPlatform();
 
     // Dynamic Nitro Exhaust Light & Sparks Pool
     this.nitroLight = new THREE.PointLight(0xff4500, 0, 14);
@@ -198,6 +203,108 @@ export class CarPreviewShowcase {
     }
   }
 
+  _addShowroomPlatform() {
+    const reflectorShader = Reflector.ReflectorShader;
+    const deck = new Reflector(new THREE.CircleGeometry(2.68, 96), {
+      color: 0x152a3b,
+      textureWidth: 384,
+      textureHeight: 384,
+      multisample: 0,
+      shader: {
+        ...reflectorShader,
+        vertexShader: reflectorShader.vertexShader
+          .replace('varying vec4 vUv;', 'varying vec4 vUv; varying vec2 deckUv;')
+          .replace('vUv = textureMatrix', 'deckUv = uv; vUv = textureMatrix'),
+        fragmentShader: reflectorShader.fragmentShader
+          .replace('varying vec4 vUv;', 'varying vec4 vUv; varying vec2 deckUv;')
+          .replace(
+            'vec4 base = texture2DProj( tDiffuse, vUv );\n\t\t\tgl_FragColor = vec4( blendOverlay( base.rgb, color ), 1.0 );',
+            `vec2 projected = vUv.xy / vUv.w;
+            vec2 blur = vec2(0.004);
+            vec3 reflection = texture2D(tDiffuse, projected).rgb * 0.4;
+            reflection += (texture2D(tDiffuse, projected + vec2(blur.x, 0.0)).rgb +
+              texture2D(tDiffuse, projected - vec2(blur.x, 0.0)).rgb +
+              texture2D(tDiffuse, projected + vec2(0.0, blur.y)).rgb +
+              texture2D(tDiffuse, projected - vec2(0.0, blur.y)).rgb) * 0.15;
+            float fade = 1.0 - smoothstep(0.23, 0.5, distance(deckUv, vec2(0.5)));
+            gl_FragColor = vec4(color + reflection * fade * 0.38, 1.0);`,
+          ),
+      },
+    });
+    deck.rotation.x = -Math.PI / 2;
+    deck.position.y = -0.008;
+    this.scene.add(deck);
+
+    const base = new THREE.Mesh(
+      new THREE.LatheGeometry([
+        new THREE.Vector2(0, -0.108), new THREE.Vector2(2.94, -0.108),
+        new THREE.Vector2(3.005, -0.087), new THREE.Vector2(3.005, -0.044),
+        new THREE.Vector2(2.96, -0.012), new THREE.Vector2(0, -0.012),
+      ], 96),
+      new THREE.MeshStandardMaterial({ color: 0x0b1521, metalness: 0.72, roughness: 0.35 }),
+    );
+    this.scene.add(base);
+
+    const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x172932, roughness: 0.44, metalness: 0.73 });
+    const panelCount = 16;
+    const panelSweep = Math.PI * 2 / panelCount;
+    const panelGeometry = new THREE.RingGeometry(2.67, 2.96, 12, 1, 0, panelSweep - 0.007)
+      .rotateX(-Math.PI / 2);
+    for (let i = 0; i < panelCount; i++) {
+      const panel = new THREE.Mesh(panelGeometry, panelMaterial);
+      panel.rotation.y = panelSweep * i;
+      panel.position.y = -0.004;
+      this.scene.add(panel);
+    }
+
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = shadowCanvas.height = 64;
+    const shadowContext = shadowCanvas.getContext('2d');
+    if (shadowContext) {
+      const gradient = shadowContext.createRadialGradient(32, 32, 6, 32, 32, 32);
+      gradient.addColorStop(0, 'rgba(1, 5, 10, 0.86)');
+      gradient.addColorStop(0.55, 'rgba(1, 5, 10, 0.55)');
+      gradient.addColorStop(1, 'rgba(1, 5, 10, 0)');
+      shadowContext.fillStyle = gradient;
+      shadowContext.fillRect(0, 0, 64, 64);
+      const geometry = new THREE.PlaneGeometry(2.8, 4.4).rotateX(-Math.PI / 2);
+      const texture = new THREE.CanvasTexture(shadowCanvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      this.showroomShadow = new THREE.Mesh(
+        geometry,
+        new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
+      );
+      this.showroomShadow.position.y = -0.005;
+      this.scene.add(this.showroomShadow);
+    }
+
+    const rimGlow = new THREE.Mesh(
+      new THREE.RingGeometry(2.64, 2.81, 96),
+      new THREE.MeshBasicMaterial({ color: 0x22a9de, transparent: true, opacity: 0.21, depthWrite: false }),
+    );
+    rimGlow.rotation.x = -Math.PI / 2;
+    rimGlow.position.y = -0.001;
+    this.scene.add(rimGlow);
+
+    const housingGeometry = new THREE.BoxGeometry(0.42, 0.040, 0.13);
+    const housingMaterial = new THREE.MeshStandardMaterial({ color: 0x62422d, metalness: 0.65, roughness: 0.38 });
+    const lensGeometry = new THREE.BoxGeometry(0.31, 0.027, 0.04);
+    const lensMaterial = new THREE.MeshBasicMaterial({ color: 0xffaa45, toneMapped: false });
+    const cameraAzimuth = Math.atan2(this.camera.position.x, this.camera.position.z);
+    for (let i = 0; i < 6; i++) {
+      const angle = cameraAzimuth + i * Math.PI / 3;
+      const fixture = new THREE.Group();
+      fixture.position.set(2.90 * Math.sin(angle), -0.022, 2.90 * Math.cos(angle));
+      fixture.rotation.y = angle;
+      fixture.rotation.x = -0.22;
+      const housing = new THREE.Mesh(housingGeometry, housingMaterial);
+      const lens = new THREE.Mesh(lensGeometry, lensMaterial);
+      lens.position.set(0, 0.012, 0.062);
+      fixture.add(housing, lens);
+      this.scene.add(fixture);
+    }
+  }
+
   _spawnPreviewSpark(x, y, z) {
     const s = this.sparksPool.find((item) => !item.alive);
     if (!s) return;
@@ -216,6 +323,23 @@ export class CarPreviewShowcase {
     s.mesh.visible = true;
   }
 
+  _detailHatchback(mesh) {
+    const addFrontTrim = (width, height, depth, y, z, material) => {
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      trim.position.set(0, y, z);
+      trim.userData.ownsGeometry = true;
+      mesh.add(trim);
+    };
+    const grille = new THREE.MeshStandardMaterial({ color: 0x080e14, roughness: 0.48 });
+    const slats = new THREE.MeshStandardMaterial({ color: 0x29313a, roughness: 0.39, metalness: 0.4 });
+    const plate = new THREE.MeshStandardMaterial({ color: 0xbcc8d0, roughness: 0.29, metalness: 0.31 });
+    addFrontTrim(0.63, 0.23, 0.045, 0.54, 2.054, grille);
+    for (let i = 0; i < 4; i++) {
+      addFrontTrim(0.58, 0.012, 0.014, 0.468 + 0.045 * i, 2.08, i === 0 ? slats : slats.clone());
+    }
+    addFrontTrim(0.39, 0.145, 0.025, 0.322, 2.083, plate);
+  }
+
   setCar(carDef, paintHex) {
     if (!carDef) return;
     this.flameMeshes = [];
@@ -228,7 +352,7 @@ export class CarPreviewShowcase {
 
     const activeColor = typeof paintHex === 'number' ? paintHex : (carDef.defaultColor || 0x38bdf8);
     this.activePaintColor = activeColor;
-    if (this.ringMat) this.ringMat.color.setHex(activeColor);
+    if (this.ringMat) this.ringMat.color.setHex(0x45e0ff);
     if (this.accentLight) this.accentLight.color.setHex(activeColor);
 
     const mesh = getCarMesh(carDef, paintHex);
@@ -236,6 +360,7 @@ export class CarPreviewShowcase {
       const fitScale = carDef.length && carDef.length > 6.5 ? 0.72 : 0.94;
       mesh.scale.multiplyScalar(fitScale);
       mesh.position.set(0, 0, 0);
+      if (carDef.id === 'hatchback' && mesh.getObjectByName('Body')) this._detailHatchback(mesh);
       this.carHolder.add(mesh);
 
       // Build roaring in-game style dual exhaust flames pointing backward (-Z)
@@ -307,6 +432,7 @@ export class CarPreviewShowcase {
       this.width = width;
       this.height = height;
       this.camera.aspect = width / height;
+      this.camera.zoom = Math.min(1, this.camera.aspect / 1.76);
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(width, height, false);
     }
@@ -323,6 +449,7 @@ export class CarPreviewShowcase {
       }
     }
     this.carHolder.rotation.y = this.angle;
+    if (this.showroomShadow) this.showroomShadow.rotation.y = this.angle;
 
     if (this.nitroTimer > 0) {
       this.nitroTimer = Math.max(0, this.nitroTimer - dt);
@@ -351,7 +478,7 @@ export class CarPreviewShowcase {
         if (f.group.visible) f.group.visible = false;
       });
       if (this.nitroLight) this.nitroLight.intensity = 0;
-      if (this.ringMat) this.ringMat.color.setHex(this.activePaintColor);
+      if (this.ringMat) this.ringMat.color.setHex(0x45e0ff);
       this.carHolder.position.y = 0;
     }
 

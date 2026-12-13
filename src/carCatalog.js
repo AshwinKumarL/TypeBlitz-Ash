@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CAR_MODELS_BASE64 } from './carBase64.js';
 import { createProceduralCarMesh } from './car.js';
+import { applyCarFinish, cloneCarMaterial, polishCarSurface } from './carFinish.js';
 
 export const CAR_CATALOG = [
   {
@@ -276,7 +277,7 @@ export function preloadAllCarModels() {
  * Synchronous mesh builder from template cache.
  * Falls back to procedural car mesh if template is not yet cached.
  */
-export function getCarMesh(carDef, customPaintHex = null) {
+export function getCarMesh(carDef, customPaintHex = null, reflectionMap = null) {
   const template = _templateCache.get(carDef.key);
   if (!template) {
     // If not yet loaded, return procedural fallback styled with this car's colors
@@ -303,12 +304,12 @@ export function getCarMesh(carDef, customPaintHex = null) {
 
       // Clone material so recoloring one car doesn't affect others
       if (child.material) {
-        child.material = child.material.clone();
+        child.material = cloneCarMaterial(child.material);
         if (child.material.name === 'Paint' && chosenPaint !== undefined) {
           child.material.color.setHex(chosenPaint);
-          child.material.roughness = 0.28;
-          child.material.metalness = 0.38;
         }
+        applyCarFinish(child.material, reflectionMap);
+        polishCarSurface(child);
       }
     }
 

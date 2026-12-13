@@ -14,6 +14,7 @@ import { AudioManager } from './audio.js';
 import { UIController } from './ui.js';
 import { BotManager } from './bots.js';
 import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels } from './carCatalog.js';
+import { createCarReflectionEnvironment } from './carFinish.js';
 import { CarPreviewShowcase, renderCarThumbnails } from './carPreview.js';
 import { NetworkClient } from './network.js';
 import { RemoteRacerManager } from './remoteRacers.js';
@@ -56,6 +57,7 @@ export class Game {
 
     // 1. Scene & Three.js Renderer
     this._initScene();
+    this.raceCarEnvironment = createCarReflectionEnvironment(this.renderer);
 
     // 2. Straight Highway World (4 Lanes, Finish Line Arch at FINISH_LINE_Z, Continuous Terrain, 3 Playable Maps)
     const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -73,8 +75,8 @@ export class Game {
     this.car.reset();
 
     // 4. Competitor Bot Cars (Solo mode) & Remote Racer Manager (Online mode)
-    this.botManager = new BotManager(this.scene);
-    this.remoteRacers = new RemoteRacerManager(this.scene);
+    this.botManager = new BotManager(this.scene, this.raceCarEnvironment.texture);
+    this.remoteRacers = new RemoteRacerManager(this.scene, this.raceCarEnvironment.texture);
     this.network = new NetworkClient();
 
     // 5. Chase Camera
@@ -94,7 +96,7 @@ export class Game {
     // 9. Modern UI Controller + Hero 3D Car Turntable Showcase + Garage Showroom
     this.ui = new UIController();
     const previewCanvas = this.ui.getPreviewCanvas();
-    this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas, { shiftRight: true }) : null;
+    this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas) : null;
     if (this.carPreview) {
       const initialPreviewCar = CAR_CATALOG.find(car => car.id === this.selectedCarId) || CAR_CATALOG[0];
       this.carPreview.setCar(initialPreviewCar, this.selectedPaintHex);
@@ -382,7 +384,7 @@ export class Game {
       } catch {}
     }
     const def = CAR_CATALOG.find(c => c.id === carId) || CAR_CATALOG[0];
-    const mesh = getCarMesh(def, paintHex);
+    const mesh = getCarMesh(def, paintHex, this.raceCarEnvironment?.texture);
     if (mesh && this.car) {
       this.car.setCarMesh(mesh);
       this.playerCarDef = def;

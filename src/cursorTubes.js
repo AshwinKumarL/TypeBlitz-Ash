@@ -77,6 +77,7 @@ export function installCursorTubes() {
 
       tubesApp = createTubesCursor(canvas, {
         tubes: {
+          radius: 0.0035,
           colors: ['#38bdf8', '#fb923c', '#a855f7'],
           lights: {
             intensity: 180,

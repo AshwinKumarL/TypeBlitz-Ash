@@ -1,4 +1,5 @@
 const TUBES_MODULE_URL = 'https://cdn.jsdelivr.net/npm/threejs-components@0.0.19/build/cursors/tubes1.min.js';
+const TRAIL_SCALE = 0.5;
 
 function randomVividHexColors(count) {
   return Array.from({ length: count }, () => {
@@ -32,7 +33,9 @@ export function installCursorTubes() {
     'z-index': '2147483647',
     opacity: '1',
     'mix-blend-mode': 'screen',
-    filter: 'brightness(1.3) saturate(1.35) drop-shadow(0 0 8px rgba(56, 189, 248, 0.45))',
+    filter: 'brightness(1.3) saturate(1.35)',
+    'transform-origin': '0 0',
+    transform: `translate3d(50vw, 50vh, 0) scale(${TRAIL_SCALE})`,
     'pointer-events': 'none',
     'touch-action': 'none',
   })) {
@@ -44,10 +47,23 @@ export function installCursorTubes() {
   let tubesApp = null;
 
   const forwardPointerMove = (event) => {
+    // Compress the trail around the live pointer so its head stays anchored while
+    // the full trail footprint occupies half the width and height.
+    const offsetX = event.clientX * (1 - TRAIL_SCALE);
+    const offsetY = event.clientY * (1 - TRAIL_SCALE);
+    const forwardedX = event.clientX + offsetX;
+    const forwardedY = event.clientY + offsetY;
+
+    canvas.style.setProperty(
+      'transform',
+      `translate3d(${offsetX}px, ${offsetY}px, 0) scale(${TRAIL_SCALE})`,
+      'important',
+    );
+
     if (typeof PointerEvent === 'function') {
       canvas.dispatchEvent(new PointerEvent('pointermove', {
-        clientX: event.clientX,
-        clientY: event.clientY,
+        clientX: forwardedX,
+        clientY: forwardedY,
         pointerId: event.pointerId,
         pointerType: event.pointerType || 'mouse',
         bubbles: false,
@@ -55,8 +71,8 @@ export function installCursorTubes() {
     }
     if (event.pointerType === 'mouse' || event.pointerType === undefined) {
       canvas.dispatchEvent(new MouseEvent('mousemove', {
-        clientX: event.clientX,
-        clientY: event.clientY,
+        clientX: forwardedX,
+        clientY: forwardedY,
         bubbles: false,
       }));
     }
@@ -77,7 +93,6 @@ export function installCursorTubes() {
 
       tubesApp = createTubesCursor(canvas, {
         tubes: {
-          radius: 0.0035,
           colors: ['#38bdf8', '#fb923c', '#a855f7'],
           lights: {
             intensity: 180,

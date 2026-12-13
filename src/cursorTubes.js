@@ -34,6 +34,8 @@ export function installCursorTubes() {
     opacity: '1',
     'mix-blend-mode': 'screen',
     filter: 'brightness(1.3) saturate(1.35)',
+    'mask-image': 'radial-gradient(ellipse at center, #000 58%, rgba(0, 0, 0, 0.82) 74%, transparent 100%)',
+    '-webkit-mask-image': 'radial-gradient(ellipse at center, #000 58%, rgba(0, 0, 0, 0.82) 74%, transparent 100%)',
     'transform-origin': '0 0',
     transform: `translate3d(50vw, 50vh, 0) scale(${TRAIL_SCALE})`,
     'pointer-events': 'none',

@@ -9,7 +9,8 @@ import { disposeObjectResources } from './dispose.js';
  * including dual turbo flames, stumble wobble, brake smoke, and 2D projected nameplates.
  */
 export class RemoteRacerManager {
-  constructor(scene) {
+  constructor(scene, carReflectionMap = null) {
+    this.carReflectionMap = carReflectionMap;
     this.scene = scene;
     this.racers = new Map(); // id -> racer entity
     this.active = false;
@@ -37,7 +38,7 @@ export class RemoteRacerManager {
 
       const def = CAR_CATALOG.find(c => c.id === info.carId) || CAR_CATALOG[0];
       const paintHex = typeof info.paintHex === 'number' ? info.paintHex : def.defaultColor;
-      const mesh = getCarMesh(def, paintHex);
+      const mesh = getCarMesh(def, paintHex, this.carReflectionMap);
       if (!mesh) continue;
 
       const laneX = LANE_CENTERS[info.laneIndex] ?? 0;
@@ -179,6 +180,17 @@ export class RemoteRacerManager {
               );
             }
           });
+        }
+      }
+
+      // Continuous exhaust & tire smoke trail for moving remote racers
+      if (speedEffects && typeof speedEffects.spawnExhaustTrail === 'function' && r.speed > 3.8) {
+        r.smokeTimer = (r.smokeTimer || 0) + dt;
+        const speedKmh = r.speed * 3.6;
+        const interval = r.isBoosting ? 0.085 : 0.14;
+        if (r.smokeTimer >= interval) {
+          r.smokeTimer = 0;
+          speedEffects.spawnExhaustTrail(r.mesh.position.x, r.mesh.position.z, speedKmh, r.isBoosting);
         }
       }
 

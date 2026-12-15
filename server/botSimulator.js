@@ -140,9 +140,9 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman) {
       adaptiveSpeed = Math.max(racer.minFloorSpeed, refSpeed + catchup);
     }
 
-    if (refZ > FINISH_LINE_Z - 120) {
-      if (refWpm > 38 || refSpeed > 22.0) {
-        adaptiveSpeed = Math.max(racer.minFloorSpeed, adaptiveSpeed * 0.90);
+    if (refZ > FINISH_LINE_Z - 160) {
+      if (refWpm > 35 || refSpeed > 18.0) {
+        adaptiveSpeed = Math.max(racer.minFloorSpeed, adaptiveSpeed * 0.84);
       } else {
         adaptiveSpeed = Math.max(racer.baseSpeed, adaptiveSpeed);
       }
@@ -156,7 +156,8 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman) {
     racer.targetSpeed = Math.max(racer.minFloorSpeed * 0.70, racer.targetSpeed * 0.72);
   }
   if (racer.isBoosting && !racer.isStumbling) {
-    racer.targetSpeed += 6.2;
+    const inFinishStretch = refZ > FINISH_LINE_Z - 160 && (refWpm > 35 || refSpeed > 18.0);
+    racer.targetSpeed += inFinishStretch ? 2.0 : 6.2;
   }
 
   if (racer.speed < racer.targetSpeed) {

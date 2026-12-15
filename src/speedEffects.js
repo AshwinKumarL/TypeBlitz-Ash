@@ -27,7 +27,7 @@ export class SpeedEffects {
 
     // 2. Visible Smoke Particles (Tire smoke + Exhaust smoke)
     this.smokePool = [];
-    this.maxSmoke = 60;
+    this.maxSmoke = 140;
     this.smokeTimer = 0;
     this._initSmoke();
 
@@ -153,6 +153,34 @@ export class SpeedEffects {
         THREE.MathUtils.randFloat(0.4, 0.8),
         -2.5,
         0.55
+      );
+    });
+  }
+
+  // Spawn continuous exhaust & tire smoke trail for opponent cars
+  spawnExhaustTrail(carX, carZ, speedKmh, isBoosting = false) {
+    if (speedKmh <= 12) return;
+    const speedMs = speedKmh / 3.6;
+    [-0.68, 0.68].forEach(xOff => {
+      this._spawnSmokePuff(
+        carX + xOff,
+        0.16,
+        carZ - 1.35,
+        THREE.MathUtils.randFloat(-0.18, 0.18),
+        THREE.MathUtils.randFloat(0.28, 0.6),
+        -speedMs * 0.55,
+        isBoosting ? 0.65 : 0.52
+      );
+    });
+    [-0.34, 0.34].forEach(xOff => {
+      this._spawnSmokePuff(
+        carX + xOff,
+        0.28,
+        carZ - 2.05,
+        0,
+        0.35,
+        -speedMs * 0.42,
+        0.46
       );
     });
   }

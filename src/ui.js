@@ -182,17 +182,35 @@ export class UIController {
       },
     });
 
-    const cardStyle = {
-      background: 'rgba(11, 20, 40, 0.86)',
-      border: '1px solid rgba(56, 189, 248, 0.25)',
-      borderRadius: '10px',
-      padding: '7px 14px',
-      backdropFilter: 'blur(12px)',
-      boxShadow: '0 8px 22px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)',
-      minWidth: '164px',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px',
+    const CHAMFER_RIGHT = 'polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%)';
+    const CHAMFER_OCT_SM = 'polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)';
+    const CHAMFER_OCT_MD = 'polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px)';
+    const STEEL_BEVEL = 'linear-gradient(145deg, #64748b 0%, #1e293b 48%, #475569 100%)';
+    const INNER_SLATE = 'linear-gradient(180deg, rgba(20, 33, 56, 0.96) 0%, rgba(10, 18, 34, 0.98) 100%)';
+
+    const makeBevelCard = (accentColor = 'rgba(56, 189, 248, 0.45)') => {
+      const outer = el('div', {
+        style: {
+          padding: '2px',
+          background: `linear-gradient(145deg, ${accentColor}, #1e293b 52%, #475569 100%)`,
+          clipPath: CHAMFER_RIGHT,
+          filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.45))',
+          minWidth: '168px',
+        },
+      });
+      const inner = el('div', {
+        style: {
+          background: INNER_SLATE,
+          clipPath: CHAMFER_RIGHT,
+          padding: '7px 14px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -2px 8px rgba(0,0,0,0.5)',
+        },
+      });
+      outer.appendChild(inner);
+      return { outer, inner };
     };
 
     const makeHudIcon = (glyph, color = 'var(--blue)') => el('span', {
@@ -200,20 +218,21 @@ export class UIController {
       style: {
         width: '26px',
         height: '26px',
-        borderRadius: '7px',
+        clipPath: CHAMFER_OCT_SM,
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(15, 28, 56, 0.9)',
-        border: '1px solid rgba(120, 157, 204, 0.28)',
+        background: 'rgba(15, 28, 52, 0.95)',
         color,
         fontSize: '13px',
         flexShrink: '0',
+        boxShadow: 'inset 0 0 8px rgba(0,0,0,0.5)',
       },
     });
 
     // 1. Elapsed Time Card
-    const elapsedCard = el('div', { style: cardStyle });
+    const elapsedWrap = makeBevelCard('rgba(34, 211, 238, 0.55)');
+    const elapsedCard = elapsedWrap.outer;
     const elapsedTextCol = el('div');
     const elapsedLabel = el('div', {
       className: 'ttd-stat-label',
@@ -228,11 +247,12 @@ export class UIController {
     });
     elapsedTextCol.appendChild(elapsedLabel);
     elapsedTextCol.appendChild(this.elapsedTimeValueEl);
-    elapsedCard.appendChild(makeHudIcon('⏱', CYAN));
-    elapsedCard.appendChild(elapsedTextCol);
+    elapsedWrap.inner.appendChild(makeHudIcon('⏱', CYAN));
+    elapsedWrap.inner.appendChild(elapsedTextCol);
 
     // 2. Words Counter Card
-    const wordsCard = el('div', { style: cardStyle });
+    const wordsWrap = makeBevelCard('rgba(148, 163, 184, 0.5)');
+    const wordsCard = wordsWrap.outer;
     const wordsTextCol = el('div');
     const wordsLabel = el('div', {
       className: 'ttd-stat-label',
@@ -247,11 +267,12 @@ export class UIController {
     });
     wordsTextCol.appendChild(wordsLabel);
     wordsTextCol.appendChild(this.wordsCounterValueEl);
-    wordsCard.appendChild(makeHudIcon('📝', 'var(--ink)'));
-    wordsCard.appendChild(wordsTextCol);
+    wordsWrap.inner.appendChild(makeHudIcon('📝', 'var(--ink)'));
+    wordsWrap.inner.appendChild(wordsTextCol);
 
     // 3. Position Badge Card
-    const posCard = el('div', { style: cardStyle });
+    const posWrap = makeBevelCard('rgba(250, 204, 21, 0.5)');
+    const posCard = posWrap.outer;
     this.positionCardEl = posCard;
     const posLeft = el('div');
     this.posLabelEl = el('div', {
@@ -274,63 +295,80 @@ export class UIController {
       },
     });
     posLeft.appendChild(this.positionBadgeEl);
-    posCard.appendChild(makeHudIcon('🏆', GOLD));
-    posCard.appendChild(posLeft);
-
-    // 4. Finish Distance Card
-    const finishDistCard = el('div', { style: cardStyle });
-    this.finishDistanceCardEl = finishDistCard;
-    const distTextCol = el('div');
-    this.finishDistLabelEl = el('div', {
-      className: 'ttd-stat-label',
-      textContent: 'DISTANCE',
-      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
-    });
-    this.finishDistanceValueEl = el('div', {
-      textContent: '1250 M',
-      className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '19px', fontWeight: '700', color: EMERALD, letterSpacing: '0.8px', lineHeight: '1.1' },
-    });
-    distTextCol.appendChild(this.finishDistLabelEl);
-    distTextCol.appendChild(this.finishDistanceValueEl);
-    finishDistCard.appendChild(makeHudIcon('🏁', EMERALD));
-    finishDistCard.appendChild(distTextCol);
+    posWrap.inner.appendChild(makeHudIcon('🏆', GOLD));
+    posWrap.inner.appendChild(posLeft);
 
     topLeft.appendChild(elapsedCard);
     topLeft.appendChild(wordsCard);
     topLeft.appendChild(posCard);
-    topLeft.appendChild(finishDistCard);
     this.hudRoot.appendChild(topLeft);
 
     // ───────────────────────────────────────────────────────────────────────
-    // TOP CENTER: Compact Live WPM, Accuracy, and Progress
+    // TOP CENTER: Streamlined Centered-Tape Typing Box
     // ───────────────────────────────────────────────────────────────────────
-    this.wpmBoxEl = el('div', {
-      id: 'hud-top-center',
+    const typingRibbonWrapper = el('div', {
+      id: 'typing-ribbon-wrapper',
       style: {
         position: 'absolute',
-        top: '14px',
+        top: '16px',
         left: '50%',
         transform: 'translateX(-50%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: '4px',
-        background: 'rgba(11, 20, 40, 0.88)',
-        border: '1px solid rgba(56, 189, 248, 0.3)',
-        borderRadius: '12px',
-        padding: '8px 20px',
-        backdropFilter: 'blur(12px)',
-        boxShadow: '0 8px 24px rgba(0,0,0,0.42), 0 0 16px rgba(56, 189, 248, 0.14)',
-        transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease',
+        gap: '8px',
+        maxWidth: '720px',
+        width: 'min(720px, calc(100vw - 410px))',
+        minWidth: '340px',
+        pointerEvents: 'none',
       },
     });
 
+    // ───────────────────────────────────────────────────────────────────────
+    // BOTTOM CENTER: Bevelled WPM + Segmented Race Completion Bar + Car Marker
+    // ───────────────────────────────────────────────────────────────────────
+    this.wpmBoxEl = el('div', {
+      id: 'hud-top-center',
+      style: {
+        position: 'absolute',
+        bottom: '22px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: 'min(540px, calc(100vw - 440px))',
+        minWidth: '280px',
+        padding: '3px',
+        background: STEEL_BEVEL,
+        clipPath: CHAMFER_OCT_MD,
+        filter: 'drop-shadow(0 12px 28px rgba(0,0,0,0.55))',
+        transition: 'background 0.2s ease, filter 0.2s ease, transform 0.2s ease',
+      },
+    });
+
+    const wpmInner = el('div', {
+      style: {
+        background: INNER_SLATE,
+        clipPath: CHAMFER_OCT_MD,
+        padding: '10px 20px 10px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'stretch',
+        gap: '8px',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), inset 0 -3px 10px rgba(0,0,0,0.55)',
+      },
+    });
+    this.wpmInnerEl = wpmInner;
+
     const wpmRow = el('div', {
-      style: { display: 'flex', alignItems: 'baseline', gap: '10px' },
+      style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' },
+    });
+    const wpmLeftGroup = el('div', {
+      style: { display: 'flex', alignItems: 'center', gap: '10px' },
+    });
+    const wpmNumCol = el('div', {
+      style: { display: 'flex', flexDirection: 'column', gap: '1px' },
     });
     const wpmPair = el('div', {
-      style: { display: 'flex', alignItems: 'baseline', gap: '5px' },
+      style: { display: 'flex', alignItems: 'baseline', gap: '6px' },
     });
     this.wpmValueEl = el('span', {
       className: 'ttd-stat-value',
@@ -338,7 +376,7 @@ export class UIController {
       style: {
         fontFamily: FONT_STAT,
         fontVariantNumeric: 'tabular-nums',
-        fontSize: '34px',
+        fontSize: '30px',
         fontWeight: '700',
         lineHeight: '1',
         color: 'var(--blue)',
@@ -352,64 +390,148 @@ export class UIController {
       style: {
         fontSize: '12px',
         fontWeight: '700',
-        color: 'var(--muted)',
+        color: 'var(--ink)',
         letterSpacing: '1.5px',
       },
     });
     wpmPair.appendChild(this.wpmValueEl);
     wpmPair.appendChild(wpmLabel);
 
-    this.accuracyValueEl = el('span', {
-      className: 'ttd-stat-value ttd-stat-label',
-      textContent: 'ACCURACY: 100%',
+    const wpmSub = el('div', {
+      textContent: '⌨ WORDS PER MINUTE',
       style: {
-        fontFamily: FONT_STAT,
-        fontVariantNumeric: 'tabular-nums',
-        fontSize: '12px',
-        color: 'var(--ink)',
+        fontSize: '8.5px',
         fontWeight: '700',
-        letterSpacing: '0.8px',
+        color: 'var(--muted)',
+        letterSpacing: '1.3px',
+        lineHeight: '1',
       },
     });
+    wpmNumCol.appendChild(wpmPair);
+    wpmNumCol.appendChild(wpmSub);
+
     this.wpmBoostTagEl = el('span', {
       textContent: '',
       style: {
         display: 'none',
-        padding: '2px 8px',
-        borderRadius: '999px',
+        padding: '3px 10px',
+        clipPath: CHAMFER_OCT_SM,
         fontSize: '9px',
         fontWeight: '900',
         letterSpacing: '1.2px',
       },
     });
-    wpmRow.appendChild(wpmPair);
-    wpmRow.appendChild(this.accuracyValueEl);
-    wpmRow.appendChild(this.wpmBoostTagEl);
+    wpmLeftGroup.appendChild(wpmNumCol);
+    wpmLeftGroup.appendChild(this.wpmBoostTagEl);
 
-    // Sentence Progress Bar
+    this.raceProgressLabelEl = el('span', {
+      className: 'ttd-stat-label',
+      textContent: '🏁 RACE 0%',
+      style: {
+        fontFamily: FONT_STAT,
+        fontVariantNumeric: 'tabular-nums',
+        fontSize: '13px',
+        fontWeight: '700',
+        color: 'var(--ink)',
+        letterSpacing: '1.4px',
+      },
+    });
+    wpmRow.appendChild(wpmLeftGroup);
+    wpmRow.appendChild(this.raceProgressLabelEl);
+
+    // Race Completion Track (segmented track + moving low-poly car marker)
+    const raceTrackOuter = el('div', {
+      style: {
+        position: 'relative',
+        paddingTop: '8px',
+        paddingBottom: '2px',
+      },
+    });
     const progressBarBg = el('div', {
       style: {
-        width: '220px',
-        height: '4px',
-        background: 'rgba(255, 255, 255, 0.14)',
-        borderRadius: '2px',
+        position: 'relative',
+        width: '100%',
+        height: '10px',
+        background: 'rgba(6, 12, 24, 0.9)',
+        border: '1px solid rgba(100, 116, 139, 0.45)',
+        borderRadius: '3px',
         overflow: 'hidden',
+        boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.7)',
       },
     });
     this.progressBarFillEl = el('div', {
       style: {
         width: '0%',
         height: '100%',
-        background: 'linear-gradient(90deg, var(--blue), var(--green))',
-        transition: 'width 0.1s ease-out',
-        borderRadius: '2px',
+        background: 'linear-gradient(90deg, #0284c7, #38bdf8, #34d399)',
+        transition: 'width 0.14s ease-out, box-shadow 0.2s ease',
+        boxShadow: '0 0 12px rgba(56, 189, 248, 0.65)',
+      },
+    });
+    // Subtle 10-segment tick overlay
+    const trackTicks = el('div', {
+      style: {
+        position: 'absolute',
+        inset: '0',
+        backgroundImage: 'repeating-linear-gradient(90deg, transparent 0, transparent calc(10% - 1px), rgba(148, 163, 184, 0.28) calc(10% - 1px), rgba(148, 163, 184, 0.28) 10%)',
+        pointerEvents: 'none',
       },
     });
     progressBarBg.appendChild(this.progressBarFillEl);
+    progressBarBg.appendChild(trackTicks);
 
-    this.wpmBoxEl.appendChild(wpmRow);
-    this.wpmBoxEl.appendChild(progressBarBg);
-    this.hudRoot.appendChild(this.wpmBoxEl);
+    // Moving mini low-poly car marker on the track
+    this.raceCarMarkerEl = el('div', {
+      style: {
+        position: 'absolute',
+        top: '-2px',
+        left: '0%',
+        transform: 'translateX(-50%)',
+        display: 'flex',
+        alignItems: 'center',
+        pointerEvents: 'none',
+        transition: 'left 0.14s ease-out',
+        zIndex: '2',
+      },
+    });
+    this.raceCarNitroFlameEl = el('span', {
+      style: {
+        display: 'none',
+        width: '14px',
+        height: '4px',
+        marginRight: '-2px',
+        borderRadius: '2px',
+        background: 'linear-gradient(90deg, transparent, #38bdf8, #ffffff)',
+        boxShadow: '0 0 10px #38bdf8',
+      },
+    });
+    const miniCarSvg = el('span');
+    miniCarSvg.innerHTML = '<svg viewBox="0 0 36 16" width="30" height="14" aria-hidden="true"><path d="M2 8 7 6 12 2h13l5 4 4 1.5 1.5 3-2 3.5H3L1.5 11z" fill="#e2e8f0" stroke="#38bdf8" stroke-width="1.1"/><path d="m12.5 3.5 3-1h8l3.5 1.5-2 3.5h-11z" fill="#0f172a"/><circle cx="9" cy="13.5" r="2.2" fill="#020617" stroke="#94a3b8" stroke-width="0.9"/><circle cx="27" cy="13.5" r="2.2" fill="#020617" stroke="#94a3b8" stroke-width="0.9"/></svg>';
+    this.raceCarMarkerEl.appendChild(this.raceCarNitroFlameEl);
+    this.raceCarMarkerEl.appendChild(miniCarSvg);
+
+    raceTrackOuter.appendChild(progressBarBg);
+    raceTrackOuter.appendChild(this.raceCarMarkerEl);
+
+    const trackScaleRow = el('div', {
+      style: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        fontSize: '8px',
+        fontWeight: '700',
+        color: 'var(--muted)',
+        letterSpacing: '1.2px',
+        marginTop: '-2px',
+      },
+    });
+    trackScaleRow.appendChild(el('span', { textContent: 'START' }));
+    trackScaleRow.appendChild(el('span', { textContent: '50%' }));
+    trackScaleRow.appendChild(el('span', { textContent: 'FINISH' }));
+
+    wpmInner.appendChild(wpmRow);
+    wpmInner.appendChild(raceTrackOuter);
+    wpmInner.appendChild(trackScaleRow);
+    this.wpmBoxEl.appendChild(wpmInner);
 
     // ───────────────────────────────────────────────────────────────────────
     // TOP RIGHT: Controls (Leave, Pause, Sound) + Mini Race Progress Track
@@ -435,14 +557,13 @@ export class UIController {
     const ctrlBtnStyle = {
       width: '38px',
       height: '38px',
-      borderRadius: '9px',
-      background: 'rgba(11, 20, 40, 0.88)',
-      border: '1px solid rgba(120, 157, 204, 0.32)',
+      clipPath: CHAMFER_OCT_SM,
+      background: 'linear-gradient(180deg, rgba(28, 43, 68, 0.94) 0%, rgba(12, 20, 36, 0.98) 100%)',
+      border: '1px solid rgba(148, 163, 184, 0.45)',
       color: 'var(--ink)',
       fontSize: '16px',
       cursor: 'pointer',
-      backdropFilter: 'blur(10px)',
-      boxShadow: '0 6px 16px rgba(0,0,0,0.35)',
+      boxShadow: '0 6px 16px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.12)',
       transition: 'all 0.15s ease',
       display: 'inline-flex',
       alignItems: 'center',
@@ -512,25 +633,8 @@ export class UIController {
 
 
     // ───────────────────────────────────────────────────────────────────────
-    // BOTTOM STREAMLINED RIBBON: Unobstructed Typing Interface at Bottom
-    // (Cars and highway remain 100% visible in the upper-middle screen!)
+    // CENTERED-TAPE TYPING BOX (Inside Top-Center Ribbon Wrapper)
     // ───────────────────────────────────────────────────────────────────────
-    const typingRibbonWrapper = el('div', {
-      id: 'typing-ribbon-wrapper',
-      style: {
-        position: 'absolute',
-        bottom: '22px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '6px',
-        maxWidth: '820px',
-        width: '90%',
-        pointerEvents: 'none',
-      },
-    });
 
     // Multi-Level Nitro Boost Banner (floats right above typing box)
     this.boostBannerEl = el('div', {
@@ -577,29 +681,58 @@ export class UIController {
       style: {
         position: 'relative',
         width: '100%',
-        maxWidth: '760px',
+        maxWidth: '720px',
+        padding: '2.5px',
+        background: 'linear-gradient(145deg, #38bdf8 0%, #1e3a5f 45%, #475569 100%)',
+        clipPath: CHAMFER_OCT_MD,
+        filter: 'drop-shadow(0 14px 28px rgba(0,0,0,0.55))',
+        userSelect: 'none',
+        transition: 'background 0.12s ease, filter 0.12s ease',
+      },
+    });
+
+    const typingInnerEl = el('div', {
+      style: {
+        position: 'relative',
+        width: '100%',
         height: '58px',
         display: 'flex',
         alignItems: 'center',
         overflow: 'hidden',
-        background: 'linear-gradient(180deg, rgba(11, 20, 40, 0.9) 0%, rgba(6, 11, 25, 0.95) 100%)',
-        border: '1.5px solid rgba(56, 189, 248, 0.65)',
-        borderRadius: '14px',
-        padding: '0 26px',
-        backdropFilter: 'blur(18px)',
-        boxShadow: '0 14px 36px rgba(0,0,0,0.55), 0 0 28px rgba(56, 189, 248, 0.2), inset 0 1px 0 rgba(255,255,255,0.12)',
-        userSelect: 'none',
-        transition: 'border-color 0.12s ease, box-shadow 0.12s ease',
+        background: INNER_SLATE,
+        clipPath: CHAMFER_OCT_MD,
+        padding: '0 18px',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), inset 0 -3px 10px rgba(0,0,0,0.6)',
       },
     });
+
+    // Subtle center focal column guide so the eye locks onto the active character
+    const centerFocusGuide = el('div', {
+      style: {
+        position: 'absolute',
+        left: '50%',
+        top: '6px',
+        bottom: '6px',
+        width: '30px',
+        transform: 'translateX(-50%)',
+        clipPath: CHAMFER_OCT_SM,
+        background: 'linear-gradient(180deg, rgba(56, 189, 248, 0.18) 0%, rgba(56, 189, 248, 0.05) 50%, rgba(56, 189, 248, 0.18) 100%)',
+        borderTop: '2px solid rgba(56, 189, 248, 0.7)',
+        borderBottom: '2px solid rgba(56, 189, 248, 0.7)',
+        pointerEvents: 'none',
+        zIndex: '0',
+      },
+    });
+    typingInnerEl.appendChild(centerFocusGuide);
 
     this.typingViewportEl = el('div', {
       style: {
         width: '100%',
         overflow: 'hidden',
         position: 'relative',
-        WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%)',
-        maskImage: 'linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%)',
+        zIndex: '1',
+        WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%)',
+        maskImage: 'linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%)',
       },
     });
 
@@ -609,12 +742,12 @@ export class UIController {
         display: 'inline-block',
         whiteSpace: 'nowrap',
         fontFamily: FONT_MONO,
-        fontSize: 'clamp(18px, 2vw, 22px)',
+        fontSize: 'clamp(19px, 2vw, 23px)',
         lineHeight: '1.7',
         letterSpacing: '0.8px',
         textAlign: 'left',
         willChange: 'transform',
-        transition: 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)',
+        transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
       },
     });
 
@@ -625,16 +758,17 @@ export class UIController {
     this.typedSpan = el('span', {
       style: {
         color: 'var(--green)',
-        opacity: '0.85',
-        textShadow: '0 0 10px rgba(16, 185, 129, 0.55)',
+        opacity: '0.72',
+        textShadow: '0 0 10px rgba(16, 185, 129, 0.45)',
         fontWeight: '700',
       },
     });
 
     this.cursorSpan = el('span', {
       style: {
+        display: 'inline-block',
         color: '#ffffff',
-        background: 'rgba(56, 189, 248, 0.3)',
+        background: 'rgba(56, 189, 248, 0.32)',
         border: `1.5px solid ${CYAN}`,
         borderRadius: '6px',
         padding: '1px 5px',
@@ -655,7 +789,7 @@ export class UIController {
     this.typingTrackEl.appendChild(this.cursorSpan);
     this.typingTrackEl.appendChild(this.remainingSpan);
     this.typingViewportEl.appendChild(this.typingTrackEl);
-    this.typingContainerEl.appendChild(this.typingViewportEl);
+    typingInnerEl.appendChild(this.typingViewportEl);
 
     const boxProgressBg = el('div', {
       style: {
@@ -677,7 +811,8 @@ export class UIController {
       },
     });
     boxProgressBg.appendChild(this.boxProgressFillEl);
-    this.typingContainerEl.appendChild(boxProgressBg);
+    typingInnerEl.appendChild(boxProgressBg);
+    this.typingContainerEl.appendChild(typingInnerEl);
 
     this.typingTestTrackEl = el('div', {
       id: 'typing-test-track',
@@ -777,37 +912,80 @@ export class UIController {
       },
     });
 
+    typingRibbonWrapper.appendChild(this.typingContainerEl);
     typingRibbonWrapper.appendChild(this.zoneBannerEl);
     typingRibbonWrapper.appendChild(this.boostBannerEl);
-    typingRibbonWrapper.appendChild(this.typingContainerEl);
     typingRibbonWrapper.appendChild(this.typingTestTrackEl);
     typingRibbonWrapper.appendChild(typingTestControls);
     this.hudRoot.appendChild(typingRibbonWrapper);
+    this.hudRoot.appendChild(this.wpmBoxEl);
+
+    const CHAMFER_POD_LEFT = 'polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%)';
+    const CHAMFER_POD_RIGHT = 'polygon(18px 0, 100% 0, 100% 100%, 18px 100%, 0 calc(100% - 18px), 0 18px)';
+
+    const makeSegmentBar = (count = 12) => {
+      const wrap = el('div', {
+        style: {
+          display: 'grid',
+          gridTemplateColumns: `repeat(${count}, 1fr)`,
+          gap: '3px',
+          width: '100%',
+          height: '12px',
+          padding: '2px 3px',
+          background: 'rgba(6, 12, 24, 0.9)',
+          border: '1px solid rgba(100, 116, 139, 0.42)',
+          borderRadius: '3px',
+          boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.7)',
+        },
+      });
+      const segments = [];
+      for (let i = 0; i < count; i++) {
+        const seg = el('div', {
+          style: {
+            height: '100%',
+            background: 'rgba(148, 163, 184, 0.16)',
+            borderRadius: '1.5px',
+            transform: 'skewX(-14deg)',
+            transition: 'background 0.08s ease, box-shadow 0.08s ease',
+          },
+        });
+        segments.push(seg);
+        wrap.appendChild(seg);
+      }
+      return { wrap, segments };
+    };
 
     // ───────────────────────────────────────────────────────────────────────
-    // BOTTOM LEFT: Chamfered Digital Speedometer Pod (Nitro-reactive)
+    // BOTTOM LEFT: Bevelled Low-Poly Speedometer Pod (Nitro-reactive)
     // ───────────────────────────────────────────────────────────────────────
     const bottomRight = el('div', {
       id: 'hud-bottom-right',
       style: {
         position: 'absolute',
-        bottom: '24px',
-        left: '24px',
-        background: 'linear-gradient(155deg, rgba(13, 24, 48, 0.92) 0%, rgba(6, 11, 25, 0.95) 100%)',
-        border: '1px solid rgba(56, 189, 248, 0.34)',
-        borderLeft: '4px solid var(--blue)',
-        clipPath: 'polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%)',
-        padding: '12px 20px',
-        backdropFilter: 'blur(12px)',
-        boxShadow: '0 12px 32px rgba(0,0,0,0.48), 0 0 18px rgba(56, 189, 248, 0.14)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-start',
-        minWidth: '148px',
-        transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease',
+        bottom: '22px',
+        left: '22px',
+        padding: '3px',
+        background: 'linear-gradient(145deg, #4b6b8f 0%, #1c2c42 45%, #38587a 100%)',
+        clipPath: CHAMFER_POD_LEFT,
+        filter: 'drop-shadow(0 12px 28px rgba(0,0,0,0.55))',
+        minWidth: '172px',
+        transition: 'background 0.2s ease, filter 0.2s ease, transform 0.2s ease',
       },
     });
     this.speedometerEl = bottomRight;
+
+    const speedInner = el('div', {
+      style: {
+        background: INNER_SLATE,
+        clipPath: CHAMFER_POD_LEFT,
+        padding: '10px 20px 10px 16px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        gap: '6px',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), inset 0 -3px 10px rgba(0,0,0,0.55)',
+      },
+    });
 
     const speedRow = el('div', {
       style: { display: 'flex', alignItems: 'baseline', gap: '6px' },
@@ -815,7 +993,7 @@ export class UIController {
     this.speedValueEl = el('div', {
       className: 'ttd-stat-value',
       textContent: '0',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '40px', fontWeight: '700', lineHeight: '1', color: 'var(--ink)', letterSpacing: '-1px', textShadow: '0 0 14px rgba(56, 189, 248, 0.4)' },
+      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '38px', fontWeight: '700', lineHeight: '1', color: 'var(--ink)', letterSpacing: '-1px', textShadow: '0 0 14px rgba(56, 189, 248, 0.4)' },
     });
     const kmhLabel = el('div', {
       className: 'ttd-stat-label',
@@ -825,30 +1003,107 @@ export class UIController {
     speedRow.appendChild(this.speedValueEl);
     speedRow.appendChild(kmhLabel);
 
-    const speedBarBg = el('div', {
-      style: {
-        width: '100%',
-        height: '6px',
-        background: 'rgba(255, 255, 255, 0.12)',
-        borderRadius: '3px',
-        overflow: 'hidden',
-        marginTop: '8px',
-      },
-    });
-    this.speedBarEl = el('div', {
-      style: {
-        width: '0%',
-        height: '100%',
-        background: 'linear-gradient(90deg, var(--blue), var(--orange), #ef4444)',
-        transition: 'width 0.08s ease-out',
-        borderRadius: '3px',
-      },
-    });
-    speedBarBg.appendChild(this.speedBarEl);
+    const speedSeg = makeSegmentBar(12);
+    this.speedSegments = speedSeg.segments;
 
-    bottomRight.appendChild(speedRow);
-    bottomRight.appendChild(speedBarBg);
+    const speedFooter = el('div', {
+      textContent: '⏱ SPEED',
+      style: {
+        fontSize: '8.5px',
+        fontWeight: '700',
+        color: 'var(--muted)',
+        letterSpacing: '1.4px',
+        lineHeight: '1',
+      },
+    });
+
+    speedInner.appendChild(speedRow);
+    speedInner.appendChild(speedSeg.wrap);
+    speedInner.appendChild(speedFooter);
+    bottomRight.appendChild(speedInner);
     this.hudRoot.appendChild(bottomRight);
+
+    // ───────────────────────────────────────────────────────────────────────
+    // BOTTOM RIGHT: Bevelled Low-Poly Accuracy Meter Pod
+    // ───────────────────────────────────────────────────────────────────────
+    const accuracyPod = el('div', {
+      id: 'hud-bottom-accuracy',
+      style: {
+        position: 'absolute',
+        bottom: '22px',
+        right: '22px',
+        padding: '3px',
+        background: 'linear-gradient(145deg, #34d399 0%, #065f46 50%, #10b981 100%)',
+        clipPath: CHAMFER_POD_RIGHT,
+        filter: 'drop-shadow(0 12px 28px rgba(0,0,0,0.55))',
+        minWidth: '176px',
+        transition: 'background 0.2s ease, filter 0.2s ease',
+      },
+    });
+    this.accuracyPodEl = accuracyPod;
+
+    const accuracyInner = el('div', {
+      style: {
+        background: 'linear-gradient(180deg, rgba(16, 44, 42, 0.96) 0%, rgba(8, 22, 24, 0.98) 100%)',
+        clipPath: CHAMFER_POD_RIGHT,
+        padding: '10px 16px 10px 22px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        gap: '6px',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1), inset 0 -3px 10px rgba(0,0,0,0.55)',
+      },
+    });
+
+    const accuracyRow = el('div', {
+      style: { display: 'flex', alignItems: 'baseline', gap: '5px' },
+    });
+    this.accuracyValueEl = el('div', {
+      className: 'ttd-stat-value',
+      textContent: '100',
+      style: {
+        fontFamily: FONT_STAT,
+        fontVariantNumeric: 'tabular-nums',
+        fontSize: '38px',
+        fontWeight: '700',
+        lineHeight: '1',
+        color: 'var(--ink)',
+        letterSpacing: '-1px',
+        textShadow: '0 0 14px rgba(16, 185, 129, 0.45)',
+      },
+    });
+    this.accuracyPctLabelEl = el('div', {
+      className: 'ttd-stat-label',
+      textContent: '% ACC',
+      style: {
+        fontSize: '12px',
+        fontWeight: '700',
+        color: 'var(--green)',
+        letterSpacing: '1.5px',
+      },
+    });
+    accuracyRow.appendChild(this.accuracyValueEl);
+    accuracyRow.appendChild(this.accuracyPctLabelEl);
+
+    const accSeg = makeSegmentBar(12);
+    this.accuracySegments = accSeg.segments;
+
+    const accFooter = el('div', {
+      textContent: '⌖ ACCURACY',
+      style: {
+        fontSize: '8.5px',
+        fontWeight: '700',
+        color: 'rgba(167, 243, 208, 0.78)',
+        letterSpacing: '1.4px',
+        lineHeight: '1',
+      },
+    });
+
+    accuracyInner.appendChild(accuracyRow);
+    accuracyInner.appendChild(accSeg.wrap);
+    accuracyInner.appendChild(accFooter);
+    accuracyPod.appendChild(accuracyInner);
+    this.hudRoot.appendChild(accuracyPod);
 
     this.container.appendChild(this.hudRoot);
   }
@@ -1493,6 +1748,9 @@ export class UIController {
 
   showHUD() {
     if (this.hudRoot) this.hudRoot.style.display = 'block';
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this._centerTypingTrack(false));
+    }
   }
 
   hideHUD() {
@@ -1715,29 +1973,41 @@ export class UIController {
     if (this.finishOverlay) this.finishOverlay.style.display = 'none';
   }
 
+  _centerTypingTrack(smooth = true) {
+    if (!this.typingViewportEl || !this.typingTrackEl || !this.cursorSpan) return;
+    const viewportWidth = this.typingViewportEl.clientWidth;
+    if (viewportWidth <= 0) return;
+
+    const cursorCenter = this.cursorSpan.offsetLeft + (this.cursorSpan.offsetWidth / 2);
+    const shiftX = Math.round((viewportWidth / 2) - cursorCenter);
+    this._trackOffsetPx = shiftX;
+
+    if (!smooth) {
+      this.typingTrackEl.style.transition = 'none';
+      this.typingTrackEl.style.transform = `translateX(${shiftX}px)`;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (this.typingTrackEl) {
+            this.typingTrackEl.style.transition = 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)';
+          }
+        });
+      }
+    } else {
+      this.typingTrackEl.style.transform = `translateX(${shiftX}px)`;
+    }
+  }
+
   // -------------------------------------------------------------------------
-  // Update Live Sentence Text (Single-Line Tape with Smooth Chunk Sliding)
-  // Shows one clean line; when 2-3 words remain, smoothly slides new words in!
+  // Update Live Sentence Text (Centered-Tape Smooth Scrolling)
+  // Active character stays anchored in the horizontal center while text glides!
   // -------------------------------------------------------------------------
   updateSentenceText(sentence, charIndex) {
     if (!this.typedSpan || !this.cursorSpan || !this.remainingSpan) return;
 
     const startsNewTestLap = this._typingTestHUD && Boolean(this._lastSentenceText) && sentence !== this._lastSentenceText && charIndex === 0;
-    const isNewSentence = (sentence !== this._lastSentenceText) || (charIndex === 0 && this._trackOffsetPx > 0);
+    const isNewSentence = (sentence !== this._lastSentenceText) || (charIndex === 0 && this._trackOffsetPx !== 0);
     if (isNewSentence) {
       this._lastSentenceText = sentence;
-      this._trackOffsetPx = 0;
-      if (this.typingTrackEl) {
-        this.typingTrackEl.style.transition = 'none';
-        this.typingTrackEl.style.transform = 'translateX(0px)';
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => {
-            if (this.typingTrackEl) {
-              this.typingTrackEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-            }
-          });
-        }
-      }
     }
 
     const typedPart = sentence.slice(0, charIndex);
@@ -1755,26 +2025,12 @@ export class UIController {
     this.remainingSpan.textContent = remainingPart;
     this.typingTestPage?.updateSentence(sentence, charIndex);
 
-    // Smoothly slide track left when cursor approaches the last 2-3 visible words
-    if (this.typingViewportEl && this.typingTrackEl && this.cursorSpan) {
-      const viewportWidth = this.typingViewportEl.clientWidth;
-      const cursorLeft = this.cursorSpan.offsetLeft;
-      const visibleX = cursorLeft - this._trackOffsetPx;
+    // Keep the active character smoothly centered inside the typing tape
+    this._centerTypingTrack(!isNewSentence);
 
-      // Trigger slide when cursor is within ~2-3 words (~200px) of the right edge
-      if (viewportWidth > 120 && visibleX > viewportWidth - 200) {
-        const maxScroll = Math.max(0, this.typingTrackEl.scrollWidth - viewportWidth);
-        const nextOffset = Math.min(maxScroll, Math.max(0, cursorLeft - 42));
-        if (nextOffset > this._trackOffsetPx) {
-          this._trackOffsetPx = nextOffset;
-          this.typingTrackEl.style.transform = `translateX(-${this._trackOffsetPx}px)`;
-        }
-      }
-    }
-
-    // Update progress bars (HUD + Type Box bottom hairline)
+    // Update Type Box bottom hairline (current sentence progress)
     const pct = sentence.length > 0 ? Math.min(100, (charIndex / sentence.length) * 100) : 0;
-    if (this.progressBarFillEl) {
+    if (this._typingTestHUD && this.progressBarFillEl) {
       this.progressBarFillEl.style.width = `${pct}%`;
     }
     if (this.boxProgressFillEl) {
@@ -1809,10 +2065,18 @@ export class UIController {
     if (!this.wpmBoxEl) return;
 
     if (level === 1) {
-      this.wpmBoxEl.style.borderColor = '#38bdf8';
-      this.wpmBoxEl.style.background = 'rgba(12, 42, 78, 0.94)';
-      this.wpmBoxEl.style.boxShadow = '0 0 28px rgba(56, 189, 248, 0.85), 0 0 58px rgba(56, 189, 248, 0.45), inset 0 0 24px rgba(56, 189, 248, 0.28)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.04)';
+      this.wpmBoxEl.style.background = 'linear-gradient(145deg, #38bdf8 0%, #0284c7 50%, #38bdf8 100%)';
+      this.wpmBoxEl.style.filter = 'drop-shadow(0 0 20px rgba(56, 189, 248, 0.85))';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.03)';
+      if (this.progressBarFillEl) {
+        this.progressBarFillEl.classList.remove('ttd-nitro-bar-1', 'ttd-nitro-bar-2', 'ttd-nitro-bar-3');
+        this.progressBarFillEl.classList.add('ttd-nitro-bar-1');
+      }
+      if (this.raceCarNitroFlameEl) {
+        this.raceCarNitroFlameEl.style.display = 'inline-block';
+        this.raceCarNitroFlameEl.style.background = 'linear-gradient(90deg, transparent, #38bdf8, #ffffff)';
+        this.raceCarNitroFlameEl.style.boxShadow = '0 0 10px #38bdf8';
+      }
       if (this.wpmValueEl) {
         this.wpmValueEl.style.color = '#bae6fd';
         this.wpmValueEl.style.textShadow = '0 0 28px rgba(56, 189, 248, 1)';
@@ -1825,20 +2089,27 @@ export class UIController {
         this.wpmBoostTagEl.style.color = '#e0f2fe';
       }
       if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = '#38bdf8';
-        this.speedometerEl.style.borderLeftColor = '#38bdf8';
-        this.speedometerEl.style.boxShadow = '0 0 28px rgba(56, 189, 248, 0.75), inset 0 0 20px rgba(56, 189, 248, 0.25)';
-        this.speedometerEl.style.transform = 'scale(1.04)';
+        this.speedometerEl.style.background = 'linear-gradient(145deg, #38bdf8 0%, #0284c7 50%, #38bdf8 100%)';
+        this.speedometerEl.style.filter = 'drop-shadow(0 0 20px rgba(56, 189, 248, 0.85))';
+        this.speedometerEl.style.transform = 'scale(1.03)';
       }
       if (this.speedValueEl) {
         this.speedValueEl.style.color = '#bae6fd';
         this.speedValueEl.style.textShadow = '0 0 24px rgba(56, 189, 248, 0.95)';
       }
     } else if (level === 2) {
-      this.wpmBoxEl.style.borderColor = '#fb923c';
-      this.wpmBoxEl.style.background = 'rgba(64, 24, 10, 0.94)';
-      this.wpmBoxEl.style.boxShadow = '0 0 32px rgba(251, 146, 60, 0.9), 0 0 64px rgba(245, 158, 11, 0.55), inset 0 0 26px rgba(251, 146, 60, 0.3)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.06)';
+      this.wpmBoxEl.style.background = 'linear-gradient(145deg, #fb923c 0%, #ea580c 50%, #fbbf24 100%)';
+      this.wpmBoxEl.style.filter = 'drop-shadow(0 0 24px rgba(251, 146, 60, 0.9))';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.05)';
+      if (this.progressBarFillEl) {
+        this.progressBarFillEl.classList.remove('ttd-nitro-bar-1', 'ttd-nitro-bar-2', 'ttd-nitro-bar-3');
+        this.progressBarFillEl.classList.add('ttd-nitro-bar-2');
+      }
+      if (this.raceCarNitroFlameEl) {
+        this.raceCarNitroFlameEl.style.display = 'inline-block';
+        this.raceCarNitroFlameEl.style.background = 'linear-gradient(90deg, transparent, #fb923c, #fde047)';
+        this.raceCarNitroFlameEl.style.boxShadow = '0 0 12px #fb923c';
+      }
       if (this.wpmValueEl) {
         this.wpmValueEl.style.color = '#fde047';
         this.wpmValueEl.style.textShadow = '0 0 30px rgba(251, 146, 60, 1)';
@@ -1851,20 +2122,27 @@ export class UIController {
         this.wpmBoostTagEl.style.color = '#fef3c7';
       }
       if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = '#fb923c';
-        this.speedometerEl.style.borderLeftColor = '#fb923c';
-        this.speedometerEl.style.boxShadow = '0 0 32px rgba(251, 146, 60, 0.85), inset 0 0 22px rgba(251, 146, 60, 0.28)';
-        this.speedometerEl.style.transform = 'scale(1.05)';
+        this.speedometerEl.style.background = 'linear-gradient(145deg, #fb923c 0%, #ea580c 50%, #fbbf24 100%)';
+        this.speedometerEl.style.filter = 'drop-shadow(0 0 22px rgba(251, 146, 60, 0.9))';
+        this.speedometerEl.style.transform = 'scale(1.04)';
       }
       if (this.speedValueEl) {
         this.speedValueEl.style.color = '#fde047';
         this.speedValueEl.style.textShadow = '0 0 26px rgba(251, 146, 60, 0.95)';
       }
     } else {
-      this.wpmBoxEl.style.borderColor = '#e879f9';
-      this.wpmBoxEl.style.background = 'rgba(56, 14, 72, 0.95)';
-      this.wpmBoxEl.style.boxShadow = '0 0 36px rgba(232, 121, 249, 0.95), 0 0 72px rgba(168, 85, 247, 0.65), inset 0 0 28px rgba(232, 121, 249, 0.35)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.08)';
+      this.wpmBoxEl.style.background = 'linear-gradient(145deg, #e879f9 0%, #9333ea 50%, #f472b6 100%)';
+      this.wpmBoxEl.style.filter = 'drop-shadow(0 0 26px rgba(232, 121, 249, 0.95))';
+      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.06)';
+      if (this.progressBarFillEl) {
+        this.progressBarFillEl.classList.remove('ttd-nitro-bar-1', 'ttd-nitro-bar-2', 'ttd-nitro-bar-3');
+        this.progressBarFillEl.classList.add('ttd-nitro-bar-3');
+      }
+      if (this.raceCarNitroFlameEl) {
+        this.raceCarNitroFlameEl.style.display = 'inline-block';
+        this.raceCarNitroFlameEl.style.background = 'linear-gradient(90deg, transparent, #e879f9, #fdf2f8)';
+        this.raceCarNitroFlameEl.style.boxShadow = '0 0 14px #e879f9';
+      }
       if (this.wpmValueEl) {
         this.wpmValueEl.style.color = '#f5d0fe';
         this.wpmValueEl.style.textShadow = '0 0 32px rgba(236, 72, 153, 1)';
@@ -1877,10 +2155,9 @@ export class UIController {
         this.wpmBoostTagEl.style.color = '#fdf2f8';
       }
       if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = '#e879f9';
-        this.speedometerEl.style.borderLeftColor = '#e879f9';
-        this.speedometerEl.style.boxShadow = '0 0 36px rgba(232, 121, 249, 0.9), inset 0 0 24px rgba(168, 85, 247, 0.32)';
-        this.speedometerEl.style.transform = 'scale(1.06)';
+        this.speedometerEl.style.background = 'linear-gradient(145deg, #e879f9 0%, #9333ea 50%, #f472b6 100%)';
+        this.speedometerEl.style.filter = 'drop-shadow(0 0 24px rgba(232, 121, 249, 0.95))';
+        this.speedometerEl.style.transform = 'scale(1.05)';
       }
       if (this.speedValueEl) {
         this.speedValueEl.style.color = '#f5d0fe';
@@ -1891,10 +2168,15 @@ export class UIController {
     clearTimeout(this._boostTimeout);
     this._boostTimeout = setTimeout(() => {
       if (this.wpmBoxEl) {
-        this.wpmBoxEl.style.borderColor = 'rgba(56, 189, 248, 0.3)';
-        this.wpmBoxEl.style.background = 'rgba(11, 20, 40, 0.88)';
-        this.wpmBoxEl.style.boxShadow = '0 8px 24px rgba(0,0,0,0.42), 0 0 16px rgba(56, 189, 248, 0.14)';
+        this.wpmBoxEl.style.background = 'linear-gradient(145deg, #64748b 0%, #1e293b 48%, #475569 100%)';
+        this.wpmBoxEl.style.filter = 'drop-shadow(0 12px 28px rgba(0,0,0,0.55))';
         this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1)';
+      }
+      if (this.progressBarFillEl) {
+        this.progressBarFillEl.classList.remove('ttd-nitro-bar-1', 'ttd-nitro-bar-2', 'ttd-nitro-bar-3');
+      }
+      if (this.raceCarNitroFlameEl) {
+        this.raceCarNitroFlameEl.style.display = 'none';
       }
       if (this.wpmValueEl) {
         this.wpmValueEl.style.color = 'var(--blue)';
@@ -1904,9 +2186,8 @@ export class UIController {
         this.wpmBoostTagEl.style.display = 'none';
       }
       if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = 'rgba(56, 189, 248, 0.34)';
-        this.speedometerEl.style.borderLeftColor = 'var(--blue)';
-        this.speedometerEl.style.boxShadow = '0 12px 32px rgba(0,0,0,0.48), 0 0 18px rgba(56, 189, 248, 0.14)';
+        this.speedometerEl.style.background = 'linear-gradient(145deg, #4b6b8f 0%, #1c2c42 45%, #38587a 100%)';
+        this.speedometerEl.style.filter = 'drop-shadow(0 12px 28px rgba(0,0,0,0.55))';
         this.speedometerEl.style.transform = 'scale(1)';
       }
       if (this.speedValueEl) {
@@ -1918,12 +2199,12 @@ export class UIController {
 
   flashTypo() {
     if (!this.typingContainerEl) return;
-    this.typingContainerEl.style.borderColor = RED;
-    this.typingContainerEl.style.boxShadow = '0 16px 40px rgba(0,0,0,0.5), 0 0 24px rgba(239, 68, 68, 0.4)';
+    this.typingContainerEl.style.background = 'linear-gradient(145deg, #ef4444 0%, #7f1d1d 50%, #dc2626 100%)';
+    this.typingContainerEl.style.filter = 'drop-shadow(0 0 20px rgba(239, 68, 68, 0.7))';
     setTimeout(() => {
       if (this.typingContainerEl) {
-        this.typingContainerEl.style.borderColor = 'rgba(56, 189, 248, 0.35)';
-        this.typingContainerEl.style.boxShadow = '0 16px 40px rgba(0,0,0,0.5), 0 0 24px rgba(56, 189, 248, 0.15)';
+        this.typingContainerEl.style.background = 'linear-gradient(145deg, #38bdf8 0%, #1e3a5f 45%, #475569 100%)';
+        this.typingContainerEl.style.filter = 'drop-shadow(0 14px 28px rgba(0,0,0,0.55))';
       }
     }, 120);
   }
@@ -1955,15 +2236,48 @@ export class UIController {
     if (isTypingTest) {
       this.typingTestPage?.updateMetrics({ liveWpm, accuracy, timeRemainingSec });
     }
+    const accClamped = Math.max(0, Math.min(100, accuracy));
     if (this.accuracyValueEl) {
-      this.accuracyValueEl.textContent = `ACCURACY: ${accuracy.toFixed(0)}%`;
+      this.accuracyValueEl.textContent = `${accClamped.toFixed(0)}`;
+    }
+    if (this.accuracySegments) {
+      const lit = Math.round((accClamped / 100) * this.accuracySegments.length);
+      const accColor = accClamped >= 95 ? '#34d399' : accClamped >= 85 ? '#fbbf24' : '#f87171';
+      const accGlow = accClamped >= 95 ? 'rgba(52, 211, 153, 0.7)' : accClamped >= 85 ? 'rgba(251, 191, 36, 0.7)' : 'rgba(248, 113, 113, 0.7)';
+      this.accuracySegments.forEach((seg, idx) => {
+        if (idx < lit) {
+          seg.style.background = accColor;
+          seg.style.boxShadow = `0 0 8px ${accGlow}`;
+        } else {
+          seg.style.background = 'rgba(148, 163, 184, 0.16)';
+          seg.style.boxShadow = 'none';
+        }
+      });
+      if (this.accuracyPctLabelEl) this.accuracyPctLabelEl.style.color = accColor;
+      if (this.accuracyPodEl) {
+        this.accuracyPodEl.style.background = accClamped >= 95
+          ? 'linear-gradient(145deg, #34d399 0%, #065f46 50%, #10b981 100%)'
+          : accClamped >= 85
+            ? 'linear-gradient(145deg, #fbbf24 0%, #92400e 50%, #f59e0b 100%)'
+            : 'linear-gradient(145deg, #f87171 0%, #7f1d1d 50%, #ef4444 100%)';
+      }
     }
     if (this.speedValueEl) {
       this.speedValueEl.textContent = Math.round(speedKmh);
     }
-    if (this.speedBarEl) {
+    if (this.speedSegments) {
       const pct = Math.min(100, (speedKmh / 220.0) * 100);
-      this.speedBarEl.style.width = `${pct}%`;
+      const lit = Math.round((pct / 100) * this.speedSegments.length);
+      this.speedSegments.forEach((seg, idx) => {
+        if (idx < lit) {
+          const color = idx < 6 ? '#38bdf8' : idx < 10 ? '#fb923c' : '#ef4444';
+          seg.style.background = color;
+          seg.style.boxShadow = `0 0 8px ${color}aa`;
+        } else {
+          seg.style.background = 'rgba(148, 163, 184, 0.16)';
+          seg.style.boxShadow = 'none';
+        }
+      });
     }
 
     // 1. Timer
@@ -2016,12 +2330,22 @@ export class UIController {
       }
     }
 
-    // 4. Finish Distance (or Distance Traveled in Endless)
-    if (this.finishDistanceValueEl) {
-      const dist = isEndless
-        ? Math.max(0, Math.round(distanceM))
-        : Math.max(0, Math.round(finishDistanceM));
-      this.finishDistanceValueEl.textContent = `${dist} M`;
+    // 4. Race Completion Bar (bottom-center)
+    if (!isTypingTest && this.progressBarFillEl) {
+      const racePct = isEndless
+        ? Math.min(100, ((distanceM % 400) / 400) * 100)
+        : (totalDistanceM > 0 ? Math.max(0, Math.min(100, (distanceM / totalDistanceM) * 100)) : 0);
+      this.progressBarFillEl.style.width = `${racePct}%`;
+      if (this.raceCarMarkerEl) {
+        this.raceCarMarkerEl.style.left = `${Math.max(2, Math.min(98, racePct))}%`;
+      }
+      if (this.raceProgressLabelEl) {
+        this.raceProgressLabelEl.textContent = isEndless
+          ? `🏁 ${Math.round(distanceM)} M`
+          : `🏁 RACE ${Math.round(racePct)}%`;
+      }
+    } else if (isTypingTest && this.raceProgressLabelEl) {
+      this.raceProgressLabelEl.textContent = `🏁 LAP ${String(typingTestLap).padStart(2, '0')}`;
     }
   }
 

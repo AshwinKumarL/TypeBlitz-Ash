@@ -1,3 +1,4 @@
+import { layoutNameplates } from './nameplateLayout.js';
 // ui.js — Modern Type To Drive UI & HUD Controller
 import { buildSettingsDialog, readSettings } from './settings.js';
 import { buildAuthOverlay, buildLobbyOverlay } from './uiAuthLobby.js';
@@ -927,33 +928,28 @@ export class UIController {
       seen.add(p.id);
       let badge = this.nameplateEls.get(p.id);
       if (!badge) {
-        badge = el('div', {
-          style: {
-            position: 'absolute',
-            transform: 'translate(-50%, -100%)',
-            padding: '4px 10px',
-            borderRadius: '999px',
-            background: 'rgba(15, 23, 42, 0.78)',
-            border: '1px solid rgba(56, 189, 248, 0.45)',
-            color: 'var(--ink)',
-            fontFamily: FONT_MONO,
-            fontSize: '11px',
-            fontWeight: '700',
-            whiteSpace: 'nowrap',
-            backdropFilter: 'blur(6px)',
-          },
-        });
-        this.nameplatesLayer.appendChild(badge);
-        this.nameplateEls.set(p.id, badge);
+        badge = el('div', { className: 'race-nameplate', style: {
+          position: 'absolute', padding: '4px 9px', borderRadius: '8px',
+          background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(56, 189, 248, 0.55)',
+          color: 'var(--ink)', fontFamily: FONT_MONO, fontSize: '11px', fontWeight: '700',
+          whiteSpace: 'nowrap', pointerEvents: 'none', maxWidth: 'min(220px, 90vw)',
+          overflow: 'hidden', textOverflow: 'ellipsis', boxSizing: 'border-box'
+        }});
+        this.nameplatesLayer.appendChild(badge); this.nameplateEls.set(p.id, badge);
       }
       badge.style.display = 'block';
-      badge.style.left = `${p.x}px`;
-      badge.style.top = `${p.y}px`;
-      badge.style.borderColor = p.isBoosting ? '#f59e0b' : 'rgba(56, 189, 248, 0.45)';
-      badge.textContent = `${p.name} • ${Math.round(p.wpm || 0)} WPM`;
+      badge.style.borderColor = p.isBoosting ? '#f59e0b' : 'rgba(56, 189, 248, 0.55)';
+      const label = p.name + ' • ' + Math.round(p.wpm || 0) + ' WPM';
+      if (badge.textContent !== label) badge.textContent = label;
     }
-    for (const [id, badge] of this.nameplateEls.entries()) {
-      if (!seen.has(id)) badge.style.display = 'none';
+    const width = this.nameplatesLayer.clientWidth, height = this.nameplatesLayer.clientHeight;
+    const measured = plates.map(p => ({ ...p, labelWidth: this.nameplateEls.get(p.id).offsetWidth,
+      labelHeight: this.nameplateEls.get(p.id).offsetHeight }));
+    const positions = layoutNameplates(measured, width, height);
+    for (const [id, badge] of this.nameplateEls) {
+      const rect = positions.get(id);
+      if (!seen.has(id) || !rect) { badge.style.display = 'none'; continue; }
+      badge.style.left = rect.left + 'px'; badge.style.top = rect.top + 'px';
     }
   }
 
@@ -1502,6 +1498,8 @@ export class UIController {
       this._lastSentenceText = sentence;
     }
 
+    this.cursorSpan.classList.remove('race-cursor-error');
+    this.typingTestPage?.clearTypo?.();
     const typedPart = sentence.slice(0, charIndex);
     const cursorChar = charIndex < sentence.length ? sentence[charIndex] : '';
     const remainingPart = charIndex < sentence.length ? sentence.slice(charIndex + 1) : '';
@@ -1568,6 +1566,8 @@ export class UIController {
   flashTypo() {
     if (!this.typingContainerEl) return;
     clearTimeout(this._typoTimeout);
+    this.cursorSpan?.classList.add('race-cursor-error');
+    this.typingTestPage?.showTypo?.();
     this.typingContainerEl.classList.add('race-typing-error');
     this._typoTimeout = setTimeout(() => this.typingContainerEl.classList.remove('race-typing-error'), 120);
   }

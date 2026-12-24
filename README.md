@@ -132,9 +132,11 @@ Deploy [render.yaml](render.yaml) as a Blueprint or configure one Node Web Servi
 | --- | --- |
 | Build command | `npm ci && npm run build` |
 | Start command | `npm start` |
-| Health check | `/api/ready` |
+| Health check | `/api/health` |
 | Environment | Production settings and server-only Supabase credentials |
 | Instances | One |
+
+The health check keeps the realtime service available independently of cloud schema readiness. Check `/api/ready` separately after every deployment to verify Supabase. For an existing Render service, set its Health Check Path to `/api/health` in the dashboard.
 
 Deploy the reviewed release branch, then check the service logs and readiness endpoint. Free instances may sleep when idle and take time to wake. Use an always-on plan if cold starts are unacceptable.
 

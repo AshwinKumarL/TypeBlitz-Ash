@@ -45,6 +45,7 @@ export class RemoteRacerManager {
       mesh.position.set(laneX, 0, info.z || 0);
       this.scene.add(mesh);
 
+      const carBounds = this._localCarBounds(mesh);
       const { flameGroup, flamePipes } = this._createDualFlames(def, mesh);
 
       this.racers.set(info.id, {
@@ -54,6 +55,7 @@ export class RemoteRacerManager {
         laneIndex: info.laneIndex,
         laneX,
         mesh,
+        carBounds,
         flameGroup,
         flamePipes,
         sparkLevel: def.sparkLevel || 2,
@@ -80,6 +82,7 @@ export class RemoteRacerManager {
           this.scene.remove(mesh);
           disposeObjectResources(mesh, { disposeGeometry: true, disposeMaterial: true });
           this.scene.add(replacement);
+          racer.carBounds = this._localCarBounds(replacement);
           const flames = this._createDualFlames(def, replacement);
           racer.mesh = replacement;
           racer.flameGroup = flames.flameGroup;
@@ -88,6 +91,11 @@ export class RemoteRacerManager {
         }).catch(() => {});
       }
     }
+  }
+
+  _localCarBounds(mesh) {
+    mesh.updateWorldMatrix(true, true);
+    return new THREE.Box3().setFromObject(mesh).applyMatrix4(mesh.matrixWorld.clone().invert());
   }
 
   _createDualFlames(def, carMesh) {
@@ -239,23 +247,23 @@ export class RemoteRacerManager {
 
   getProjectedNameplates(camera, width, height) {
     const plates = [];
-    const vec = new THREE.Vector3();
+    camera.updateMatrixWorld();
+    const point = new THREE.Vector3();
     for (const r of this.racers.values()) {
-      vec.set(r.mesh.position.x, 2.15, r.mesh.position.z);
-      vec.project(camera);
-      // Only show if in front of camera
-      if (vec.z > 1 || vec.z < -1) continue;
-      const x = (vec.x * 0.5 + 0.5) * width;
-      const y = (-vec.y * 0.5 + 0.5) * height;
-      if (x < -80 || x > width + 80 || y < -40 || y > height + 40) continue;
-      plates.push({
-        id: r.id,
-        name: r.name,
-        wpm: r.wpm,
-        isBoosting: r.isBoosting,
-        x,
-        y,
-      });
+      if (!r.carBounds || r.carBounds.isEmpty()) continue;
+      r.mesh.updateWorldMatrix(true, false);
+      const box = r.carBounds;
+      let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity, valid = true;
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        point.set(x, y, z).applyMatrix4(r.mesh.matrixWorld).project(camera);
+        if (point.z < -1 || point.z > 1) { valid = false; continue; }
+        const sx = (point.x * 0.5 + 0.5) * width, sy = (-point.y * 0.5 + 0.5) * height;
+        left = Math.min(left, sx); right = Math.max(right, sx);
+        top = Math.min(top, sy); bottom = Math.max(bottom, sy);
+      }
+      if (!valid || right < 0 || left > width || bottom < 0 || top > height) continue;
+      plates.push({ id: r.id, name: r.name, wpm: r.wpm, isBoosting: r.isBoosting,
+        x: (left + right) / 2, bounds: { left, right, top, bottom } });
     }
     return plates;
   }

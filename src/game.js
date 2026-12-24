@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { StoryClient, openStoryMenu, freshCheckpoint, storySegment } from './storyClient.js';
+import { StoryClient, openStoryMenu, freshCheckpoint, storySegmentFor } from './storyClient.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -662,7 +662,7 @@ export class Game {
         this.ui.updateProfileBadge(clean, null);
         this._refreshHomeProgress();
       },
-      onResetStory: () => this.storyClient.reset(),
+      onResetStory: id => this.storyClient.forStory(id).reset(),
       onAccount: () => this.ui.showAuth(this.network.getDisplayName(), true)
     });
     applyPreferences(readSettings());
@@ -672,7 +672,7 @@ export class Game {
     };
     this.ui.onLogout = async () => {
       const guestName = this.network.guestName || 'Guest';
-      this.storyClient.readyKey = null;
+      for (const client of this.storyClient.registry.values()) client.readyKey = null;
       await this.network.logout();
       this.network.setGuestName(guestName);
       this.ui.updateProfileBadge(guestName, null);
@@ -1106,7 +1106,10 @@ export class Game {
     this.storyNoticeTimer = setTimeout(() => notice.remove(), 7000);
   }
   openStoryMenu() {
-    openStoryMenu(this.storyClient, checkpoint => this.startEndlessGame(checkpoint));
+    openStoryMenu(this.storyClient, (checkpoint, client) => {
+      this.storyClient = client;
+      this.startEndlessGame(checkpoint);
+    });
   }
   _saveStory() {
     if (this.mode !== 'ENDLESS' || !this.storyCheckpoint || !this.wpmCalc) return;
@@ -1152,12 +1155,12 @@ export class Game {
 
     this.storyCheckpoint = { ...checkpoint };
     this.elapsedTimeSec = checkpoint.elapsedMs / 1000;
-    this.typingEngine.reset(storySegment(checkpoint.segment).text);
+    this.typingEngine.reset(storySegmentFor(this.storyClient.storyId, checkpoint.segment).text);
     this.typingEngine.charIndex = checkpoint.charIndex;
     this.typingEngine._recalculateWordsTyped();
     this.typingEngine.cumulativeWordsTyped = checkpoint.wordsCompleted || 0;
     this.typingEngine.isRaceMode = false;
-    this.typingEngine.nextPassage = () => storySegment(this.storyCheckpoint.segment + 1).text;
+    this.typingEngine.nextPassage = () => storySegmentFor(this.storyClient.storyId, this.storyCheckpoint.segment + 1).text;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
     this.wpmCalc.start(this.sessionStartTime - checkpoint.elapsedMs);

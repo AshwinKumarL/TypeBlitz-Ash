@@ -1,3 +1,6 @@
+import { getStory } from '../shared/storyCatalog.js';
+import { openStoryResetSelector } from './storySelector.js';
+
 export function readSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem('ttd_preferences') || '{}');
@@ -19,11 +22,6 @@ export function buildSettingsDialog({ onChange, onGuestName, onAccount, onResetS
     <button type="button" name="rename">Save guest name</button>
     <button type="button" name="account">Sign in / Create account</button>
     <button type="button" name="resetStory">Reset Endless story</button>
-    <section name="resetConfirm" hidden>
-      <p>Reset your Endless story to the beginning? This cannot be undone. Signed-in progress will reset on all devices.</p>
-      <button type="button" name="confirmReset">Confirm reset</button>
-      <button type="button" name="cancelReset">Cancel</button>
-    </section>
     <p role="status"></p>
   </form>`;
   document.body.append(dialog);
@@ -45,27 +43,14 @@ export function buildSettingsDialog({ onChange, onGuestName, onAccount, onResetS
     status.textContent = 'Guest name saved.';
   });
   form.elements.account.addEventListener('click', () => { dialog.close(); onAccount(); });
-  const confirmation = form.querySelector('[name=resetConfirm]');
-  form.elements.resetStory.addEventListener('click', () => { confirmation.hidden = false; status.textContent = ''; form.elements.cancelReset.focus(); });
-  form.elements.cancelReset.addEventListener('click', () => { confirmation.hidden = true; form.elements.resetStory.focus(); });
-  form.elements.confirmReset.addEventListener('click', async () => {
-    form.elements.confirmReset.disabled = true;
-    form.elements.cancelReset.disabled = true;
-    status.textContent = 'Resetting story…';
-    try {
-      await onResetStory();
-      confirmation.hidden = true;
-      status.textContent = 'Endless story reset.';
-      form.elements.resetStory.focus();
-    } catch (error) {
-      status.textContent = error.status === 409 ? 'Progress changed on another device. Please try again.' : 'Could not reset the story. Check your connection and try again.';
-    } finally {
-      form.elements.confirmReset.disabled = false;
-      form.elements.cancelReset.disabled = false;
-    }
+  form.elements.resetStory.addEventListener('click', () => {
+    status.textContent = '';
+    openStoryResetSelector(async id => {
+      await onResetStory(id);
+      status.textContent = getStory(id).title + ' reset.';
+    });
   });
   return { open(name, signedIn) {
-    confirmation.hidden = true;
     settings = readSettings();
     form.elements.position.value = settings.position;
     form.elements.music.value = Math.round(settings.music * 100);

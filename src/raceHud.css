@@ -329,3 +329,12 @@
   #hud-top-left { top: var(--hud-top-stats); }
   #hud-top-right { right: var(--hud-side); top: var(--hud-top-controls); }
 }
+
+/* Keep the expected character visible until the mistyped key is corrected. */
+#typing-box .race-cursor-error {
+  color: #fff !important;
+  background: rgba(185, 28, 28, .9) !important;
+  border-color: #fca5a5 !important;
+  box-shadow: 0 0 9px #ef4444, 0 0 22px rgba(239, 68, 68, .75) !important;
+  text-shadow: 0 0 6px #fecaca;
+}

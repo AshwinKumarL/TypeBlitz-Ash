@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { validCheckpoint, storySegment } from '../shared/meridianStory.js';
+import { storySegment } from '../shared/meridianStory.js';
+import { isStoryId, validStoryCheckpoint } from '../shared/storyCatalog.js';
 
 export const RANKED_SECONDS = 60;
 export const rankedText = () => Array.from({ length: 12 }, (_, i) => storySegment(i).text).join(' ');
@@ -10,15 +11,38 @@ export class StoryStore {
     this.sessions = new Map();
     this.local = new Map();
   }
-  async read(userId) {
+  async read(userId, storyId = 'meridian') {
+    if (!isStoryId(storyId)) throw new Error('Unknown story');
+    if (storyId !== 'meridian') {
+      if (!this.auth.useSupabase) return this.auth.users.get(userId)?.storyCollection?.[storyId] || null;
+      const { data, error } = await this.auth.supabaseAdmin.from('story_collection_progress').select('checkpoint, revision').eq('user_id', userId).eq('story_id', storyId).maybeSingle();
+      if (error) throw error;
+      return data ? { checkpoint: data.checkpoint, revision: data.revision } : null;
+    }
     if (!this.auth.useSupabase) return this.auth.users.get(userId)?.storyProgress || null;
     const { data, error } = await this.auth.supabaseAdmin.from('story_progress')
       .select('checkpoint, revision').eq('user_id', userId).maybeSingle();
     if (error) throw error;
     return data ? { checkpoint: data.checkpoint, revision: data.revision } : null;
   }
-  async save(userId, checkpoint, revision) {
-    if (!validCheckpoint(checkpoint) || !Number.isSafeInteger(revision) || revision < 0) return { invalid: true };
+  async save(userId, checkpoint, revision, storyId = 'meridian') {
+    if (!validStoryCheckpoint(storyId, checkpoint) || !Number.isSafeInteger(revision) || revision < 0) return { invalid: true };
+    if (storyId !== 'meridian') {
+      if (this.auth.useSupabase) {
+        const { data, error } = await this.auth.supabaseAdmin.rpc('save_story_collection_checkpoint', {
+          p_user_id: userId, p_story_id: storyId, p_checkpoint: checkpoint, p_revision: revision
+        });
+        if (error) throw error;
+        return data ? { checkpoint, revision: data } : { conflict: true };
+      }
+      const user = this.auth.users.get(userId);
+      if (!user) return { invalid: true };
+      user.storyCollection ||= {};
+      if ((user.storyCollection[storyId]?.revision || 0) !== revision) return { conflict: true };
+      user.storyCollection[storyId] = { checkpoint, revision: revision + 1 };
+      this.auth._saveLocal();
+      return user.storyCollection[storyId];
+    }
     if (this.auth.useSupabase) {
       const { data, error } = await this.auth.supabaseAdmin.rpc('save_story_checkpoint', {
         p_user_id: userId, p_checkpoint: checkpoint, p_revision: revision

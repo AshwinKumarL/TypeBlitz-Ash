@@ -8,6 +8,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { AuthStore } from './authStore.js';
 import { StoryStore } from './storyStore.js';
+import { isStoryId } from '../shared/storyCatalog.js';
 import { RoomManager } from './roomManager.js';
 import { createAuthRateLimiter } from './rateLimiter.js';
 import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
@@ -90,7 +91,7 @@ export function createAppServer({
     if (!authStore.useSupabase) return res.json({ ok: true, storage: 'local' });
     try {
       const checks = [['profiles','id,display_name,typing_tests,best_accuracy'], ['race_results','id,race_id'],
-        ['typing_test_results','id,user_id'], ['story_progress','user_id,checkpoint,revision'], ['story_ranked_scores','id,user_id,wpm']];
+        ['typing_test_results','id,user_id'], ['story_progress','user_id,checkpoint,revision'], ['story_ranked_scores','id,user_id,wpm'], ['story_collection_progress','user_id,story_id,checkpoint,revision']];
       const results = await Promise.all(checks.map(([table, columns]) =>
         authStore.supabaseAdmin.from(table).select(columns).limit(0).abortSignal(AbortSignal.timeout(5000))));
       if (results.some(result => result.error)) return res.status(503).json({ ok: false });
@@ -180,17 +181,25 @@ export function createAppServer({
       if (!res.headersSent) res.status(503).json({ error: 'Story cloud service is unavailable. Please try again.' });
     }
   };
-  app.get('/api/story/progress', storyRoute(async (req, res) => {
+  const readStory = id => storyRoute(async (req, res) => {
     const user = await storyUser(req, res); if (!user) return;
-    res.json({ progress: await storyStore.read(user.id) });
-  }));
-  app.put('/api/story/progress', storyRoute(async (req, res) => {
+    const storyId = id || req.params.storyId;
+    if (!isStoryId(storyId)) return res.status(400).json({ error: 'Unknown story.' });
+    res.json({ progress: await storyStore.read(user.id, storyId) });
+  });
+  const saveStory = id => storyRoute(async (req, res) => {
     const user = await storyUser(req, res); if (!user) return;
-    const result = await storyStore.save(user.id, req.body?.checkpoint, req.body?.revision);
+    const storyId = id || req.params.storyId;
+    if (!isStoryId(storyId)) return res.status(400).json({ error: 'Unknown story.' });
+    const result = await storyStore.save(user.id, req.body?.checkpoint, req.body?.revision, storyId);
     if (result.invalid) return res.status(400).json({ error: 'Invalid checkpoint.' });
     if (result.conflict) return res.status(409).json({ error: 'A newer checkpoint exists on another device.' });
     res.json({ progress: result });
-  }));
+  });
+  app.get('/api/story/progress', readStory('meridian'));
+  app.put('/api/story/progress', saveStory('meridian'));
+  app.get('/api/story/collections/:storyId/progress', readStory());
+  app.put('/api/story/collections/:storyId/progress', saveStory());
   app.post('/api/story/ranked/start', storyRoute(async (req, res) => {
     const user = await storyUser(req, res); if (!user) return;
     res.json(storyStore.startRanked(user.id));

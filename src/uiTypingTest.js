@@ -58,8 +58,9 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
       .ttd-test-lights i { width:9px; height:9px; border-radius:50%; background:#26354d; }
       .ttd-test-lights i:nth-child(1), .ttd-test-lights i:nth-child(2) { background:var(--orange); box-shadow:0 0 8px rgba(251,146,60,.7); }
       .ttd-copy-deck { min-height:142px; padding:25px 22px; overflow:hidden; background:#070d1e; border:1px solid #1e3352; font:clamp(18px,2vw,22px)/1.7 ${MONO}; letter-spacing:.2px; }
-      .ttd-copy-deck .typed { color:var(--blue); }
+      .ttd-copy-deck .typed { color:var(--green); }
       .ttd-copy-deck .current { color:#07101e; background:var(--gold); box-shadow:0 0 14px rgba(250,204,21,.45); }
+      .ttd-copy-deck .current.is-typo { color:#fff; background:#b91c1c; box-shadow:0 0 15px #ef4444; }
       .ttd-copy-deck .remaining { color:var(--muted); }
       .ttd-workspace-foot { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-top:20px; }
       .ttd-start-btn { padding:15px 26px; color:#07101e; background:var(--orange); border:0; clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%); font:900 12px ${ORBITRON}; letter-spacing:1px; cursor:pointer; }
@@ -208,7 +209,10 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
       restartButton.style.opacity = running ? '1' : '0.45';
     },
     restart() { onRestart && onRestart(); },
+    showTypo() { current.classList.add('is-typo'); },
+    clearTypo() { current.classList.remove('is-typo'); },
     updateSentence(sentence = '', charIndex = 0) {
+      current.classList.remove('is-typo');
       typed.textContent = sentence.slice(0, charIndex);
       current.textContent = sentence[charIndex] || ' ';
       remaining.textContent = sentence.slice(charIndex + 1);

@@ -1,3 +1,4 @@
+import { adaptiveBotTarget } from '../shared/adaptiveBotPace.js';
 import * as THREE from 'three';
 import {
   createLamborghiniMesh,
@@ -5,7 +6,7 @@ import {
   createPorscheMesh,
 } from './carModels.js';
 import { LANE_CENTERS, FINISH_LINE_Z } from './straightRoad.js';
-import { getCarMesh } from './carCatalog.js';
+import { getCarMesh, isCarModelReady, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
 export class BotManager {
@@ -208,11 +209,11 @@ export class BotManager {
    * Randomize bot car 3D models from the catalog.
    * Swaps in fresh 3D low-poly models, custom paints, and calibrated exhaust flames.
    */
-  randomizeFleet(botFleetList) {
+  randomizeFleet(botFleetList, startIndex = 0) {
     if (!Array.isArray(botFleetList) || botFleetList.length === 0) return;
 
     botFleetList.forEach((item, idx) => {
-      const bot = this.bots[idx];
+      const bot = this.bots[idx + startIndex];
       if (!bot) return;
 
       const def = item.def;
@@ -245,6 +246,16 @@ export class BotManager {
         bot.isStumbling = false;
         bot.stumbleTimeRemaining = 0;
         bot.mistakeCooldown = THREE.MathUtils.randFloat(7.0, 16.0);
+        if (!isCarModelReady(def.key)) {
+          preloadModelKey(def.key).then(() => {
+            if (bot.mesh !== newMesh || !newMesh.parent) return;
+            const position = newMesh.position.clone();
+            const rotation = newMesh.rotation.clone();
+            this.randomizeFleet([item], idx + startIndex);
+            bot.mesh.position.copy(position);
+            bot.mesh.rotation.copy(rotation);
+          }).catch(() => {});
+        }
       }
     });
   }
@@ -255,7 +266,8 @@ export class BotManager {
       bot.wheelSpin = 0;
       bot.finished = false;
       bot.finishTime = null;
-      bot.targetSpeed = bot.baseSpeed;
+      bot.targetSpeed = 0;
+      bot.skillMultiplier = THREE.MathUtils.randFloat(0.88, 1.12);
       bot.mesh.position.set(bot.laneX, 0, 0);
       bot.mesh.rotation.set(0, 0, 0);
 
@@ -278,11 +290,7 @@ export class BotManager {
   }
 
   // -------------------------------------------------------------------------
-  // Bot AI Update (Fair Racing Speed Floor + Dynamic Competition + Bot Boosts)
-  // - If the player is typing poorly or stops, bots DO NOT wait; they maintain
-  //   their honest racing speed floor and cross the finish line to win!
-  // - Competitor bots also trigger autonomous turbo boost flame animations.
-  // -------------------------------------------------------------------------
+  // Adaptive competition with independent mistakes and boosts.
   update(dt, raceTimeSec = 0, isRacing = true, playerZ = 0, playerSpeed = 0, playerWpm = 0, speedEffects = null) {
     this.bots.forEach(bot => {
       if (!isRacing && bot.finished) {
@@ -311,7 +319,7 @@ export class BotManager {
 
             // Immediate speed penalty: drop ~14-18 km/h (3.8 - 5.0 m/s)
             const penalty = THREE.MathUtils.randFloat(3.8, 5.0);
-            bot.speed = Math.max(bot.minFloorSpeed * 0.65, bot.speed - penalty);
+            bot.speed = Math.max(0, bot.speed - penalty);
 
             // Mistake immediately cancels boost
             if (bot.isBoosting) {
@@ -367,57 +375,17 @@ export class BotManager {
           }
         }
 
-        // 3. Target Speed Calculation with Strict Fair Speed Floor
-        // If the player stops or is bad at typing, the bots keep moving at or above minFloorSpeed.
-        const minFloor = bot.minFloorSpeed; // 10.0 - 11.2 m/s (~36 - 40 km/h)
-
-        if (playerSpeed > 1.0) {
-          // Player is driving: Bot adjusts dynamically to player's velocity & relative distance
-          const gapZ = bot.mesh.position.z - playerZ;
-          const targetGap = bot.leadOffset + wave;
-          const errorZ = gapZ - targetGap;
-
-          let adaptiveSpeed = playerSpeed;
-
-          if (errorZ > 0) {
-            // Bot is leading too far ahead: ease off throttle, BUT NEVER drop below minFloor!
-            const brakingFactor = THREE.MathUtils.clamp(errorZ * 1.5, 0, playerSpeed * 0.35);
-            adaptiveSpeed = Math.max(minFloor, playerSpeed - brakingFactor);
-          } else {
-            // Bot is lagging behind: press accelerator to stay in the contest
-            const catchupFactor = THREE.MathUtils.clamp(-errorZ * 2.0, 0, 10.0);
-            adaptiveSpeed = Math.max(minFloor, playerSpeed + catchupFactor);
-          }
-
-          // Near finish line (< 160m remaining):
-          // Keep the mid-race battle intense, but ease bot throttle & curb finish-line boost slingshots
-          // when the player is typing solidly. If the player stalls, bots still cross to win!
-          const inFinishStretch = playerZ > FINISH_LINE_Z - 160;
-          if (inFinishStretch) {
-            if (playerWpm > 35 || playerSpeed > 18.0) {
-              adaptiveSpeed = Math.max(minFloor, adaptiveSpeed * 0.84);
-            } else {
-              adaptiveSpeed = Math.max(bot.baseSpeed, adaptiveSpeed);
-            }
-          }
-
-          bot.targetSpeed = adaptiveSpeed;
-        } else {
-          // Player has stopped typing or is idling:
-          // The bots DO NOT stop! They race forward at full baseSpeed to win!
-          bot.targetSpeed = bot.baseSpeed;
-        }
-
-        // If bot is stumbling from a mistake, throttle target speed down
-        if (bot.isStumbling) {
-          bot.targetSpeed = Math.max(bot.minFloorSpeed * 0.70, bot.targetSpeed * 0.72);
-        }
-
-        // Apply bot turbo boost speed surge (tamed in the final stretch so bots don't unfairly slingshot at the line)
-        if (bot.isBoosting && !bot.isStumbling) {
-          const inFinishStretch = playerZ > FINISH_LINE_Z - 160 && (playerWpm > 35 || playerSpeed > 18.0);
-          bot.targetSpeed += inFinishStretch ? 2.0 : 6.5;
-        }
+        // Use the same feedback controller as online bots. A stopped player
+        // causes rivals to ease off instead of cruising at a fixed floor.
+        const pace = playerWpm > 0 ? Math.max(0, playerSpeed) : 0;
+        const normalizedWave = wave / Math.max(1, bot.variationAmp);
+        bot.targetSpeed = adaptiveBotTarget({
+          pace, leaderProgress: playerZ, botProgress: bot.mesh.position.z,
+          leadOffset: bot.leadOffset, wave: normalizedWave,
+          skillMultiplier: bot.skillMultiplier ??= THREE.MathUtils.randFloat(0.88, 1.12)
+        });
+        if (bot.isStumbling) bot.targetSpeed *= 0.72;
+        if (bot.isBoosting && !bot.isStumbling) bot.targetSpeed *= 1.18;
 
         // Smooth physical acceleration / braking
         if (bot.speed < bot.targetSpeed) {

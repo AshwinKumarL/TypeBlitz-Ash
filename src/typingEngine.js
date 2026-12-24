@@ -1,3 +1,4 @@
+import { normalizePassage } from '../shared/normalizePassage.js';
 /**
  * typingEngine.js
  * Core typing engine for Type To Drive.
@@ -5,13 +6,14 @@
  * Tracks clean typing streaks (1-3 words fast without errors) to trigger NITRO BOOST.
  */
 
+import { makePassage } from '../shared/passageLibrary.js';
 import { RANDOM_WORD_POOL, generateRandomPassage } from '../shared/raceConfig.js';
 export { RANDOM_WORD_POOL, generateRandomPassage };
 
 export const TYPING_PASSAGES = [
   "The road ahead is open and clear accelerate with every key you press keep your eyes on the horizon fast fingers make fast engines run down the highway precision and rhythm build true velocity.",
   "Sunlight breaks across the long straightaway while four powerful supercars line up side by side your hands rest firmly on the controls ready to unleash maximum acceleration with swift typing.",
-];
+].map(normalizePassage);
 
 export class TypingEngine {
   constructor(initialText = null) {
@@ -79,7 +81,10 @@ export class TypingEngine {
   }
 
   reset(customText = null) {
-    this.currentSentence = customText || generateRandomPassage(55);
+    this.passages = null;
+    this.nextPassage = null;
+    this.currentSentenceIndex = 0;
+    this.currentSentence = customText || makePassage({ difficulty: 'solo', targetWords: 55 });
     this.charIndex = 0;
     this.sentencesCompleted = 0;
     this.totalWords = this._countWords(this.currentSentence);
@@ -224,7 +229,7 @@ export class TypingEngine {
         } else if (!this.passages && !this.isRaceMode) {
           // Continuous multi-sentence mode
           this.cumulativeWordsTyped += this.totalWords;
-          this.currentSentence = generateRandomPassage(55);
+          this.currentSentence = this.nextPassage ? this.nextPassage() : makePassage({ difficulty: 'solo', targetWords: 55 });
           this.totalWords = this._countWords(this.currentSentence);
           this.charIndex = 0;
           this.wordsTyped = 0;

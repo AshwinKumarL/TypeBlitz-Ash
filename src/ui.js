@@ -1,5 +1,8 @@
+import { layoutNameplates } from './nameplateLayout.js';
 // ui.js — Modern Type To Drive UI & HUD Controller
+import { buildSettingsDialog, readSettings } from './settings.js';
 import { buildAuthOverlay, buildLobbyOverlay } from './uiAuthLobby.js';
+import { openRoomMatchDialog } from './roomMatchDialog.js';
 import { buildHomeOverlay } from './uiHome.js';
 import { buildGarageOverlay } from './uiGarage.js';
 import { buildTypingTestOverlay } from './uiTypingTest.js';
@@ -48,14 +51,12 @@ export class UIController {
     this.elapsedTimeLabelEl = null;
     this.wordsLabelEl = null;
     this.positionCardEl = null;
-    this.finishDistanceCardEl = null;
     this.wordsCounterValueEl = null;
     this.positionBadgeEl = null;
     this.finishDistanceValueEl = null;
 
     this.wpmValueEl = null;
     this.accuracyValueEl = null;
-    this.progressBarFillEl = null;
 
     this.typingContainerEl = null;
     this.typedSpan = null;
@@ -74,7 +75,6 @@ export class UIController {
     this._typingTestLapCount = 1;
 
     this.speedValueEl = null;
-    this.speedBarEl = null;
     this.speedometerEl = null;
 
     // Modals
@@ -167,259 +167,34 @@ export class UIController {
       },
     });
 
-    // ───────────────────────────────────────────────────────────────────────
-    // TOP LEFT: Race Status Cards (Elapsed Time, Words, Position, Distance)
-    // ───────────────────────────────────────────────────────────────────────
-    const topLeft = el('div', {
-      id: 'hud-top-left',
-      style: {
-        position: 'absolute',
-        top: '18px',
-        left: '22px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '7px',
-      },
-    });
-
-    const cardStyle = {
-      background: 'rgba(11, 20, 40, 0.86)',
-      border: '1px solid rgba(56, 189, 248, 0.25)',
-      borderRadius: '10px',
-      padding: '7px 14px',
-      backdropFilter: 'blur(12px)',
-      boxShadow: '0 8px 22px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)',
-      minWidth: '164px',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px',
+    const topLeft = el('div', { id: 'hud-top-left' });
+    const stat = (label, value, icon) => {
+      const labelEl = el('span', { className: 'race-stat-label', textContent: label });
+      const valueEl = el('strong', { className: 'race-stat-value', textContent: value });
+      const symbol = el('span', { className: 'race-stat-icon', textContent: icon });
+      symbol.setAttribute('aria-hidden', 'true');
+      const card = el('div', { className: 'race-glass race-stat' }, symbol,
+        el('div', { className: 'race-stat-copy' }, labelEl, valueEl));
+      topLeft.appendChild(card);
+      return { card, labelEl, valueEl };
     };
-
-    const makeHudIcon = (glyph, color = 'var(--blue)') => el('span', {
-      textContent: glyph,
-      style: {
-        width: '26px',
-        height: '26px',
-        borderRadius: '7px',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'rgba(15, 28, 56, 0.9)',
-        border: '1px solid rgba(120, 157, 204, 0.28)',
-        color,
-        fontSize: '13px',
-        flexShrink: '0',
-      },
-    });
-
-    // 1. Elapsed Time Card
-    const elapsedCard = el('div', { style: cardStyle });
-    const elapsedTextCol = el('div');
-    const elapsedLabel = el('div', {
-      className: 'ttd-stat-label',
-      textContent: 'ELAPSED',
-      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
-    });
-    this.elapsedTimeLabelEl = elapsedLabel;
-    this.elapsedTimeValueEl = el('div', {
-      textContent: '00:00.0',
-      className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '19px', fontWeight: '700', color: CYAN, letterSpacing: '0.8px', lineHeight: '1.1' },
-    });
-    elapsedTextCol.appendChild(elapsedLabel);
-    elapsedTextCol.appendChild(this.elapsedTimeValueEl);
-    elapsedCard.appendChild(makeHudIcon('⏱', CYAN));
-    elapsedCard.appendChild(elapsedTextCol);
-
-    // 2. Words Counter Card
-    const wordsCard = el('div', { style: cardStyle });
-    const wordsTextCol = el('div');
-    const wordsLabel = el('div', {
-      className: 'ttd-stat-label',
-      textContent: 'TYPED',
-      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
-    });
-    this.wordsLabelEl = wordsLabel;
-    this.wordsCounterValueEl = el('div', {
-      textContent: '0 / 60',
-      className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '19px', fontWeight: '700', color: 'var(--ink)', letterSpacing: '0.8px', lineHeight: '1.1' },
-    });
-    wordsTextCol.appendChild(wordsLabel);
-    wordsTextCol.appendChild(this.wordsCounterValueEl);
-    wordsCard.appendChild(makeHudIcon('📝', 'var(--ink)'));
-    wordsCard.appendChild(wordsTextCol);
-
-    // 3. Position Badge Card
-    const posCard = el('div', { style: cardStyle });
-    this.positionCardEl = posCard;
-    const posLeft = el('div');
-    this.posLabelEl = el('div', {
-      className: 'ttd-stat-label',
-      textContent: 'POSITION',
-      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
-    });
-    posLeft.appendChild(this.posLabelEl);
-    this.positionBadgeEl = el('div', {
-      textContent: '1st',
-      style: {
-        fontFamily: FONT_STAT,
-        fontVariantNumeric: 'tabular-nums',
-        fontSize: '20px',
-        fontWeight: '700',
-        color: GOLD,
-        textShadow: `0 0 12px color-mix(in srgb, ${GOLD} 55%, transparent)`,
-        letterSpacing: '0.8px',
-        lineHeight: '1.1',
-      },
-    });
-    posLeft.appendChild(this.positionBadgeEl);
-    posCard.appendChild(makeHudIcon('🏆', GOLD));
-    posCard.appendChild(posLeft);
-
-    // 4. Finish Distance Card
-    const finishDistCard = el('div', { style: cardStyle });
-    this.finishDistanceCardEl = finishDistCard;
-    const distTextCol = el('div');
-    this.finishDistLabelEl = el('div', {
-      className: 'ttd-stat-label',
-      textContent: 'DISTANCE',
-      style: { fontSize: '9px', color: 'var(--muted)', letterSpacing: '1.4px', lineHeight: '1.1' },
-    });
-    this.finishDistanceValueEl = el('div', {
-      textContent: '1250 M',
-      className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '19px', fontWeight: '700', color: EMERALD, letterSpacing: '0.8px', lineHeight: '1.1' },
-    });
-    distTextCol.appendChild(this.finishDistLabelEl);
-    distTextCol.appendChild(this.finishDistanceValueEl);
-    finishDistCard.appendChild(makeHudIcon('🏁', EMERALD));
-    finishDistCard.appendChild(distTextCol);
-
-    topLeft.appendChild(elapsedCard);
-    topLeft.appendChild(wordsCard);
-    topLeft.appendChild(posCard);
-    topLeft.appendChild(finishDistCard);
+    const elapsed = stat('ELAPSED TIME', '00:00.0', '◷');
+    this.elapsedTimeLabelEl = elapsed.labelEl;
+    this.elapsedTimeValueEl = elapsed.valueEl;
+    const words = stat('WORDS TYPED', '0 / 55', '≡');
+    this.wordsLabelEl = words.labelEl;
+    this.wordsCounterValueEl = words.valueEl;
+    const position = stat('POSITION', '1st', '◇');
+    this.posLabelEl = position.labelEl;
+    this.positionBadgeEl = position.valueEl;
+    this.positionCardEl = position.card;
     this.hudRoot.appendChild(topLeft);
 
-    // ───────────────────────────────────────────────────────────────────────
-    // TOP CENTER: Compact Live WPM, Accuracy, and Progress
-    // ───────────────────────────────────────────────────────────────────────
-    this.wpmBoxEl = el('div', {
-      id: 'hud-top-center',
-      style: {
-        position: 'absolute',
-        top: '14px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '4px',
-        background: 'rgba(11, 20, 40, 0.88)',
-        border: '1px solid rgba(56, 189, 248, 0.3)',
-        borderRadius: '12px',
-        padding: '8px 20px',
-        backdropFilter: 'blur(12px)',
-        boxShadow: '0 8px 24px rgba(0,0,0,0.42), 0 0 16px rgba(56, 189, 248, 0.14)',
-        transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease',
-      },
-    });
+    const typingRibbonWrapper = el('div', { id: 'typing-ribbon-wrapper' });
 
-    const wpmRow = el('div', {
-      style: { display: 'flex', alignItems: 'baseline', gap: '10px' },
-    });
-    const wpmPair = el('div', {
-      style: { display: 'flex', alignItems: 'baseline', gap: '5px' },
-    });
-    this.wpmValueEl = el('span', {
-      className: 'ttd-stat-value',
-      textContent: '0',
-      style: {
-        fontFamily: FONT_STAT,
-        fontVariantNumeric: 'tabular-nums',
-        fontSize: '34px',
-        fontWeight: '700',
-        lineHeight: '1',
-        color: 'var(--blue)',
-        letterSpacing: '-1px',
-        textShadow: '0 0 14px rgba(56, 189, 248, 0.65)',
-      },
-    });
-    const wpmLabel = el('span', {
-      className: 'ttd-stat-label',
-      textContent: 'WPM',
-      style: {
-        fontSize: '12px',
-        fontWeight: '700',
-        color: 'var(--muted)',
-        letterSpacing: '1.5px',
-      },
-    });
-    wpmPair.appendChild(this.wpmValueEl);
-    wpmPair.appendChild(wpmLabel);
-
-    this.accuracyValueEl = el('span', {
-      className: 'ttd-stat-value ttd-stat-label',
-      textContent: 'ACCURACY: 100%',
-      style: {
-        fontFamily: FONT_STAT,
-        fontVariantNumeric: 'tabular-nums',
-        fontSize: '12px',
-        color: 'var(--ink)',
-        fontWeight: '700',
-        letterSpacing: '0.8px',
-      },
-    });
-    this.wpmBoostTagEl = el('span', {
-      textContent: '',
-      style: {
-        display: 'none',
-        padding: '2px 8px',
-        borderRadius: '999px',
-        fontSize: '9px',
-        fontWeight: '900',
-        letterSpacing: '1.2px',
-      },
-    });
-    wpmRow.appendChild(wpmPair);
-    wpmRow.appendChild(this.accuracyValueEl);
-    wpmRow.appendChild(this.wpmBoostTagEl);
-
-    // Sentence Progress Bar
-    const progressBarBg = el('div', {
-      style: {
-        width: '220px',
-        height: '4px',
-        background: 'rgba(255, 255, 255, 0.14)',
-        borderRadius: '2px',
-        overflow: 'hidden',
-      },
-    });
-    this.progressBarFillEl = el('div', {
-      style: {
-        width: '0%',
-        height: '100%',
-        background: 'linear-gradient(90deg, var(--blue), var(--green))',
-        transition: 'width 0.1s ease-out',
-        borderRadius: '2px',
-      },
-    });
-    progressBarBg.appendChild(this.progressBarFillEl);
-
-    this.wpmBoxEl.appendChild(wpmRow);
-    this.wpmBoxEl.appendChild(progressBarBg);
-    this.hudRoot.appendChild(this.wpmBoxEl);
-
-    // ───────────────────────────────────────────────────────────────────────
-    // TOP RIGHT: Controls (Leave, Pause, Sound) + Mini Race Progress Track
-    // ───────────────────────────────────────────────────────────────────────
     const topRight = el('div', {
       id: 'hud-top-right',
       style: {
-        position: 'absolute',
-        top: '18px',
-        right: '22px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'flex-end',
@@ -433,25 +208,14 @@ export class UIController {
     });
 
     const ctrlBtnStyle = {
-      width: '38px',
-      height: '38px',
-      borderRadius: '9px',
-      background: 'rgba(11, 20, 40, 0.88)',
-      border: '1px solid rgba(120, 157, 204, 0.32)',
-      color: 'var(--ink)',
-      fontSize: '16px',
-      cursor: 'pointer',
-      backdropFilter: 'blur(10px)',
-      boxShadow: '0 6px 16px rgba(0,0,0,0.35)',
-      transition: 'all 0.15s ease',
-      display: 'inline-flex',
-      alignItems: 'center',
-      justifyContent: 'center',
+      width: '38px', height: '38px', color: 'var(--ink)', fontSize: '16px',
+      cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
     };
 
     const pauseBtn = el('button', {
       innerHTML: '⏸',
       title: 'Pause (Esc)',
+      className: 'race-glass race-control',
       style: ctrlBtnStyle,
       onclick: (e) => {
         e.currentTarget?.blur?.();
@@ -464,6 +228,7 @@ export class UIController {
     this.soundBtn = el('button', {
       innerHTML: '🔊',
       title: 'Toggle Sound',
+      className: 'race-glass race-control',
       style: ctrlBtnStyle,
       onclick: (e) => {
         e.currentTarget?.blur?.();
@@ -475,6 +240,7 @@ export class UIController {
 
     this.leaveEndlessBtn = el('button', {
       id: 'btn-hud-leave-endless',
+      className: 'race-glass race-control',
       textContent: 'LEAVE',
       title: 'Leave Endless Run & View Summary',
       style: {
@@ -483,9 +249,7 @@ export class UIController {
         height: '38px',
         padding: '0 14px',
         borderRadius: '9px',
-        background: 'rgba(127, 29, 29, 0.85)',
-        border: '1px solid rgba(248, 113, 113, 0.6)',
-        color: '#fee2e2',
+        color: '#ffdadd',
         fontFamily: FONT_ORBITRON,
         fontSize: '11px',
         fontWeight: '800',
@@ -512,94 +276,20 @@ export class UIController {
 
 
     // ───────────────────────────────────────────────────────────────────────
-    // BOTTOM STREAMLINED RIBBON: Unobstructed Typing Interface at Bottom
-    // (Cars and highway remain 100% visible in the upper-middle screen!)
+    // CENTERED-TAPE TYPING BOX (Inside Top-Center Ribbon Wrapper)
     // ───────────────────────────────────────────────────────────────────────
-    const typingRibbonWrapper = el('div', {
-      id: 'typing-ribbon-wrapper',
-      style: {
-        position: 'absolute',
-        bottom: '22px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '6px',
-        maxWidth: '820px',
-        width: '90%',
-        pointerEvents: 'none',
-      },
-    });
 
-    // Multi-Level Nitro Boost Banner (floats right above typing box)
-    this.boostBannerEl = el('div', {
-      id: 'boost-banner',
-      style: {
-        display: 'none',
-        alignItems: 'center',
-        gap: '8px',
-        padding: '5px 18px',
-        background: 'linear-gradient(90deg, rgba(239, 68, 68, 0.92), rgba(245, 158, 11, 0.92))',
-        border: '1px solid #ffea00',
-        borderRadius: '20px',
-        boxShadow: '0 0 20px rgba(239, 68, 68, 0.8), 0 0 35px rgba(245, 158, 11, 0.6)',
-        color: '#ffffff',
-        fontFamily: FONT_ORBITRON,
-        fontSize: '12px',
-        fontWeight: '900',
-        letterSpacing: '2px',
-        textTransform: 'uppercase',
-        textShadow: '0 0 8px #fff',
-        transition: 'all 0.2s ease',
-      },
-    });
-    this.boostBannerEl.innerHTML = '🔥 NITRO BOOST ACTIVATED! 🔥';
-
-    this.typingTopTabEl = el('div', {
-      textContent: '⌨ TYPE WORDS TO ACCELERATE • NITRO AT 2x / 4x / 6x STREAK',
-      style: {
-        padding: '4px 16px',
-        borderRadius: '999px',
-        background: 'rgba(11, 20, 40, 0.92)',
-        border: '1px solid rgba(56, 189, 248, 0.4)',
-        color: 'var(--blue)',
-        fontFamily: FONT_MONO,
-        fontSize: '10px',
-        fontWeight: '700',
-        letterSpacing: '1px',
-        boxShadow: '0 4px 14px rgba(0,0,0,0.4)',
-      },
-    });
-
-    this.typingContainerEl = el('div', {
-      id: 'typing-box',
-      style: {
-        position: 'relative',
-        width: '100%',
-        maxWidth: '760px',
-        height: '58px',
-        display: 'flex',
-        alignItems: 'center',
-        overflow: 'hidden',
-        background: 'linear-gradient(180deg, rgba(11, 20, 40, 0.9) 0%, rgba(6, 11, 25, 0.95) 100%)',
-        border: '1.5px solid rgba(56, 189, 248, 0.65)',
-        borderRadius: '14px',
-        padding: '0 26px',
-        backdropFilter: 'blur(18px)',
-        boxShadow: '0 14px 36px rgba(0,0,0,0.55), 0 0 28px rgba(56, 189, 248, 0.2), inset 0 1px 0 rgba(255,255,255,0.12)',
-        userSelect: 'none',
-        transition: 'border-color 0.12s ease, box-shadow 0.12s ease',
-      },
-    });
+    this.typingContainerEl = el('div', { id: 'typing-box', className: 'race-glass' });
+    const typingInnerEl = el('div', { className: 'race-typing-inner' });
 
     this.typingViewportEl = el('div', {
       style: {
         width: '100%',
         overflow: 'hidden',
         position: 'relative',
-        WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%)',
-        maskImage: 'linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%)',
+        zIndex: '1',
+        WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%)',
+        maskImage: 'linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%)',
       },
     });
 
@@ -609,12 +299,12 @@ export class UIController {
         display: 'inline-block',
         whiteSpace: 'nowrap',
         fontFamily: FONT_MONO,
-        fontSize: 'clamp(18px, 2vw, 22px)',
+        fontSize: 'clamp(19px, 2vw, 23px)',
         lineHeight: '1.7',
         letterSpacing: '0.8px',
         textAlign: 'left',
         willChange: 'transform',
-        transition: 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)',
+        transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
       },
     });
 
@@ -625,16 +315,17 @@ export class UIController {
     this.typedSpan = el('span', {
       style: {
         color: 'var(--green)',
-        opacity: '0.85',
-        textShadow: '0 0 10px rgba(16, 185, 129, 0.55)',
+        opacity: '0.72',
+        textShadow: '0 0 10px rgba(16, 185, 129, 0.45)',
         fontWeight: '700',
       },
     });
 
     this.cursorSpan = el('span', {
       style: {
+        display: 'inline-block',
         color: '#ffffff',
-        background: 'rgba(56, 189, 248, 0.3)',
+        background: 'rgba(56, 189, 248, 0.32)',
         border: `1.5px solid ${CYAN}`,
         borderRadius: '6px',
         padding: '1px 5px',
@@ -655,7 +346,7 @@ export class UIController {
     this.typingTrackEl.appendChild(this.cursorSpan);
     this.typingTrackEl.appendChild(this.remainingSpan);
     this.typingViewportEl.appendChild(this.typingTrackEl);
-    this.typingContainerEl.appendChild(this.typingViewportEl);
+    typingInnerEl.appendChild(this.typingViewportEl);
 
     const boxProgressBg = el('div', {
       style: {
@@ -677,7 +368,8 @@ export class UIController {
       },
     });
     boxProgressBg.appendChild(this.boxProgressFillEl);
-    this.typingContainerEl.appendChild(boxProgressBg);
+    typingInnerEl.appendChild(boxProgressBg);
+    this.typingContainerEl.appendChild(typingInnerEl);
 
     this.typingTestTrackEl = el('div', {
       id: 'typing-test-track',
@@ -777,95 +469,101 @@ export class UIController {
       },
     });
 
-    typingRibbonWrapper.appendChild(this.zoneBannerEl);
-    typingRibbonWrapper.appendChild(this.boostBannerEl);
     typingRibbonWrapper.appendChild(this.typingContainerEl);
+    typingRibbonWrapper.appendChild(this.zoneBannerEl);
     typingRibbonWrapper.appendChild(this.typingTestTrackEl);
     typingRibbonWrapper.appendChild(typingTestControls);
     this.hudRoot.appendChild(typingRibbonWrapper);
-
-    // ───────────────────────────────────────────────────────────────────────
-    // BOTTOM LEFT: Chamfered Digital Speedometer Pod (Nitro-reactive)
-    // ───────────────────────────────────────────────────────────────────────
-    const bottomRight = el('div', {
-      id: 'hud-bottom-right',
-      style: {
-        position: 'absolute',
-        bottom: '24px',
-        left: '24px',
-        background: 'linear-gradient(155deg, rgba(13, 24, 48, 0.92) 0%, rgba(6, 11, 25, 0.95) 100%)',
-        border: '1px solid rgba(56, 189, 248, 0.34)',
-        borderLeft: '4px solid var(--blue)',
-        clipPath: 'polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%)',
-        padding: '12px 20px',
-        backdropFilter: 'blur(12px)',
-        boxShadow: '0 12px 32px rgba(0,0,0,0.48), 0 0 18px rgba(56, 189, 248, 0.14)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-start',
-        minWidth: '148px',
-        transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease',
-      },
-    });
-    this.speedometerEl = bottomRight;
-
-    const speedRow = el('div', {
-      style: { display: 'flex', alignItems: 'baseline', gap: '6px' },
-    });
-    this.speedValueEl = el('div', {
-      className: 'ttd-stat-value',
-      textContent: '0',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '40px', fontWeight: '700', lineHeight: '1', color: 'var(--ink)', letterSpacing: '-1px', textShadow: '0 0 14px rgba(56, 189, 248, 0.4)' },
-    });
-    const kmhLabel = el('div', {
-      className: 'ttd-stat-label',
-      textContent: 'KM/H',
-      style: { fontSize: '12px', fontWeight: '700', color: 'var(--blue)', letterSpacing: '1.5px' },
-    });
-    speedRow.appendChild(this.speedValueEl);
-    speedRow.appendChild(kmhLabel);
-
-    const speedBarBg = el('div', {
-      style: {
-        width: '100%',
-        height: '6px',
-        background: 'rgba(255, 255, 255, 0.12)',
-        borderRadius: '3px',
-        overflow: 'hidden',
-        marginTop: '8px',
-      },
-    });
-    this.speedBarEl = el('div', {
-      style: {
-        width: '0%',
-        height: '100%',
-        background: 'linear-gradient(90deg, var(--blue), var(--orange), #ef4444)',
-        transition: 'width 0.08s ease-out',
-        borderRadius: '3px',
-      },
-    });
-    speedBarBg.appendChild(this.speedBarEl);
-
-    bottomRight.appendChild(speedRow);
-    bottomRight.appendChild(speedBarBg);
-    this.hudRoot.appendChild(bottomRight);
+    this._createRaceInstruments();
 
     this.container.appendChild(this.hudRoot);
+    if (typeof ResizeObserver === 'function') {
+      this._typingResizeObserver = new ResizeObserver(() => this._centerTypingTrack(false));
+      this._typingResizeObserver.observe(this.typingViewportEl);
+    }
   }
 
   // -------------------------------------------------------------------------
   // 2. Redesigned Dark-Navy Homepage (Quick Match Hero + Stats + Free Garage)
   // -------------------------------------------------------------------------
+
+  _createRaceInstruments() {
+    const metric = (label, initial) => {
+      const value = el('strong', { className: 'race-stat-value', textContent: initial });
+      const row = el('div', { className: 'race-instrument-row' },
+        el('span', { className: 'race-stat-label', textContent: label }), value);
+      return { row, value };
+    };
+    const distance = metric('DISTANCE COVERED', '0 m');
+    const accuracy = metric('ACCURACY', '100%');
+    const wpm = metric('WPM', '0');
+    this.distanceRowEl = distance.row;
+    this.distanceValueEl = distance.value;
+    this.accuracyValueEl = accuracy.value;
+    this.wpmValueEl = wpm.value;
+    this.wpmBoostTagEl = el('span', { className: 'race-nitro-label', hidden: true });
+    this.wpmBoxEl = el('div', { id: 'race-telemetry', className: 'race-glass' },
+      distance.row, el('div', { className: 'race-telemetry-pair' }, accuracy.row, wpm.row), this.wpmBoostTagEl);
+
+    const gauge = el('div', { className: 'race-gauge-face' });
+    const startAngle = 145;
+    const sweepAngle = 250;
+    const point = (angle, radius) => {
+      const radians = angle * Math.PI / 180;
+      return [110 + Math.cos(radians) * radius, 110 + Math.sin(radians) * radius];
+    };
+    const dialArc = (from, to, radius) =>
+      `M${point(from, radius)} A${radius} ${radius} 0 ${to - from > 180 ? 1 : 0} 1 ${point(to, radius)}`;
+    const tickMarks = Array.from({ length: 46 }, (_, i) => {
+      const angle = startAngle + i * sweepAngle / 45;
+      const major = i % 5 === 0;
+      const start = point(angle, major ? 92 : 98);
+      const end = point(angle, 103);
+      const label = point(angle, 80);
+      const zoneClass = i >= 40 ? ' class="race-gauge-redline"' : '';
+      return `<path${zoneClass} d="M${start} L${end}" opacity="${major ? 0.94 : 0.54}"/>`
+        + (major ? `<text${zoneClass} x="${label[0]}" y="${label[1]}">${i / 5}</text>` : '');
+    }).join('');
+    const redlineStart = startAngle + sweepAngle * 7.85 / 9;
+    gauge.innerHTML = `<svg viewBox="-4 -4 228 222" aria-hidden="true">
+      <defs>
+        <linearGradient id="race-dial-rim" x2="100%" y2="25%">
+          <stop stop-color="#fff" stop-opacity=".9"/>
+          <stop offset=".66" stop-color="#f2f8fb" stop-opacity=".62"/>
+          <stop offset="1" stop-color="#dce7ee" stop-opacity=".28"/>
+        </linearGradient>
+      </defs>
+      <path class="race-gauge-track" d="${dialArc(startAngle, redlineStart, 108)}" />
+      <g class="race-gauge-ticks">${tickMarks}</g>
+      <path class="race-gauge-limit" d="${dialArc(redlineStart, startAngle + sweepAngle, 108)}" />
+      <path class="race-gauge-marker" d="M15 110 H-2" transform="rotate(-35 110 110)" />
+      <rect class="race-gauge-gear-frame" x="88" y="49" width="44" height="28" rx="4"/>
+      <text class="race-gauge-gear" x="110" y="70">M1</text>
+      <text class="race-gauge-speed" x="108" y="146">0</text>
+      <text class="race-gauge-unit" x="110" y="167">KM/H</text>
+      <text class="race-gauge-mode" x="110" y="203">SPORT</text>
+      <text class="race-gauge-nitro" x="184" y="203">NITRO</text>
+    </svg>`;
+    this.speedMarkerEl = gauge.querySelector('.race-gauge-marker');
+    this.speedGearEl = gauge.querySelector('.race-gauge-gear');
+    this.speedValueEl = gauge.querySelector('.race-gauge-speed');
+    this.speedNitroEl = gauge.querySelector('.race-gauge-nitro');
+    this.speedometerEl = el('div', { id: 'hud-bottom-right', className: 'race-gauge', title: 'Speed and engine RPM' }, gauge);
+    this.hudRoot.append(this.wpmBoxEl, this.speedometerEl);
+  }
+
   _createMenuOverlay() {
     this.homeView = buildHomeOverlay({
       initialCarId: this.selectedCarId,
       initialPaintHex: this.selectedPaintHex,
       initialMapId: this.selectedMapId,
       onQuickMatch: () => this.onQuickMatch && this.onQuickMatch(),
+      onRoomMatch: () => openRoomMatchDialog((action, code) => this.onRoomMatch?.(action, code)),
       onPlaySolo: () => this.onPlay && this.onPlay(),
       onPlayEndless: () => this.onPlayEndless && this.onPlayEndless(),
       onOpenTypingTest: () => this.showTypingTestPage(),
       onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
+      onOpenSettings: () => this.onOpenSettings?.(),
       onLogout: () => this.onLogout && this.onLogout(),
       onOpenGarage: () => this.showGarage(),
       onTestNitro: () => this.onTestNitro && this.onTestNitro(),
@@ -993,6 +691,7 @@ export class UIController {
     this.lobbyView = buildLobbyOverlay({
       onCancel: () => this.onCancelQueue && this.onCancelQueue(),
       onRetry: () => this.onRetryQueue && this.onRetryQueue(),
+      onStartPrivate: () => this.onStartPrivate?.(),
     });
     this.container.appendChild(this.lobbyView.el);
 
@@ -1131,9 +830,19 @@ export class UIController {
     }
   }
 
-  showAuth(initialName = '') {
+  initSettings(callbacks) {
+    this.settingsDialog = buildSettingsDialog(callbacks);
+    this.applyTypingPosition(readSettings().position);
+  }
+
+  applyTypingPosition(position) {
+    if (this.hudRoot) this.hudRoot.dataset.typingPosition = position === 'bottom' ? 'bottom' : 'middle';
+  }
+
+  showAuth(initialName = '', accountMode = false) {
     if (this.authView) {
       this.authView.setInitialName(initialName);
+      if (accountMode) this.authView.setAccountMode?.();
       this.authView.el.style.display = 'flex';
     }
   }
@@ -1188,13 +897,19 @@ export class UIController {
 
   updateOnlineCount(counts) {
     if (!this.onlineBadgeEl) return;
+    if (counts == null) {
+      this.onlineBadgeEl.textContent = 'Offline';
+      this.onlineBadgeEl.dataset.state = 'offline';
+      return;
+    }
+    this.onlineBadgeEl.dataset.state = 'online';
     if (typeof counts === 'object' && counts !== null) {
       const online = counts.online ?? counts.count ?? 1;
       const active = counts.active ?? 0;
       this.onlineBadgeEl.textContent =
-        active > 0 ? `● ${online} ONLINE • ${active} IN RACE` : `● ${online} ONLINE`;
+        `● ${online} ONLINE`;
     } else {
-      this.onlineBadgeEl.textContent = `● ${counts || 1} ONLINE`;
+      this.onlineBadgeEl.textContent = `● ${counts} ONLINE`;
     }
   }
 
@@ -1213,33 +928,28 @@ export class UIController {
       seen.add(p.id);
       let badge = this.nameplateEls.get(p.id);
       if (!badge) {
-        badge = el('div', {
-          style: {
-            position: 'absolute',
-            transform: 'translate(-50%, -100%)',
-            padding: '4px 10px',
-            borderRadius: '999px',
-            background: 'rgba(15, 23, 42, 0.78)',
-            border: '1px solid rgba(56, 189, 248, 0.45)',
-            color: 'var(--ink)',
-            fontFamily: FONT_MONO,
-            fontSize: '11px',
-            fontWeight: '700',
-            whiteSpace: 'nowrap',
-            backdropFilter: 'blur(6px)',
-          },
-        });
-        this.nameplatesLayer.appendChild(badge);
-        this.nameplateEls.set(p.id, badge);
+        badge = el('div', { className: 'race-nameplate', style: {
+          position: 'absolute', padding: '4px 9px', borderRadius: '8px',
+          background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(56, 189, 248, 0.55)',
+          color: 'var(--ink)', fontFamily: FONT_MONO, fontSize: '11px', fontWeight: '700',
+          whiteSpace: 'nowrap', pointerEvents: 'none', maxWidth: 'min(220px, 90vw)',
+          overflow: 'hidden', textOverflow: 'ellipsis', boxSizing: 'border-box'
+        }});
+        this.nameplatesLayer.appendChild(badge); this.nameplateEls.set(p.id, badge);
       }
       badge.style.display = 'block';
-      badge.style.left = `${p.x}px`;
-      badge.style.top = `${p.y}px`;
-      badge.style.borderColor = p.isBoosting ? '#f59e0b' : 'rgba(56, 189, 248, 0.45)';
-      badge.textContent = `${p.name} • ${Math.round(p.wpm || 0)} WPM`;
+      badge.style.borderColor = p.isBoosting ? '#f59e0b' : 'rgba(56, 189, 248, 0.55)';
+      const label = p.name + ' • ' + Math.round(p.wpm || 0) + ' WPM';
+      if (badge.textContent !== label) badge.textContent = label;
     }
-    for (const [id, badge] of this.nameplateEls.entries()) {
-      if (!seen.has(id)) badge.style.display = 'none';
+    const width = this.nameplatesLayer.clientWidth, height = this.nameplatesLayer.clientHeight;
+    const measured = plates.map(p => ({ ...p, labelWidth: this.nameplateEls.get(p.id).offsetWidth,
+      labelHeight: this.nameplateEls.get(p.id).offsetHeight }));
+    const positions = layoutNameplates(measured, width, height);
+    for (const [id, badge] of this.nameplateEls) {
+      const rect = positions.get(id);
+      if (!seen.has(id) || !rect) { badge.style.display = 'none'; continue; }
+      badge.style.left = rect.left + 'px'; badge.style.top = rect.top + 'px';
     }
   }
 
@@ -1493,6 +1203,9 @@ export class UIController {
 
   showHUD() {
     if (this.hudRoot) this.hudRoot.style.display = 'block';
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this._centerTypingTrack(false));
+    }
   }
 
   hideHUD() {
@@ -1506,7 +1219,6 @@ export class UIController {
       this.leaveEndlessBtn.textContent = 'LEAVE';
     }
     if (this.posLabelEl) this.posLabelEl.textContent = enabled ? 'MODE' : 'POSITION';
-    if (this.finishDistLabelEl) this.finishDistLabelEl.textContent = enabled ? 'DISTANCE' : 'FINISH DISTANCE';
     if (enabled && this.positionBadgeEl) {
       this.positionBadgeEl.textContent = '♾️ SOLO';
       this.positionBadgeEl.style.color = EMERALD;
@@ -1517,12 +1229,12 @@ export class UIController {
   setTypingTestHUD(enabled) {
     this._typingTestHUD = Boolean(enabled);
     if (this.elapsedTimeLabelEl) this.elapsedTimeLabelEl.textContent = enabled ? 'TIME LEFT' : 'ELAPSED TIME';
-    if (this.wordsLabelEl) this.wordsLabelEl.textContent = enabled ? 'WORDS TYPED' : 'WORDS TYPED';
     if (this.positionCardEl) this.positionCardEl.style.display = enabled ? 'none' : 'flex';
-    if (this.finishDistanceCardEl) this.finishDistanceCardEl.style.display = enabled ? 'none' : 'block';
+    if (this.distanceRowEl) this.distanceRowEl.hidden = enabled;
+    this.hudRoot?.classList.toggle('is-typing-test', enabled);
     if (this.typingTestTrackEl) this.typingTestTrackEl.style.display = enabled ? 'block' : 'none';
     if (this.typingTestControls) this.typingTestControls.style.display = enabled ? 'flex' : 'none';
-    if (this.speedometerEl) this.speedometerEl.style.display = enabled ? 'none' : 'flex';
+    if (this.speedometerEl) this.speedometerEl.hidden = enabled;
     if (this.typingTestHintEl) this.typingTestHintEl.style.display = enabled ? 'none' : '';
     if (this.typingTestHintEl) this.typingTestHintEl.textContent = this.defaultTypingHint;
     if (this.leaveEndlessBtn) {
@@ -1575,7 +1287,7 @@ export class UIController {
     }
     if (this.pauseRestartBtn) {
       this.pauseRestartBtn.style.display = isOnline ? 'none' : 'inline-block';
-      this.pauseRestartBtn.textContent = isTypingTest ? 'RESTART TEST' : (isEndless ? 'RESTART RUN' : 'RESTART RACE');
+      this.pauseRestartBtn.textContent = isTypingTest ? 'RESTART TEST' : (isEndless ? 'CONTINUE STORY' : 'RESTART RACE');
     }
     this.pauseOverlay.style.display = 'flex';
   }
@@ -1715,31 +1427,79 @@ export class UIController {
     if (this.finishOverlay) this.finishOverlay.style.display = 'none';
   }
 
+  // Sample the rendered scene beneath the floating text at a low cadence.
+  updateTypingContrast(sceneCanvas) {
+    if (!this.hudRoot || !this.typingViewportEl || !sceneCanvas || this.hudRoot.style.display === 'none') return;
+    const now = performance.now();
+    if (now < (this._nextContrastSample || 0)) return;
+    this._nextContrastSample = now + 500;
+    const rect = this.typingViewportEl.getBoundingClientRect();
+    const scene = sceneCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || !scene.width || !scene.height) return;
+    try {
+      if (!this._contrastCanvas) {
+        this._contrastCanvas = document.createElement('canvas');
+        this._contrastCanvas.width = 24;
+        this._contrastCanvas.height = 4;
+      }
+      const ctx = this._contrastCanvas.getContext('2d', { willReadFrequently: true });
+      const sx = (rect.left - scene.left) * sceneCanvas.width / scene.width;
+      const sy = (rect.top - scene.top) * sceneCanvas.height / scene.height;
+      const sw = rect.width * sceneCanvas.width / scene.width;
+      const sh = rect.height * sceneCanvas.height / scene.height;
+      ctx.drawImage(sceneCanvas, sx, sy, sw, sh, 0, 0, 24, 4);
+      const pixels = ctx.getImageData(0, 0, 24, 4).data;
+      let luminance = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        luminance += (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
+      }
+      luminance /= pixels.length / 4;
+      const previous = this.hudRoot.dataset.textContrast || 'dark';
+      this.hudRoot.dataset.textContrast = luminance > 0.64 ? 'light' : luminance < 0.49 ? 'dark' : previous;
+    } catch {
+      this.hudRoot.dataset.textContrast = 'dark';
+    }
+  }
+
+  _centerTypingTrack(smooth = true) {
+    if (!this.typingViewportEl || !this.typingTrackEl || !this.cursorSpan) return;
+    const viewportWidth = this.typingViewportEl.clientWidth;
+    if (viewportWidth <= 0) return;
+
+    const cursorCenter = this.cursorSpan.offsetLeft + (this.cursorSpan.offsetWidth / 2);
+    const shiftX = Math.round((viewportWidth / 2) - cursorCenter);
+    this._trackOffsetPx = shiftX;
+
+    if (!smooth) {
+      this.typingTrackEl.style.transition = 'none';
+      this.typingTrackEl.style.transform = `translateX(${shiftX}px)`;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (this.typingTrackEl) {
+            this.typingTrackEl.style.transition = 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)';
+          }
+        });
+      }
+    } else {
+      this.typingTrackEl.style.transform = `translateX(${shiftX}px)`;
+    }
+  }
+
   // -------------------------------------------------------------------------
-  // Update Live Sentence Text (Single-Line Tape with Smooth Chunk Sliding)
-  // Shows one clean line; when 2-3 words remain, smoothly slides new words in!
+  // Update Live Sentence Text (Centered-Tape Smooth Scrolling)
+  // Active character stays anchored in the horizontal center while text glides!
   // -------------------------------------------------------------------------
   updateSentenceText(sentence, charIndex) {
     if (!this.typedSpan || !this.cursorSpan || !this.remainingSpan) return;
 
     const startsNewTestLap = this._typingTestHUD && Boolean(this._lastSentenceText) && sentence !== this._lastSentenceText && charIndex === 0;
-    const isNewSentence = (sentence !== this._lastSentenceText) || (charIndex === 0 && this._trackOffsetPx > 0);
+    const isNewSentence = (sentence !== this._lastSentenceText) || (charIndex === 0 && this._trackOffsetPx !== 0);
     if (isNewSentence) {
       this._lastSentenceText = sentence;
-      this._trackOffsetPx = 0;
-      if (this.typingTrackEl) {
-        this.typingTrackEl.style.transition = 'none';
-        this.typingTrackEl.style.transform = 'translateX(0px)';
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => {
-            if (this.typingTrackEl) {
-              this.typingTrackEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-            }
-          });
-        }
-      }
     }
 
+    this.cursorSpan.classList.remove('race-cursor-error');
+    this.typingTestPage?.clearTypo?.();
     const typedPart = sentence.slice(0, charIndex);
     const cursorChar = charIndex < sentence.length ? sentence[charIndex] : '';
     const remainingPart = charIndex < sentence.length ? sentence.slice(charIndex + 1) : '';
@@ -1755,28 +1515,11 @@ export class UIController {
     this.remainingSpan.textContent = remainingPart;
     this.typingTestPage?.updateSentence(sentence, charIndex);
 
-    // Smoothly slide track left when cursor approaches the last 2-3 visible words
-    if (this.typingViewportEl && this.typingTrackEl && this.cursorSpan) {
-      const viewportWidth = this.typingViewportEl.clientWidth;
-      const cursorLeft = this.cursorSpan.offsetLeft;
-      const visibleX = cursorLeft - this._trackOffsetPx;
+    // Keep the active character smoothly centered inside the typing tape
+    this._centerTypingTrack(!isNewSentence);
 
-      // Trigger slide when cursor is within ~2-3 words (~200px) of the right edge
-      if (viewportWidth > 120 && visibleX > viewportWidth - 200) {
-        const maxScroll = Math.max(0, this.typingTrackEl.scrollWidth - viewportWidth);
-        const nextOffset = Math.min(maxScroll, Math.max(0, cursorLeft - 42));
-        if (nextOffset > this._trackOffsetPx) {
-          this._trackOffsetPx = nextOffset;
-          this.typingTrackEl.style.transform = `translateX(-${this._trackOffsetPx}px)`;
-        }
-      }
-    }
-
-    // Update progress bars (HUD + Type Box bottom hairline)
+    // Update Type Box bottom hairline (current sentence progress)
     const pct = sentence.length > 0 ? Math.min(100, (charIndex / sentence.length) * 100) : 0;
-    if (this.progressBarFillEl) {
-      this.progressBarFillEl.style.width = `${pct}%`;
-    }
     if (this.boxProgressFillEl) {
       this.boxProgressFillEl.style.width = `${pct}%`;
     }
@@ -1802,130 +1545,31 @@ export class UIController {
     }
   }
 
+
   showBoostBanner(level = 1, durationSec = 3.0) {
-    if (this.boostBannerEl) {
-      this.boostBannerEl.style.display = 'none';
-    }
-    if (!this.wpmBoxEl) return;
-
-    if (level === 1) {
-      this.wpmBoxEl.style.borderColor = '#38bdf8';
-      this.wpmBoxEl.style.background = 'rgba(12, 42, 78, 0.94)';
-      this.wpmBoxEl.style.boxShadow = '0 0 28px rgba(56, 189, 248, 0.85), 0 0 58px rgba(56, 189, 248, 0.45), inset 0 0 24px rgba(56, 189, 248, 0.28)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.04)';
-      if (this.wpmValueEl) {
-        this.wpmValueEl.style.color = '#bae6fd';
-        this.wpmValueEl.style.textShadow = '0 0 28px rgba(56, 189, 248, 1)';
-      }
-      if (this.wpmBoostTagEl) {
-        this.wpmBoostTagEl.textContent = 'TURBO';
-        this.wpmBoostTagEl.style.display = 'inline-block';
-        this.wpmBoostTagEl.style.background = 'rgba(56, 189, 248, 0.28)';
-        this.wpmBoostTagEl.style.border = '1px solid #38bdf8';
-        this.wpmBoostTagEl.style.color = '#e0f2fe';
-      }
-      if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = '#38bdf8';
-        this.speedometerEl.style.borderLeftColor = '#38bdf8';
-        this.speedometerEl.style.boxShadow = '0 0 28px rgba(56, 189, 248, 0.75), inset 0 0 20px rgba(56, 189, 248, 0.25)';
-        this.speedometerEl.style.transform = 'scale(1.04)';
-      }
-      if (this.speedValueEl) {
-        this.speedValueEl.style.color = '#bae6fd';
-        this.speedValueEl.style.textShadow = '0 0 24px rgba(56, 189, 248, 0.95)';
-      }
-    } else if (level === 2) {
-      this.wpmBoxEl.style.borderColor = '#fb923c';
-      this.wpmBoxEl.style.background = 'rgba(64, 24, 10, 0.94)';
-      this.wpmBoxEl.style.boxShadow = '0 0 32px rgba(251, 146, 60, 0.9), 0 0 64px rgba(245, 158, 11, 0.55), inset 0 0 26px rgba(251, 146, 60, 0.3)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.06)';
-      if (this.wpmValueEl) {
-        this.wpmValueEl.style.color = '#fde047';
-        this.wpmValueEl.style.textShadow = '0 0 30px rgba(251, 146, 60, 1)';
-      }
-      if (this.wpmBoostTagEl) {
-        this.wpmBoostTagEl.textContent = 'TWIN NITRO';
-        this.wpmBoostTagEl.style.display = 'inline-block';
-        this.wpmBoostTagEl.style.background = 'rgba(245, 158, 11, 0.3)';
-        this.wpmBoostTagEl.style.border = '1px solid #fbbf24';
-        this.wpmBoostTagEl.style.color = '#fef3c7';
-      }
-      if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = '#fb923c';
-        this.speedometerEl.style.borderLeftColor = '#fb923c';
-        this.speedometerEl.style.boxShadow = '0 0 32px rgba(251, 146, 60, 0.85), inset 0 0 22px rgba(251, 146, 60, 0.28)';
-        this.speedometerEl.style.transform = 'scale(1.05)';
-      }
-      if (this.speedValueEl) {
-        this.speedValueEl.style.color = '#fde047';
-        this.speedValueEl.style.textShadow = '0 0 26px rgba(251, 146, 60, 0.95)';
-      }
-    } else {
-      this.wpmBoxEl.style.borderColor = '#e879f9';
-      this.wpmBoxEl.style.background = 'rgba(56, 14, 72, 0.95)';
-      this.wpmBoxEl.style.boxShadow = '0 0 36px rgba(232, 121, 249, 0.95), 0 0 72px rgba(168, 85, 247, 0.65), inset 0 0 28px rgba(232, 121, 249, 0.35)';
-      this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1.08)';
-      if (this.wpmValueEl) {
-        this.wpmValueEl.style.color = '#f5d0fe';
-        this.wpmValueEl.style.textShadow = '0 0 32px rgba(236, 72, 153, 1)';
-      }
-      if (this.wpmBoostTagEl) {
-        this.wpmBoostTagEl.textContent = 'HYPER OVERDRIVE';
-        this.wpmBoostTagEl.style.display = 'inline-block';
-        this.wpmBoostTagEl.style.background = 'rgba(236, 72, 153, 0.32)';
-        this.wpmBoostTagEl.style.border = '1px solid #f472b6';
-        this.wpmBoostTagEl.style.color = '#fdf2f8';
-      }
-      if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = '#e879f9';
-        this.speedometerEl.style.borderLeftColor = '#e879f9';
-        this.speedometerEl.style.boxShadow = '0 0 36px rgba(232, 121, 249, 0.9), inset 0 0 24px rgba(168, 85, 247, 0.32)';
-        this.speedometerEl.style.transform = 'scale(1.06)';
-      }
-      if (this.speedValueEl) {
-        this.speedValueEl.style.color = '#f5d0fe';
-        this.speedValueEl.style.textShadow = '0 0 28px rgba(236, 72, 153, 1)';
-      }
-    }
-
+    if (!this.wpmBoostTagEl) return;
+    const [label, color] = {
+      1: ['TURBO', '#7dd3fc'],
+      2: ['TWIN NITRO', '#fdba74'],
+      3: ['HYPER OVERDRIVE', '#f0abfc'],
+    }[level] ?? ['TURBO', '#7dd3fc'];
     clearTimeout(this._boostTimeout);
+    this.hudRoot.style.setProperty('--race-boost', color);
+    this.wpmBoostTagEl.textContent = label;
+    this.wpmBoostTagEl.hidden = false;
     this._boostTimeout = setTimeout(() => {
-      if (this.wpmBoxEl) {
-        this.wpmBoxEl.style.borderColor = 'rgba(56, 189, 248, 0.3)';
-        this.wpmBoxEl.style.background = 'rgba(11, 20, 40, 0.88)';
-        this.wpmBoxEl.style.boxShadow = '0 8px 24px rgba(0,0,0,0.42), 0 0 16px rgba(56, 189, 248, 0.14)';
-        this.wpmBoxEl.style.transform = 'translateX(-50%) scale(1)';
-      }
-      if (this.wpmValueEl) {
-        this.wpmValueEl.style.color = 'var(--blue)';
-        this.wpmValueEl.style.textShadow = '0 0 14px rgba(56, 189, 248, 0.65)';
-      }
-      if (this.wpmBoostTagEl) {
-        this.wpmBoostTagEl.style.display = 'none';
-      }
-      if (this.speedometerEl) {
-        this.speedometerEl.style.borderColor = 'rgba(56, 189, 248, 0.34)';
-        this.speedometerEl.style.borderLeftColor = 'var(--blue)';
-        this.speedometerEl.style.boxShadow = '0 12px 32px rgba(0,0,0,0.48), 0 0 18px rgba(56, 189, 248, 0.14)';
-        this.speedometerEl.style.transform = 'scale(1)';
-      }
-      if (this.speedValueEl) {
-        this.speedValueEl.style.color = 'var(--ink)';
-        this.speedValueEl.style.textShadow = '0 0 14px rgba(56, 189, 248, 0.4)';
-      }
+      this.hudRoot.style.removeProperty('--race-boost');
+      this.wpmBoostTagEl.hidden = true;
     }, durationSec * 1000);
   }
 
   flashTypo() {
     if (!this.typingContainerEl) return;
-    this.typingContainerEl.style.borderColor = RED;
-    this.typingContainerEl.style.boxShadow = '0 16px 40px rgba(0,0,0,0.5), 0 0 24px rgba(239, 68, 68, 0.4)';
-    setTimeout(() => {
-      if (this.typingContainerEl) {
-        this.typingContainerEl.style.borderColor = 'rgba(56, 189, 248, 0.35)';
-        this.typingContainerEl.style.boxShadow = '0 16px 40px rgba(0,0,0,0.5), 0 0 24px rgba(56, 189, 248, 0.15)';
-      }
-    }, 120);
+    clearTimeout(this._typoTimeout);
+    this.cursorSpan?.classList.add('race-cursor-error');
+    this.typingTestPage?.showTypo?.();
+    this.typingContainerEl.classList.add('race-typing-error');
+    this._typoTimeout = setTimeout(() => this.typingContainerEl.classList.remove('race-typing-error'), 120);
   }
 
   // -------------------------------------------------------------------------
@@ -1935,15 +1579,13 @@ export class UIController {
     liveWpm = 0,
     accuracy = 100,
     speedKmh = 0,
+    engine = { gear: 1, rpm: 1200 },
+    nitroActive = false,
     elapsedTimeSec = 0,
     wordsTyped = 0,
     totalWords = 60,
     position = 1,
-    finishDistanceM = 0,
     distanceM = 0,
-    totalDistanceM = 1250,
-    cleanWordStreak = 0,
-    boostLevel = 0,
     timeRemainingSec = undefined,
     isEndless = false,
     isTypingTest = false,
@@ -1955,15 +1597,18 @@ export class UIController {
     if (isTypingTest) {
       this.typingTestPage?.updateMetrics({ liveWpm, accuracy, timeRemainingSec });
     }
+    const accClamped = Math.max(0, Math.min(100, accuracy));
     if (this.accuracyValueEl) {
-      this.accuracyValueEl.textContent = `ACCURACY: ${accuracy.toFixed(0)}%`;
+      this.accuracyValueEl.textContent = `${accClamped.toFixed(0)}%`;
     }
+
     if (this.speedValueEl) {
-      this.speedValueEl.textContent = Math.round(speedKmh);
-    }
-    if (this.speedBarEl) {
-      const pct = Math.min(100, (speedKmh / 220.0) * 100);
-      this.speedBarEl.style.width = `${pct}%`;
+      const speed = Math.max(0, Math.round(speedKmh));
+      const fraction = Math.max(0, Math.min(engine.rpm / 9000, 1));
+      this.speedValueEl.textContent = String(speed);
+      this.speedGearEl.textContent = 'M' + engine.gear;
+      this.speedNitroEl.classList.toggle('is-active', nitroActive);
+      this.speedMarkerEl.setAttribute('transform', `rotate(${-35 + 250 * fraction} 110 110)`);
     }
 
     // 1. Timer
@@ -2016,12 +1661,12 @@ export class UIController {
       }
     }
 
-    // 4. Finish Distance (or Distance Traveled in Endless)
-    if (this.finishDistanceValueEl) {
-      const dist = isEndless
-        ? Math.max(0, Math.round(distanceM))
-        : Math.max(0, Math.round(finishDistanceM));
-      this.finishDistanceValueEl.textContent = `${dist} M`;
+
+    if (this.distanceValueEl && !isTypingTest) {
+      const meters = Math.max(0, distanceM);
+      this.distanceValueEl.textContent = meters >= 1000
+        ? `${(meters / 1000).toFixed(2)} km`
+        : `${Math.floor(meters)} m`;
     }
   }
 

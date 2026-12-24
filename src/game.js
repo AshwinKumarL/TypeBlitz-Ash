@@ -12,6 +12,7 @@ import { TypingEngine } from './typingEngine.js';
 import { WPMCalculator } from './wpmCalculator.js';
 import { AudioManager } from './audio.js';
 import { UIController } from './ui.js';
+import { pickRaceMap } from './raceMapRotation.js';
 import { BotManager } from './bots.js';
 import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels } from './carCatalog.js';
 import { createCarReflectionEnvironment } from './carFinish.js';
@@ -132,7 +133,7 @@ export class Game {
 
     if (typeof window !== 'undefined') {
       window.game = this;
-      if (urlParams && (urlParams.has('dev') || urlParams.has('view') || urlParams.has('map'))) {
+      if (urlParams && (urlParams.has('dev') || urlParams.has('view'))) {
         this._initDevMapViewer();
       }
     }
@@ -248,22 +249,20 @@ export class Game {
     this._refreshHomeProgress();
   }
 
-  _nextQueuedMap() {
-    if (!Array.isArray(this._mapQueue)) {
-      this._mapQueue = ['alpine', 'forest', 'nightcity'];
-      this._mapQueueIndex = 0;
+  _pickRandomMap() {
+    let storage;
+    try {
+      storage = globalThis.localStorage;
+    } catch {
+      // In-session selection does not require browser storage.
     }
-    const picked = this._mapQueue[this._mapQueueIndex % this._mapQueue.length];
-    this._mapQueueIndex = (this._mapQueueIndex + 1) % this._mapQueue.length;
+    this._raceMapRotation = pickRaceMap(this._raceMapRotation, storage);
+    const picked = this._raceMapRotation.last;
     this.currentMapId = picked;
     this.world.setMap(picked);
-    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(picked);
+    this.audio?.setMapAmbience?.(picked);
     this.ui.setSelectedMap(picked);
     return picked;
-  }
-
-  _pickRandomMap() {
-    return this._nextQueuedMap();
   }
 
   _loadRecentRaces() {
@@ -1420,19 +1419,17 @@ export class Game {
         });
       }
       const progress = this.typingEngine.getProgress();
+      const speedKmh = this.car.getSpeedKmh();
       this.ui.updateHUD({
         liveWpm: 0,
         accuracy: this.wpmCalc.getAccuracy(),
-        speedKmh: this.car.getSpeedKmh(),
+        speedKmh,
+        engine: this.audio.getEngineOperatingPoint(speedKmh),
         elapsedTimeSec: this.elapsedTimeSec,
         wordsTyped: progress.wordsTyped,
         totalWords: progress.totalWords,
         position: this.remoteRacers.getLiveRank(this.car.position.z),
-        finishDistanceM: Math.max(0, FINISH_LINE_Z - this.car.position.z),
         distanceM: this.car.position.z,
-        totalDistanceM: FINISH_LINE_Z,
-        cleanWordStreak: progress.cleanWordStreak || 0,
-        boostLevel: this.typingEngine.lastBoostLevel || 0,
       });
     } else if (this.state === 'PLAYING') {
       // The timed test clock starts on its first printable keystroke.
@@ -1510,7 +1507,6 @@ export class Game {
 
       // 10. Update HUD Metrics
       const progress = this.typingEngine.getProgress();
-      const finishDistM = Math.max(0, FINISH_LINE_Z - playerZ);
       const timeRemainingSec = this.mode === 'TYPING_TEST'
         ? Math.max(0, this.typingTestDurationSec - this.elapsedTimeSec)
         : undefined;
@@ -1519,15 +1515,13 @@ export class Game {
         liveWpm,
         accuracy,
         speedKmh,
+        engine: this.audio.getEngineOperatingPoint(speedKmh),
+        nitroActive: this.car.boostTimeRemaining > 0,
         elapsedTimeSec: this.elapsedTimeSec,
         wordsTyped: progress.wordsTyped,
         totalWords: progress.totalWords,
         position: rank,
-        finishDistanceM: finishDistM,
         distanceM: playerZ,
-        totalDistanceM: FINISH_LINE_Z,
-        cleanWordStreak: progress.cleanWordStreak || 0,
-        boostLevel: this.typingEngine.lastBoostLevel || 0,
         isEndless: this.mode === 'ENDLESS',
         isTypingTest: this.mode === 'TYPING_TEST',
         timeRemainingSec,

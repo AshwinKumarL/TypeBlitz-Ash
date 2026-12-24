@@ -534,6 +534,19 @@ export class AudioManager {
     }, 380);
   }
 
+  getEngineOperatingPoint(speedKmh) {
+    let targetGear = 1;
+    for (let i = 0; i < this._gearbox.length; i++) {
+      const g = this._gearbox[i];
+      if (speedKmh >= g.minSpeed) {
+        targetGear = g.gear;
+      }
+    }
+    const gear = this._gearbox[targetGear - 1];
+    const ratio = Math.max(0, Math.min(1, (speedKmh - gear.minSpeed) / Math.max(1, gear.maxSpeed - gear.minSpeed)));
+    return { gear: targetGear, rpm: gear.minRpm + ratio * (gear.maxRpm - gear.minRpm) };
+  }
+
   /**
    * updateEngine — update RPM, gear shifting, exhaust pitch and intake roar
    * @param {number} speedKmh 0 - 180 km/h
@@ -557,13 +570,7 @@ export class AudioManager {
     }
 
     // --- 1. Transmission Gear Calculation & Shift Logic ---
-    let targetGear = 1;
-    for (let i = 0; i < this._gearbox.length; i++) {
-      const g = this._gearbox[i];
-      if (speedKmh >= g.minSpeed) {
-        targetGear = g.gear;
-      }
-    }
+    const { gear: targetGear, rpm: baseRpm } = this.getEngineOperatingPoint(speedKmh);
 
     // Detect Upshift / Downshift
     if (targetGear !== this._currentGear) {
@@ -576,12 +583,7 @@ export class AudioManager {
     }
 
     // --- 2. Calculate Virtual RPM ---
-    const activeGear = this._gearbox[this._currentGear - 1] || this._gearbox[0];
-    const gearSpan = Math.max(1, activeGear.maxSpeed - activeGear.minSpeed);
-    const speedRatio = Math.max(0, Math.min(1.0, (speedKmh - activeGear.minSpeed) / gearSpan));
-
-    // Base RPM in gear
-    let rpm = activeGear.minRpm + speedRatio * (activeGear.maxRpm - activeGear.minRpm);
+    let rpm = baseRpm;
 
     // Add active typing throttle boost (+800 RPM while actively typing)
     if (this._shiftThrottleCut > 0) {

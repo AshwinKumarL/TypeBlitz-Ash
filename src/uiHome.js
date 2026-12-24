@@ -1130,12 +1130,13 @@ export function buildHomeOverlay({
   // 3. Player Progress & Recent Races Section (Real Data Only)
   // -------------------------------------------------------------------------
   progressSection = el('section', { id: 'stats-section', className: 'tb-progress' });
+  const progressSignIn = el('button', { className: 'tb-progress-signin', textContent: 'Sign in / Save stats', onclick: () => onOpenAuth?.() });
   const statsHeader = el('div', { className: 'tb-progress-heading' }, [
     el('div', {}, [
       el('div', { className: 'tb-progress-kicker', textContent: 'DRIVER DASHBOARD' }),
       el('h2', { textContent: 'YOUR PROGRESS' })
     ]),
-    el('button', { className: 'tb-progress-signin', textContent: 'Sign in / Save stats', onclick: () => onOpenAuth?.() })
+    progressSignIn
   ]);
   const statsGrid = el('div', { className: 'tb-progress-stats' });
   const makeStatCard = (label, value, accent, index) => {
@@ -1239,6 +1240,7 @@ export function buildHomeOverlay({
   overlay.appendChild(bodyContainer);
 
   const updateProgress = ({ user = null, recentRaces = [] } = {}) => {
+    progressSignIn.hidden = Boolean(user);
     const accountRaces = user?.stats?.races ?? 0;
     const accountWins = user?.stats?.wins ?? 0;
     const accountBestWpm = user?.stats?.bestWpm ?? 0;

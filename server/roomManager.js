@@ -6,14 +6,15 @@ import {
   QUEUE_WAIT_SECONDS,
   generateRandomPassage,
 } from '../shared/raceConfig.js';
-import { makePassage } from '../shared/passageLibrary.js';
-import { createSimulatedRacer, stepSimulatedRacer } from './botSimulator.js';
+import { makePassage, makeQuickMatchPassage } from '../shared/passageLibrary.js';
+import { createSimulatedRacer, stepSimulatedRacer, updateHumanTypingPace } from './botSimulator.js';
 
 const TICK_MS = 50; // 20 Hz server tick
 const MAX_CHARS_PER_SEC = 28; // ~336 WPM ceiling
 const MAX_PLAUSIBLE_SPEED_MS = 65.0; // ~234 km/h
 const DEFAULT_RECONNECT_GRACE_MS = 20000;
 const DEFAULT_RACE_TIMEOUT_SEC = 360;
+const QUICK_MATCH_TIMEOUT_SEC = 60;
 
 export class RoomManager {
   constructor({
@@ -39,6 +40,10 @@ export class RoomManager {
     this.reconnectGrants = new Map(); // token -> { roomId, racerId, expiresAt }
     this.mapQueue = ['alpine', 'forest', 'nightcity'];
     this.mapQueueIndex = 0;
+  }
+
+  _raceTimeLimit(room) {
+    return room.privateCode ? this.raceTimeoutSec : Math.min(QUICK_MATCH_TIMEOUT_SEC, this.raceTimeoutSec);
   }
 
   _nextQueuedMap() {
@@ -150,7 +155,9 @@ export class RoomManager {
         raceId: crypto.randomUUID(),
         status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
         mapId: this.mapQueue[this.mapQueueIndex % this.mapQueue.length],
-        passage: makePassage({ difficulty: 'balanced', targetWords: 85 }),
+        passage: roomAction === 'create'
+          ? makePassage({ difficulty: 'balanced', targetWords: 85 })
+          : makeQuickMatchPassage(),
         racers: [],
         queueRemaining: this.queueWaitSeconds,
         currentCountdown: 3,
@@ -341,30 +348,16 @@ export class RoomManager {
       lastTickMs = now;
       const elapsedSec = (now - room.raceStartMs) / 1000;
 
-      // Active non-simulated humans (either connected or within 20s grace window)
       const humanSlots = room.racers.filter(r => !r.isSimulated);
-      const connectedHumans = humanSlots.filter(r => r.ws);
-      let refHuman = null;
-      for (const h of connectedHumans) {
-        if (!refHuman || h.z > refHuman.z) refHuman = h;
-      }
+      const connectedHumans = humanSlots.filter(r => r.ws && !r.finished);
+      for (const human of connectedHumans) updateHumanTypingPace(human, dt);
+      const refHuman = connectedHumans.reduce((leader, human) =>
+        !leader || human.charIndex > leader.charIndex ? human : leader, null);
 
       for (const r of room.racers) {
         if (r.isSimulated) {
-          if (!r.finished) {
-            const botIndex = room.racers.indexOf(r);
-            const chars = Math.floor(elapsedSec * (40 + (botIndex * 13) % 31) * 5 / 60);
-            r.charIndex = Math.min(room.passage.length, chars);
-            r.wpm = 40 + (botIndex * 13) % 31;
-            r.z = (r.charIndex / room.passage.length) * FINISH_LINE_Z;
-            r.speed = r.wpm / 3.6;
-            if (r.charIndex === room.passage.length) {
-              r.finished = true;
-              r.finishTime = elapsedSec;
-            }
-          }
+          stepSimulatedRacer(r, dt, elapsedSec, refHuman, room.passage.length);
         } else if (!r.ws && !r.finished) {
-          // Coast gently while awaiting reconnect during 20s grace window
           r.speed = Math.max(0, r.speed - 5.0 * dt);
           r.z += r.speed * dt;
         }
@@ -378,8 +371,9 @@ export class RoomManager {
 
       const allHumansFinished =
         humanSlots.length === 0 || humanSlots.every(h => h.finished);
-      if (allHumansFinished || elapsedSec >= this.raceTimeoutSec) {
-        const reason = elapsedSec >= this.raceTimeoutSec ? 'timeout' : 'completed';
+      const timedOut = elapsedSec >= this._raceTimeLimit(room);
+      if (allHumansFinished || timedOut) {
+        const reason = allHumansFinished ? 'completed' : 'timeout';
         this._finishRoom(room, elapsedSec, reason).catch((err) => {
           console.error('[RoomManager] Failed finishing room:', err.message);
         });
@@ -494,7 +488,7 @@ export class RoomManager {
       if (a.finished && b.finished) return (a.finishTime || 999) - (b.finishTime || 999);
       if (a.finished) return -1;
       if (b.finished) return 1;
-      return b.z - a.z;
+      return (b.charIndex || 0) - (a.charIndex || 0) || b.z - a.z;
     });
 
     const standings = sorted.map((r, idx) => ({

@@ -1,3 +1,4 @@
+import { adaptiveBotTarget } from '../shared/adaptiveBotPace.js';
 import {
   CAR_SUMMARY_LIST,
   FINISH_LINE_Z,
@@ -73,105 +74,79 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
 }
 
 /**
- * Steps a simulated racer forward by dt seconds.
+ * Estimate recent typing pace from server-validated character counts.
+ * Sampling over half a second absorbs network packet bursts.
  */
-export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman) {
-  if (racer.finished) {
-    racer.speed = Math.max(0, racer.speed - 7.0 * dt);
-    racer.isBoosting = false;
-    racer.isStumbling = false;
-    racer.z += racer.speed * dt;
-    return;
-  }
+export function updateHumanTypingPace(racer, dt) {
+  racer.paceSampleSeconds = (racer.paceSampleSeconds || 0) + dt;
+  if (racer.paceSampleSeconds < 0.5) return;
+  const delta = Math.max(0, racer.charIndex - (racer.paceSampleIndex || 0));
+  const sample = clamp(delta / racer.paceSampleSeconds, 0, 28);
+  const alpha = 1 - Math.exp(-racer.paceSampleSeconds / 1.25);
+  racer.typingPace = (racer.typingPace || 0) + alpha * (sample - (racer.typingPace || 0));
+  racer.paceSampleIndex = racer.charIndex;
+  racer.paceSampleSeconds = 0;
+}
 
-  const wave = Math.sin(elapsedSec * racer.variationFreq + racer.variationPhase) * racer.variationAmp;
+/**
+ * Advance a bot using the leader's recent validated typing pace. Position and
+ * finish are derived from passage characters, as they are for human racers.
+ */
+export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passageLength) {
+  if (!Number.isFinite(dt) || dt <= 0 || !Number.isSafeInteger(passageLength) || passageLength <= 0) return;
+  if (racer.finished) { racer.speed = 0; racer.isBoosting = false; racer.isStumbling = false; return; }
+  racer.typedProgress ??= racer.charIndex || 0;
+  racer.typingRate ??= 0;
+  racer.skillMultiplier ??= randFloat(0.88, 1.12);
+  const wave = Math.sin(elapsedSec * (racer.variationFreq || 0.8) + (racer.variationPhase || 0));
 
-  // 1. Occasional typing mistake stumble
   if (racer.isStumbling) {
     racer.stumbleTimeRemaining -= dt;
-    if (racer.stumbleTimeRemaining <= 0) {
-      racer.isStumbling = false;
-      racer.stumbleTimeRemaining = 0;
-    }
+    if (racer.stumbleTimeRemaining <= 0) racer.isStumbling = false;
   } else {
-    racer.mistakeCooldown -= dt;
-    if (racer.mistakeCooldown <= 0 && elapsedSec > 3.0) {
+    racer.mistakeCooldown = (racer.mistakeCooldown ?? 12) - dt;
+    if (racer.mistakeCooldown <= 0 && elapsedSec > 3) {
       racer.isStumbling = true;
       racer.stumbleTimeRemaining = randFloat(1.3, 2.0);
-      racer.mistakeCooldown = randFloat(10.0, 21.0);
-      racer.speed = Math.max(racer.minFloorSpeed * 0.65, racer.speed - randFloat(3.8, 5.0));
-      if (racer.isBoosting) {
-        racer.isBoosting = false;
-        racer.boostTimeRemaining = 0;
-      }
+      racer.mistakeCooldown = randFloat(10, 21);
+      racer.isBoosting = false;
     }
   }
-
-  // 2. Autonomous Nitro Boost
   if (racer.isBoosting) {
     racer.boostTimeRemaining -= dt;
     if (racer.boostTimeRemaining <= 0) {
       racer.isBoosting = false;
-      racer.boostCooldown = randFloat(9.0, 18.0);
+      racer.boostCooldown = randFloat(9, 18);
     }
   } else {
-    racer.boostCooldown -= dt;
-    if (!racer.isStumbling && racer.boostCooldown <= 0 && elapsedSec > 3.0) {
+    racer.boostCooldown = (racer.boostCooldown ?? 12) - dt;
+    if (!racer.isStumbling && racer.boostCooldown <= 0 && elapsedSec > 3) {
       racer.isBoosting = true;
-      racer.boostTimeRemaining = randFloat(2.0, 3.2);
+      racer.boostTimeRemaining = randFloat(2, 3.2);
     }
   }
 
-  // 3. Adaptive Target Speed with Honest Floor
-  const refSpeed = referenceHuman ? referenceHuman.speed : 0;
-  const refZ = referenceHuman ? referenceHuman.z : 0;
-  const refWpm = referenceHuman ? referenceHuman.wpm : 0;
-
-  if (refSpeed > 1.0) {
-    const gapZ = racer.z - refZ;
-    const errorZ = gapZ - (racer.leadOffset + wave);
-    let adaptiveSpeed = refSpeed;
-
-    if (errorZ > 0) {
-      const braking = clamp(errorZ * 1.4, 0, refSpeed * 0.35);
-      adaptiveSpeed = Math.max(racer.minFloorSpeed, refSpeed - braking);
-    } else {
-      const catchup = clamp(-errorZ * 1.9, 0, 9.0);
-      adaptiveSpeed = Math.max(racer.minFloorSpeed, refSpeed + catchup);
-    }
-
-    if (refZ > FINISH_LINE_Z - 160) {
-      if (refWpm > 35 || refSpeed > 18.0) {
-        adaptiveSpeed = Math.max(racer.minFloorSpeed, adaptiveSpeed * 0.84);
-      } else {
-        adaptiveSpeed = Math.max(racer.baseSpeed, adaptiveSpeed);
-      }
-    }
-    racer.targetSpeed = adaptiveSpeed;
-  } else {
-    racer.targetSpeed = racer.baseSpeed;
-  }
-
-  if (racer.isStumbling) {
-    racer.targetSpeed = Math.max(racer.minFloorSpeed * 0.70, racer.targetSpeed * 0.72);
-  }
-  if (racer.isBoosting && !racer.isStumbling) {
-    const inFinishStretch = refZ > FINISH_LINE_Z - 160 && (refWpm > 35 || refSpeed > 18.0);
-    racer.targetSpeed += inFinishStretch ? 2.0 : 6.2;
-  }
-
-  if (racer.speed < racer.targetSpeed) {
-    racer.speed = Math.min(racer.targetSpeed, racer.speed + racer.acceleration * dt);
-  } else if (racer.speed > racer.targetSpeed) {
-    racer.speed = Math.max(racer.targetSpeed, racer.speed - 8.0 * dt);
-  }
-
-  racer.z += racer.speed * dt;
-  // Derive realistic WPM readout from current speed (~3.6 km/h per 0.78 WPM approx)
-  racer.wpm = Math.max(0, Math.round((racer.speed * 3.6) * 0.76));
-
-  if (!racer.finished && racer.z >= FINISH_LINE_Z) {
+  const pace = Math.max(0, referenceHuman?.typingPace || 0);
+  const humanChars = referenceHuman?.charIndex || 0;
+  // A small, varying desired lead keeps opponents close without locking
+  // them to the player. Catch-up is bounded by the human's current pace.
+  let target = adaptiveBotTarget({ pace, leaderProgress: humanChars, botProgress: racer.typedProgress,
+    leadOffset: racer.leadOffset || 0, wave, skillMultiplier: racer.skillMultiplier });
+  if (racer.isStumbling) target *= 0.72;
+  if (racer.isBoosting && !racer.isStumbling) target *= 1.18;
+  target = Math.min(28, target);
+  const rate = racer.typingRate;
+  racer.typingRate = target > rate
+    ? Math.min(target, rate + Math.max(1.5, rate * 1.5) * dt)
+    : Math.max(target, rate - Math.max(2, rate * 2) * dt);
+  racer.typedProgress = Math.min(passageLength, racer.typedProgress + racer.typingRate * dt);
+  racer.charIndex = Math.floor(racer.typedProgress);
+  racer.z = (racer.typedProgress / passageLength) * FINISH_LINE_Z;
+  racer.speed = Math.min(65, racer.typingRate * FINISH_LINE_Z / passageLength);
+  racer.wpm = Math.round(racer.typingRate * 12);
+  if (racer.charIndex >= passageLength) {
     racer.finished = true;
     racer.finishTime = elapsedSec;
+    racer.speed = 0;
   }
 }

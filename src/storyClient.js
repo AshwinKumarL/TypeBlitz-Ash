@@ -1,18 +1,26 @@
-import { STORY_VERSION, storySegment, validCheckpoint, upgradeCheckpoint } from '../shared/meridianStory.js';
+import { STORY_VERSION, storySegment, upgradeCheckpoint } from '../shared/meridianStory.js';
+import { isStoryId, validStoryCheckpoint, storySegmentFor } from '../shared/storyCatalog.js';
+import { openStorySelector } from './storySelector.js';
 
 export const freshCheckpoint = () => ({ version: STORY_VERSION, segment: 0, charIndex: 0, elapsedMs: 0, correctChars: 0, attempts: 0, wordsCompleted: 0 });
 export class StoryClient {
-  constructor(network) { this.network = network; this.revision = 0; this.pending = null; this.busy = false; this.blocked = false; this.readyKey = null; this.loading = null; this.resetting = false; this.flushPromise = null; this.offline = false; this.reconnecting = false; this.lastRetry = 0; }
-  key() { return 'ttd_meridian_' + (this.network.user?.id || 'guest'); }
+  constructor(network, storyId = 'meridian', registry = new Map()) { this.network = network; this.storyId = storyId; this.registry = registry; registry.set(storyId, this); this.revision = 0; this.pending = null; this.busy = false; this.blocked = false; this.readyKey = null; this.loading = null; this.resetting = false; this.flushPromise = null; this.offline = false; this.reconnecting = false; this.lastRetry = 0; }
+  forStory(id) {
+    if (!isStoryId(id)) throw new Error('Unknown story.');
+    return this.registry.get(id) || new StoryClient(this.network, id, this.registry);
+  }
+  valid(value) { return validStoryCheckpoint(this.storyId, value); }
+  key() { return (this.storyId === 'meridian' ? 'ttd_meridian_' : 'ttd_story_' + this.storyId + '_') + (this.network.user?.id || 'guest'); }
   local() {
     try { const local = JSON.parse(localStorage.getItem(this.key()) || 'null');
-      if (local?.checkpoint) local.checkpoint = upgradeCheckpoint(local.checkpoint);
+      if (local?.checkpoint && this.storyId === 'meridian') local.checkpoint = upgradeCheckpoint(local.checkpoint);
       return local; } catch { return null; }
   }
   async request(path, options = {}) {
     const unavailable = () => Object.assign(new Error('Story cloud service is unavailable. Please try again later.'), { code: 'STORY_UNAVAILABLE' });
     let response;
     try {
+      if (path === '/api/story/progress' && this.storyId !== 'meridian') path = '/api/story/collections/' + encodeURIComponent(this.storyId) + '/progress';
       response = await fetch(path, { ...options, headers: {
         'Content-Type': 'application/json', ...(this.network.token ? { Authorization: 'Bearer ' + this.network.token } : {})
       } });
@@ -37,14 +45,14 @@ export class StoryClient {
   async loadForKey(key) {
     this.blocked = false;
     const local = this.local();
-    if (!this.network.user) { this.readyKey = key; return { checkpoint: validCheckpoint(local?.checkpoint) ? local.checkpoint : freshCheckpoint() }; }
+    if (!this.network.user) { this.readyKey = key; return { checkpoint: this.valid(local?.checkpoint) ? local.checkpoint : freshCheckpoint() }; }
     let remote;
     try { remote = await this.request('/api/story/progress'); } catch (error) {
       if (error.code !== 'STORY_UNAVAILABLE' || this.key() !== key) throw error;
       this.revision = Number.isSafeInteger(local?.revision) && local.revision >= 0 ? local.revision : 0;
       this.readyKey = key; this.blocked = true; this.offline = true;
       window.dispatchEvent(new CustomEvent('story-sync-offline'));
-      return { checkpoint: validCheckpoint(local?.checkpoint) ? local.checkpoint : freshCheckpoint(), localOnly: true };
+      return { checkpoint: this.valid(local?.checkpoint) ? local.checkpoint : freshCheckpoint(), localOnly: true };
     }
     this.offline = false;
     if (this.key() !== key) throw new Error('Account changed. Please try again.');
@@ -54,19 +62,19 @@ export class StoryClient {
       try { localStorage.setItem(this.key() + '_conflict_backup', JSON.stringify(local)); } catch {}
       window.dispatchEvent(new CustomEvent('story-sync-conflict'));
     }
-    if (local?.pending && local.revision === this.revision && validCheckpoint(local.checkpoint)) {
+    if (local?.pending && local.revision === this.revision && this.valid(local.checkpoint)) {
       this.save(local.checkpoint);
       return { checkpoint: local.checkpoint };
     }
-    const checkpoint = upgradeCheckpoint(remote.progress?.checkpoint);
-    const resolved = validCheckpoint(checkpoint) ? checkpoint : freshCheckpoint();
+    const checkpoint = this.storyId === 'meridian' ? upgradeCheckpoint(remote.progress?.checkpoint) : remote.progress?.checkpoint;
+    const resolved = this.valid(checkpoint) ? checkpoint : freshCheckpoint();
     try { localStorage.setItem(key, JSON.stringify({ checkpoint: resolved, revision: this.revision, pending: false })); } catch {}
     return { checkpoint: resolved };
   }
   cachedCheckpoint() {
     if (this.network.user && this.readyKey !== this.key()) return null;
     const checkpoint = this.local()?.checkpoint;
-    return validCheckpoint(checkpoint) ? checkpoint : (this.readyKey === this.key() || !this.network.user ? freshCheckpoint() : null);
+    return this.valid(checkpoint) ? checkpoint : (this.readyKey === this.key() || !this.network.user ? freshCheckpoint() : null);
   }
   async reset() {
     if (this.resetting) throw new Error('Reset already in progress.');
@@ -91,7 +99,7 @@ export class StoryClient {
     } finally { this.resetting = false; }
   }
   save(checkpoint) {
-    if (this.resetting || !validCheckpoint(checkpoint)) return;
+    if (this.resetting || !this.valid(checkpoint)) return;
     const signedIn = Boolean(this.network.user);
     try { localStorage.setItem(this.key(), JSON.stringify({ checkpoint, revision: this.revision, pending: signedIn })); } catch {}
     if (!signedIn) return;
@@ -107,7 +115,7 @@ export class StoryClient {
       const remote = await this.request('/api/story/progress');
       if (this.key() !== key || this.resetting) return;
       const local = this.local();
-      if (!local?.pending || !validCheckpoint(local.checkpoint)) return;
+      if (!local?.pending || !this.valid(local.checkpoint)) return;
       if ((remote.progress?.revision || 0) !== local.revision) {
         this.offline = false;
         try { localStorage.setItem(key + '_conflict_backup', JSON.stringify(local)); } catch {}
@@ -158,29 +166,5 @@ export class StoryClient {
   }
 }
 
-export function openStoryMenu(client, onStory) {
-  const cached = client.cachedCheckpoint();
-  if (cached) { onStory(cached); return; }
-  const dialog = document.createElement('dialog');
-  dialog.className = 'race-settings tb-story-dialog';
-  dialog.innerHTML = `<form method="dialog">
-    <header><h2>The Meridian Run</h2><button aria-label="Close">×</button></header>
-    <p>A racing mystery across impossible roads. Your place is saved as you type.</p>
-    <button type="button" data-story>Continue story</button>
-    <p data-status role="status"></p>
-  </form>`;
-  const status = dialog.querySelector('[data-status]');
-  const run = async (button, action) => {
-    button.disabled = true; status.textContent = 'Loading…';
-    try { await action(); } catch (e) { status.textContent = e.message || 'Connection unavailable. Please try again.'; }
-    finally { button.disabled = false; }
-  };
-  dialog.querySelector('[data-story]').onclick = e => run(e.currentTarget, async () => {
-    const { checkpoint } = await client.load();
-    dialog.close(); onStory(checkpoint);
-  });
-  dialog.onclose = () => dialog.remove();
-  document.body.appendChild(dialog); dialog.showModal();
-  dialog.querySelector('[data-story]').click();
-}
-export { storySegment };
+export function openStoryMenu(client, onStory) { openStorySelector(client, onStory); }
+export { storySegment, storySegmentFor };

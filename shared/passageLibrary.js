@@ -67,3 +67,14 @@ export function makePassage({ difficulty = 'balanced', targetWords = 85, random 
   }
   return normalizePassage(selected.join(' '));
 }
+
+// Short, connected passages for the public online queue.
+const QUICK_PASSAGES = [
+  'The sun rose over the quiet road. A red car waited near the gate. The driver checked the mirror. A green light flashed just ahead.',
+  'Rain fell on the empty track. The team packed its tools. A warm breeze crossed the field. The wheels rolled over the old stone bridge.',
+  'A bright moon lit the bay. The radio played a soft tune. The mechanic opened the door. The car moved toward the quiet coast road.',
+  'Wind moved through the trees. A blue car reached the hill. The driver slowed at the bend. The road led back to the small town.'
+];
+export function makeQuickMatchPassage(random = Math.random) {
+  return normalizePassage(QUICK_PASSAGES[Math.min(QUICK_PASSAGES.length - 1, Math.floor(random() * QUICK_PASSAGES.length))]);
+}

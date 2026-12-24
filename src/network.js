@@ -7,7 +7,10 @@ const STORAGE_TOKEN_KEY = 'ttd_auth_token';
 const STORAGE_REFRESH_TOKEN_KEY = 'ttd_auth_refresh_token';
 const STORAGE_GUEST_KEY = 'ttd_guest_name';
 const STORAGE_CLIENT_ID_KEY = 'ttd_client_id';
-const QUEUE_ACK_TIMEOUT_MS = 6000;
+const QUEUE_ACK_TIMEOUT_MS = 15000;
+// A sleeping Render instance can take substantially longer to open a socket.
+const QUEUE_CONNECT_TIMEOUT_MS = 90000;
+const SOCKET_HANDSHAKE_TIMEOUT_MS = 20000;
 
 function getOrCreateClientId() {
   if (typeof localStorage === 'undefined') return `node-${Math.random().toString(36).slice(2, 10)}`;
@@ -26,8 +29,12 @@ export class NetworkClient {
     this.ws = null;
     this.connected = false;
     this.reconnectTimer = null;
+    this.socketHandshakeTimer = null;
+    this.reconnectAttempts = 0;
     this.pingTimer = null;
     this.queueAckTimer = null;
+    this.queueJoinInFlight = null;
+    this.queueJoinDeadline = 0;
 
     this.clientId = getOrCreateClientId();
     this.token = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_TOKEN_KEY) : null;
@@ -271,7 +278,15 @@ export class NetworkClient {
       return;
     }
 
+    const socket = this.ws;
+    this.socketHandshakeTimer = setTimeout(() => {
+      if (this.ws === socket && socket.readyState === WebSocket.CONNECTING) socket.close();
+    }, SOCKET_HANDSHAKE_TIMEOUT_MS);
     this.ws.onopen = () => {
+      if (this.ws !== socket) return;
+      clearTimeout(this.socketHandshakeTimer);
+      this.socketHandshakeTimer = null;
+      this.reconnectAttempts = 0;
       this.connected = true;
       if (this.onConnectionChange) this.onConnectionChange(true);
       this._startPing();
@@ -279,9 +294,7 @@ export class NetworkClient {
 
       // Flush buffered queue join or attempt room restoration
       if (this.pendingJoinPayload) {
-        const payload = this.pendingJoinPayload;
-        this.pendingJoinPayload = null;
-        this._send(payload);
+        this._sendPendingJoin();
       } else if (this.activeSession) {
         this._send({
           type: 'REJOIN_ROOM',
@@ -371,6 +384,14 @@ export class NetworkClient {
     };
 
     this.ws.onclose = () => {
+      if (this.ws !== socket) return;
+      clearTimeout(this.socketHandshakeTimer);
+      this.socketHandshakeTimer = null;
+      if (this.queueJoinInFlight) {
+        this.pendingJoinPayload = this.queueJoinInFlight;
+        this.queueJoinInFlight = null;
+        this._armQueueConnectTimeout();
+      }
       this.connected = false;
       this._stopPing();
       if (this.onConnectionChange) this.onConnectionChange(false);
@@ -383,10 +404,37 @@ export class NetworkClient {
   }
 
   _clearQueueAckTimer() {
-    if (this.queueAckTimer) {
-      clearTimeout(this.queueAckTimer);
+    if (this.queueAckTimer) clearTimeout(this.queueAckTimer);
+    this.queueAckTimer = null;
+    this.queueJoinInFlight = null;
+    this.queueJoinDeadline = 0;
+  }
+
+  _armQueueConnectTimeout() {
+    if (this.queueAckTimer) clearTimeout(this.queueAckTimer);
+    this.queueAckTimer = setTimeout(() => {
       this.queueAckTimer = null;
-    }
+      this.pendingJoinPayload = null;
+      this.queueJoinInFlight = null;
+      this.queueJoinDeadline = 0;
+      this.onQueueError?.('Could not connect to matchmaking. Please retry.');
+    }, Math.max(1, this.queueJoinDeadline - Date.now()));
+  }
+
+  _sendPendingJoin() {
+    const payload = this.pendingJoinPayload;
+    if (!payload || !this._send(payload)) return false;
+    this.pendingJoinPayload = null;
+    this.queueJoinInFlight = payload;
+    if (this.queueAckTimer) clearTimeout(this.queueAckTimer);
+    this.queueAckTimer = setTimeout(() => {
+      this.queueAckTimer = null;
+      this.queueJoinInFlight = null;
+      this.queueJoinDeadline = 0;
+      this._send({ type: 'LEAVE_QUEUE' });
+      this.onQueueError?.('Matchmaking did not respond. Please retry.');
+    }, QUEUE_ACK_TIMEOUT_MS);
+    return true;
   }
 
   _startPing() {
@@ -408,7 +456,7 @@ export class NetworkClient {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, 1500);
+    }, Math.min(1500 * 2 ** Math.min(this.reconnectAttempts++, 4), 15000));
   }
 
   _send(payload) {
@@ -434,20 +482,11 @@ export class NetworkClient {
 
     this.activeSession = null;
     this._clearQueueAckTimer();
-    this.queueAckTimer = setTimeout(() => {
-      this.queueAckTimer = null;
-      this.pendingJoinPayload = null;
-      if (this.onQueueError) {
-        this.onQueueError('Matchmaking connection timed out. Please retry.');
-      }
-    }, QUEUE_ACK_TIMEOUT_MS);
-
+    this.pendingJoinPayload = payload;
+    this.queueJoinDeadline = Date.now() + QUEUE_CONNECT_TIMEOUT_MS;
+    this._armQueueConnectTimeout();
     this.connect();
-    if (!this._send(payload)) {
-      this.pendingJoinPayload = payload;
-    } else {
-      this.pendingJoinPayload = null;
-    }
+    this._sendPendingJoin();
   }
 
   startPrivateRoom() {

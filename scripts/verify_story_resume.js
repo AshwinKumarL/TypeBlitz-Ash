@@ -32,3 +32,33 @@ network.user=null;
 await client.reset();
 assert.equal(client.cachedCheckpoint().charIndex,0);
 console.log('Story resume and reset checks passed');
+
+// Static-host fallbacks and unavailable APIs must never expose raw HTML or erase progress.
+const realFetch = globalThis.fetch;
+const notices = [];
+window.dispatchEvent = event => notices.push(event.type);
+globalThis.CustomEvent = class { constructor(type) { this.type = type; } };
+network.user = { id: 'offline-test' };
+globalThis.fetch = async () => new Response('<!DOCTYPE html><html>fallback</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+const offline = new StoryClient(network);
+const fallback = await offline.load();
+assert.equal(fallback.localOnly, true);
+assert.equal(offline.blocked, true);
+assert.ok(notices.includes('story-sync-offline'));
+offline.save({ ...freshCheckpoint(), charIndex: 9 });
+assert.equal(offline.local().checkpoint.charIndex, 9);
+assert.equal(offline.local().pending, true);
+await new Promise(resolve => setTimeout(resolve, 0));
+globalThis.fetch = async (_url, options) => options.method === 'PUT'
+  ? Response.json({ progress: { checkpoint: JSON.parse(options.body).checkpoint, revision: 1 } })
+  : Response.json({ progress: null });
+offline.lastRetry = 0;
+await offline.retrySync();
+await offline.flushPromise;
+assert.equal(offline.blocked, false);
+assert.equal(offline.local().checkpoint.charIndex, 9);
+assert.equal(offline.local().pending, false);
+globalThis.fetch = async () => new Response('<html>unauthorized</html>', { status: 401 });
+await assert.rejects(() => new StoryClient(network).load(), error => error.status === 401);
+globalThis.fetch = realFetch;
+console.log('Story HTML fallback and recovery checks passed');

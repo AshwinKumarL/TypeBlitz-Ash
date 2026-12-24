@@ -236,6 +236,9 @@ export function createAppServer({
     }
   });
 
+  // API misses must never fall through to the SPA HTML response.
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not found.' }));
+
   // Serve static assets from public folder
   const publicDir = path.join(process.cwd(), 'public');
   if (fs.existsSync(publicDir)) {

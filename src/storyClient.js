@@ -2,7 +2,7 @@ import { STORY_VERSION, storySegment, validCheckpoint, upgradeCheckpoint } from 
 
 export const freshCheckpoint = () => ({ version: STORY_VERSION, segment: 0, charIndex: 0, elapsedMs: 0, correctChars: 0, attempts: 0, wordsCompleted: 0 });
 export class StoryClient {
-  constructor(network) { this.network = network; this.revision = 0; this.pending = null; this.busy = false; this.blocked = false; this.readyKey = null; this.loading = null; this.resetting = false; this.flushPromise = null; }
+  constructor(network) { this.network = network; this.revision = 0; this.pending = null; this.busy = false; this.blocked = false; this.readyKey = null; this.loading = null; this.resetting = false; this.flushPromise = null; this.offline = false; this.reconnecting = false; this.lastRetry = 0; }
   key() { return 'ttd_meridian_' + (this.network.user?.id || 'guest'); }
   local() {
     try { const local = JSON.parse(localStorage.getItem(this.key()) || 'null');
@@ -10,11 +10,21 @@ export class StoryClient {
       return local; } catch { return null; }
   }
   async request(path, options = {}) {
-    const response = await fetch(path, { ...options, headers: {
-      'Content-Type': 'application/json', ...(this.network.token ? { Authorization: 'Bearer ' + this.network.token } : {})
-    } });
-    const data = await response.json();
-    if (!response.ok) throw Object.assign(new Error(data.error || 'Story service unavailable.'), { status: response.status });
+    const unavailable = () => Object.assign(new Error('Story cloud service is unavailable. Please try again later.'), { code: 'STORY_UNAVAILABLE' });
+    let response;
+    try {
+      response = await fetch(path, { ...options, headers: {
+        'Content-Type': 'application/json', ...(this.network.token ? { Authorization: 'Bearer ' + this.network.token } : {})
+      } });
+    } catch { throw unavailable(); }
+    let data;
+    try { data = JSON.parse(await response.text()); } catch {
+      if (response.status === 401 || response.status === 403) throw Object.assign(new Error('Please sign in again to sync your story.'), { status: response.status });
+      throw unavailable();
+    }
+    if (response.status === 404 || response.status === 405 || response.status >= 500) throw unavailable();
+    if (!response.ok) throw Object.assign(new Error(data?.error || 'Story service unavailable.'), { status: response.status });
+    if (!data || typeof data !== 'object') throw unavailable();
     return data;
   }
   async load() {
@@ -28,7 +38,15 @@ export class StoryClient {
     this.blocked = false;
     const local = this.local();
     if (!this.network.user) { this.readyKey = key; return { checkpoint: validCheckpoint(local?.checkpoint) ? local.checkpoint : freshCheckpoint() }; }
-    const remote = await this.request('/api/story/progress');
+    let remote;
+    try { remote = await this.request('/api/story/progress'); } catch (error) {
+      if (error.code !== 'STORY_UNAVAILABLE' || this.key() !== key) throw error;
+      this.revision = Number.isSafeInteger(local?.revision) && local.revision >= 0 ? local.revision : 0;
+      this.readyKey = key; this.blocked = true; this.offline = true;
+      window.dispatchEvent(new CustomEvent('story-sync-offline'));
+      return { checkpoint: validCheckpoint(local?.checkpoint) ? local.checkpoint : freshCheckpoint(), localOnly: true };
+    }
+    this.offline = false;
     if (this.key() !== key) throw new Error('Account changed. Please try again.');
     this.revision = remote.progress?.revision || 0;
     this.readyKey = key;
@@ -68,7 +86,7 @@ export class StoryClient {
         revision = result.progress.revision;
       }
       if (this.key() !== key) throw new Error('Account changed. Please try again.');
-      this.pending = null; this.revision = revision; this.blocked = false; this.readyKey = key;
+      this.pending = null; this.revision = revision; this.blocked = false; this.offline = false; this.readyKey = key;
       try { localStorage.setItem(key, JSON.stringify({ checkpoint, revision, pending: false })); localStorage.removeItem(key + '_conflict_backup'); } catch {}
     } finally { this.resetting = false; }
   }
@@ -76,9 +94,31 @@ export class StoryClient {
     if (this.resetting || !validCheckpoint(checkpoint)) return;
     const signedIn = Boolean(this.network.user);
     try { localStorage.setItem(this.key(), JSON.stringify({ checkpoint, revision: this.revision, pending: signedIn })); } catch {}
-    if (!signedIn || this.blocked) return;
+    if (!signedIn) return;
+    if (this.blocked) { if (this.offline) void this.retrySync(); return; }
     this.pending = { ...checkpoint };
     if (!this.busy) this.flushPromise = this.flush();
+  }
+  async retrySync() {
+    const key = this.key();
+    if (!this.offline || this.reconnecting || Date.now() - this.lastRetry < 15000) return;
+    this.reconnecting = true; this.lastRetry = Date.now();
+    try {
+      const remote = await this.request('/api/story/progress');
+      if (this.key() !== key || this.resetting) return;
+      const local = this.local();
+      if (!local?.pending || !validCheckpoint(local.checkpoint)) return;
+      if ((remote.progress?.revision || 0) !== local.revision) {
+        this.offline = false;
+        try { localStorage.setItem(key + '_conflict_backup', JSON.stringify(local)); } catch {}
+        window.dispatchEvent(new CustomEvent('story-sync-conflict'));
+        return;
+      }
+      this.revision = local.revision; this.blocked = false; this.offline = false;
+      this.pending = { ...local.checkpoint };
+      if (!this.busy) this.flushPromise = this.flush();
+    } catch { /* Keep the local checkpoint until the service is reachable. */ }
+    finally { this.reconnecting = false; }
   }
   async flush() {
     if (this.busy || this.blocked) return;
@@ -108,6 +148,7 @@ export class StoryClient {
             window.dispatchEvent(new CustomEvent('story-sync-conflict'));
           } else {
             this.pending ||= checkpoint;
+            if (error.code === 'STORY_UNAVAILABLE') { this.blocked = true; this.offline = true; }
             window.dispatchEvent(new CustomEvent('story-sync-offline'));
             break;
           }

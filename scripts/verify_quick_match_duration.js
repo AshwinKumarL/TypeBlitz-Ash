@@ -1,4 +1,4 @@
-import { makeQuickMatchPassage } from '../shared/passageLibrary.js';
+import { makeQuickMatchPassage, QUICK_MATCH_WORD_COUNT } from '../shared/passageLibrary.js';
 import assert from 'node:assert/strict';
 import { RoomManager } from '../server/roomManager.js';
 const manager = new RoomManager({ roomCleanupDelayMs: 1 });
@@ -22,9 +22,9 @@ assert.equal(finished.reason, 'timeout');
 assert.ok(finished.elapsed >= 60 && finished.elapsed < 61);
 console.log('Quick Match 60-second limit and private-room isolation passed.');
 
-for (let i = 0; i < 100; i++) {
-  const passage = makeQuickMatchPassage();
+for (const selection of [0, 0.25, 0.5, 0.75]) {
+  const passage = makeQuickMatchPassage(() => selection);
   assert.match(passage, /^[a-z0-9 ]+$/);
   const words = passage.split(' ').length;
-  assert.ok(words >= 25 && words <= 32, 'Public passage should be beginner friendly');
+  assert.equal(words, QUICK_MATCH_WORD_COUNT, 'Quick Match must contain exactly 60 words');
 }

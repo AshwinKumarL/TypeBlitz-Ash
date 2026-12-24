@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { StraightWorld, FINISH_LINE_Z } from './straightRoad.js';
+import { racePositionForProgress, smoothRacePosition } from '../shared/adaptiveBotPace.js';
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
 import { createPlayerSupercarMesh } from './carModels.js';
 import { StraightChaseCamera } from './camera.js';
@@ -1502,8 +1503,11 @@ export class Game {
     } else if (this.state === 'PAUSED' && this.mode === 'ONLINE') {
       // Local-only pause: remote racers and shared race clock continue advancing
       this.elapsedTimeSec += dt;
+      const previousOnlineZ = this.car.position.z;
       this.car.updateTargetSpeed(0, 100);
       this.car.step(dt);
+      const target = racePositionForProgress(this.typingEngine.getCharIndex(), this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z);
+      this.car.position.z = smoothRacePosition(previousOnlineZ, target, dt);
       this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects);
       this.world.update(this.car.position.z);
       this.chaseCamera.update(dt, this.car.getSpeedKmh());
@@ -1547,7 +1551,12 @@ export class Game {
 
       // 3. Update Vehicle Target Speed Based on WPM & Physics Step
       this.car.updateTargetSpeed(liveWpm, accuracy);
+      const previousOnlineZ = this.car.position.z;
       this.car.step(dt);
+      if (this.mode === 'ONLINE') {
+        const target = racePositionForProgress(this.typingEngine.getCharIndex(), this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z);
+        this.car.position.z = this.typingEngine.isFinished ? target : smoothRacePosition(previousOnlineZ, target, dt);
+      }
 
       const playerZ = this.car.position.z;
       const speedKmh = this.car.getSpeedKmh();

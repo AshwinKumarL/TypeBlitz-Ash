@@ -1,3 +1,4 @@
+import { BotManager } from '../src/bots.js';
 import { adaptiveBotTarget, racePositionForProgress, smoothRacePosition, selectLeadingHuman } from '../shared/adaptiveBotPace.js';
 import assert from 'node:assert/strict';
 import { createSimulatedRacer, stepSimulatedRacer, updateHumanTypingPace } from '../server/botSimulator.js';
@@ -87,3 +88,25 @@ try {
   assert.ok(bot.charIndex < 30, 'Bot follows the human pace');
 } finally { clearInterval(room.tickTimer); }
 console.log('Adaptive bot pacing and live race loop checks passed.');
+
+// Solo uses the same character-based human reference and resets between races.
+const soloBot = { mesh: { userData: {}, position: { x: 0, y: 0, z: 0, set(x,y,z) { Object.assign(this,{x,y,z}); } }, rotation: { set() {} } },
+  laneX: 0, wheelRadius: 1, wheelSpin: 0, acceleration: 9, leadOffset: 0,
+  variationAmp: 1, variationFreq: 1, variationPhase: 0, skillMultiplier: 1,
+  boostCooldown: Infinity, mistakeCooldown: Infinity };
+const solo = Object.create(BotManager.prototype);
+solo.bots = [soloBot];
+const soloHuman = { charIndex: 0 };
+for (let i=1;i<=100;i++) {
+  soloHuman.charIndex = Math.floor(i*0.4);
+  updateHumanTypingPace(soloHuman, 0.05);
+  solo.update(0.05,i*0.05,true,0,0,0,null,soloHuman,1000);
+}
+assert.ok(soloBot.typedProgress > 20);
+for (let i=101;i<=170;i++) {
+  updateHumanTypingPace(soloHuman,0.05);
+  solo.update(0.05,i*0.05,true,0,0,0,null,soloHuman,1000);
+}
+assert.equal(soloBot.typingRate,0,'Solo stops when the player stops');
+solo.reset();
+assert.equal(soloBot.typedProgress,0,'Restart clears bot progress');

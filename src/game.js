@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { StraightWorld, FINISH_LINE_Z } from './straightRoad.js';
-import { racePositionForProgress, smoothRacePosition } from '../shared/adaptiveBotPace.js';
+import { racePositionForProgress, smoothRacePosition, updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
 import { createPlayerSupercarMesh } from './carModels.js';
 import { StraightChaseCamera } from './camera.js';
@@ -1082,6 +1082,7 @@ export class Game {
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
     this.wpmCalc.start(this.sessionStartTime);
+    this.soloPace = null;
     this.botManager.reset();
 
     this.ui.hideGarage();
@@ -1346,6 +1347,7 @@ export class Game {
 
     this.car.reset(PLAYER_LANE_X);
     this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = true; });
+    this.soloPace = null;
     this.botManager.reset();
     this.world.reset();
     this.chaseCamera.snap();
@@ -1553,7 +1555,7 @@ export class Game {
       this.car.updateTargetSpeed(liveWpm, accuracy);
       const previousOnlineZ = this.car.position.z;
       this.car.step(dt);
-      if (this.mode === 'ONLINE') {
+      if (this.mode === 'ONLINE' || this.mode === 'SOLO') {
         const target = racePositionForProgress(this.typingEngine.getCharIndex(), this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z);
         this.car.position.z = this.typingEngine.isFinished ? target : smoothRacePosition(previousOnlineZ, target, dt);
       }
@@ -1584,7 +1586,10 @@ export class Game {
           });
         }
       } else if (this.mode === 'SOLO') {
-        this.botManager.update(dt, this.elapsedTimeSec, true, playerZ, this.car.speed, liveWpm, this.speedEffects);
+        this.soloPace ??= { charIndex: 0 };
+        this.soloPace.charIndex = this.typingEngine.getCharIndex();
+        updateHumanTypingPace(this.soloPace, dt);
+        this.botManager.update(dt, this.elapsedTimeSec, true, playerZ, this.car.speed, liveWpm, this.speedEffects, this.soloPace, this.typingEngine.getCurrentSentence().length);
         rank = this.botManager.getLiveRank(playerZ);
       }
 

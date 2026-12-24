@@ -1,4 +1,4 @@
-import { adaptiveBotTarget } from '../shared/adaptiveBotPace.js';
+import { adaptiveBotTarget, racePositionForProgress } from '../shared/adaptiveBotPace.js';
 import {
   CAR_SUMMARY_LIST,
   FINISH_LINE_Z,
@@ -78,14 +78,21 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
  * Sampling over half a second absorbs network packet bursts.
  */
 export function updateHumanTypingPace(racer, dt) {
+  const index = racer.charIndex || 0;
   racer.paceSampleSeconds = (racer.paceSampleSeconds || 0) + dt;
-  if (racer.paceSampleSeconds < 0.5) return;
-  const delta = Math.max(0, racer.charIndex - (racer.paceSampleIndex || 0));
-  const sample = clamp(delta / racer.paceSampleSeconds, 0, 28);
-  const alpha = 1 - Math.exp(-racer.paceSampleSeconds / 1.25);
-  racer.typingPace = (racer.typingPace || 0) + alpha * (sample - (racer.typingPace || 0));
-  racer.paceSampleIndex = racer.charIndex;
-  racer.paceSampleSeconds = 0;
+  racer.secondsSinceTyping = index > (racer.lastPaceIndex || 0)
+    ? 0 : (racer.secondsSinceTyping || 0) + dt;
+  racer.lastPaceIndex = index;
+  if (racer.paceSampleSeconds >= 0.25) {
+    const sample = clamp((index - (racer.paceSampleIndex || 0)) / racer.paceSampleSeconds, 0, 28);
+    const alpha = 1 - Math.exp(-racer.paceSampleSeconds / 0.55);
+    racer.typingPace = (racer.typingPace || 0) + alpha * (sample - (racer.typingPace || 0));
+    racer.paceSampleIndex = index;
+    racer.paceSampleSeconds = 0;
+  }
+  // Respond promptly to a player releasing the keyboard between samples.
+  if (racer.secondsSinceTyping > 0.25) racer.typingPace = (racer.typingPace || 0) * Math.exp(-dt / 0.3);
+  if (racer.secondsSinceTyping > 1.5) racer.typingPace = 0;
 }
 
 /**
@@ -141,7 +148,7 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passag
     : Math.max(target, rate - Math.max(2, rate * 2) * dt);
   racer.typedProgress = Math.min(passageLength, racer.typedProgress + racer.typingRate * dt);
   racer.charIndex = Math.floor(racer.typedProgress);
-  racer.z = (racer.typedProgress / passageLength) * FINISH_LINE_Z;
+  racer.z = racePositionForProgress(racer.typedProgress, passageLength, FINISH_LINE_Z);
   racer.speed = Math.min(65, racer.typingRate * FINISH_LINE_Z / passageLength);
   racer.wpm = Math.round(racer.typingRate * 12);
   if (racer.charIndex >= passageLength) {

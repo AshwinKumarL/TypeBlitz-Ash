@@ -1,3 +1,4 @@
+export { updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
 import { adaptiveBotTarget, racePositionForProgress } from '../shared/adaptiveBotPace.js';
 import {
   CAR_SUMMARY_LIST,
@@ -71,28 +72,6 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
     finished: false,
     finishTime: null,
   };
-}
-
-/**
- * Estimate recent typing pace from server-validated character counts.
- * Sampling over half a second absorbs network packet bursts.
- */
-export function updateHumanTypingPace(racer, dt) {
-  const index = racer.charIndex || 0;
-  racer.paceSampleSeconds = (racer.paceSampleSeconds || 0) + dt;
-  racer.secondsSinceTyping = index > (racer.lastPaceIndex || 0)
-    ? 0 : (racer.secondsSinceTyping || 0) + dt;
-  racer.lastPaceIndex = index;
-  if (racer.paceSampleSeconds >= 0.25) {
-    const sample = clamp((index - (racer.paceSampleIndex || 0)) / racer.paceSampleSeconds, 0, 28);
-    const alpha = 1 - Math.exp(-racer.paceSampleSeconds / 0.55);
-    racer.typingPace = (racer.typingPace || 0) + alpha * (sample - (racer.typingPace || 0));
-    racer.paceSampleIndex = index;
-    racer.paceSampleSeconds = 0;
-  }
-  // Respond promptly to a player releasing the keyboard between samples.
-  if (racer.secondsSinceTyping > 0.25) racer.typingPace = (racer.typingPace || 0) * Math.exp(-dt / 0.3);
-  if (racer.secondsSinceTyping > 1.5) racer.typingPace = 0;
 }
 
 /**

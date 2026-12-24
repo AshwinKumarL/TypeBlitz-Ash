@@ -1,4 +1,4 @@
-import { adaptiveBotTarget } from '../shared/adaptiveBotPace.js';
+import { adaptiveBotTarget, racePositionForProgress } from '../shared/adaptiveBotPace.js';
 import * as THREE from 'three';
 import {
   createLamborghiniMesh,
@@ -263,6 +263,8 @@ export class BotManager {
   reset() {
     this.bots.forEach(bot => {
       bot.speed = 0;
+      bot.typedProgress = 0;
+      bot.typingRate = 0;
       bot.wheelSpin = 0;
       bot.finished = false;
       bot.finishTime = null;
@@ -291,7 +293,7 @@ export class BotManager {
 
   // -------------------------------------------------------------------------
   // Adaptive competition with independent mistakes and boosts.
-  update(dt, raceTimeSec = 0, isRacing = true, playerZ = 0, playerSpeed = 0, playerWpm = 0, speedEffects = null) {
+  update(dt, raceTimeSec = 0, isRacing = true, playerZ = 0, playerSpeed = 0, playerWpm = 0, speedEffects = null, playerPace = null, passageLength = 0) {
     this.bots.forEach(bot => {
       if (bot.finished) {
         // Natural coasting deceleration after crossing finish line
@@ -375,28 +377,33 @@ export class BotManager {
           }
         }
 
-        // Use the same feedback controller as online bots. A stopped player
-        // causes rivals to ease off instead of cruising at a fixed floor.
-        const pace = Math.max(0, playerSpeed);
-        const normalizedWave = wave / Math.max(1, bot.variationAmp);
-        bot.targetSpeed = adaptiveBotTarget({
-          pace, leaderProgress: playerZ, botProgress: bot.mesh.position.z,
-          leadOffset: bot.leadOffset, wave: normalizedWave,
+        // Follow this player's validated passage progress in character units.
+        bot.typedProgress ??= 0;
+        bot.typingRate ??= 0;
+        const waveUnit = wave / Math.max(1, bot.variationAmp);
+        let target = adaptiveBotTarget({
+          pace: playerPace?.typingPace || 0,
+          leaderProgress: playerPace?.charIndex || 0,
+          botProgress: bot.typedProgress,
+          leadOffset: bot.leadOffset, wave: waveUnit,
           skillMultiplier: bot.skillMultiplier ??= THREE.MathUtils.randFloat(0.88, 1.12)
         });
-        if (bot.isStumbling) bot.targetSpeed *= 0.72;
-        if (bot.isBoosting && !bot.isStumbling) bot.targetSpeed *= 1.18;
-
-        // Smooth physical acceleration / braking
-        if (bot.speed < bot.targetSpeed) {
-          bot.speed = Math.min(bot.targetSpeed, bot.speed + bot.acceleration * dt);
-        } else if (bot.speed > bot.targetSpeed) {
-          bot.speed = Math.max(bot.targetSpeed, bot.speed - 8.0 * dt);
-        }
+        if (bot.isStumbling) target *= 0.72;
+        if (bot.isBoosting && !bot.isStumbling) target *= 1.18;
+        target = Math.min(28, target);
+        const rate = bot.typingRate;
+        bot.typingRate = target > rate
+          ? Math.min(target, rate + Math.max(1.5, rate * 1.5) * dt)
+          : Math.max(target, rate - Math.max(2, rate * 2) * dt);
+        if (passageLength > 0) {
+          bot.typedProgress = Math.min(passageLength, bot.typedProgress + bot.typingRate * dt);
+          bot.mesh.position.z = racePositionForProgress(bot.typedProgress, passageLength, FINISH_LINE_Z);
+          bot.speed = bot.typingRate * FINISH_LINE_Z / passageLength;
+        } else bot.speed = 0;
       }
 
-      // Move forward along the assigned lane (+Z)
-      bot.mesh.position.z += bot.speed * dt;
+      // During the results screen, coast without advancing passage progress.
+      if (!isRacing) bot.mesh.position.z += bot.speed * dt;
       if (bot.isStumbling) {
         // High frequency chassis wobble while recovering from missed shift
         const wobbleX = Math.sin(raceTimeSec * 24) * 0.14;

@@ -293,7 +293,7 @@ export class BotManager {
   // Adaptive competition with independent mistakes and boosts.
   update(dt, raceTimeSec = 0, isRacing = true, playerZ = 0, playerSpeed = 0, playerWpm = 0, speedEffects = null) {
     this.bots.forEach(bot => {
-      if (!isRacing && bot.finished) {
+      if (bot.finished) {
         // Natural coasting deceleration after crossing finish line
         bot.speed = Math.max(0, bot.speed - 7.0 * dt);
         if (bot.flameGroup) bot.flameGroup.visible = false;
@@ -377,7 +377,7 @@ export class BotManager {
 
         // Use the same feedback controller as online bots. A stopped player
         // causes rivals to ease off instead of cruising at a fixed floor.
-        const pace = playerWpm > 0 ? Math.max(0, playerSpeed) : 0;
+        const pace = Math.max(0, playerSpeed);
         const normalizedWave = wave / Math.max(1, bot.variationAmp);
         bot.targetSpeed = adaptiveBotTarget({
           pace, leaderProgress: playerZ, botProgress: bot.mesh.position.z,

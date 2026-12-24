@@ -4,14 +4,13 @@ import {
   FINISH_LINE_Z,
   MATCH_SIZE,
   QUEUE_WAIT_SECONDS,
-  generateRandomPassage,
 } from '../shared/raceConfig.js';
+import { racePositionForProgress, selectLeadingHuman } from '../shared/adaptiveBotPace.js';
 import { makePassage, makeQuickMatchPassage } from '../shared/passageLibrary.js';
 import { createSimulatedRacer, stepSimulatedRacer, updateHumanTypingPace } from './botSimulator.js';
 
 const TICK_MS = 50; // 20 Hz server tick
 const MAX_CHARS_PER_SEC = 28; // ~336 WPM ceiling
-const MAX_PLAUSIBLE_SPEED_MS = 65.0; // ~234 km/h
 const DEFAULT_RECONNECT_GRACE_MS = 20000;
 const DEFAULT_RACE_TIMEOUT_SEC = 360;
 const QUICK_MATCH_TIMEOUT_SEC = 60;
@@ -350,16 +349,18 @@ export class RoomManager {
 
       const humanSlots = room.racers.filter(r => !r.isSimulated);
       const connectedHumans = humanSlots.filter(r => r.ws && !r.finished);
-      for (const human of connectedHumans) updateHumanTypingPace(human, dt);
-      const refHuman = connectedHumans.reduce((leader, human) =>
-        !leader || human.charIndex > leader.charIndex ? human : leader, null);
+      for (const human of connectedHumans) {
+        updateHumanTypingPace(human, dt);
+        human.z = racePositionForProgress(human.charIndex, room.passage.length, FINISH_LINE_Z);
+        human.speed = (human.typingPace || 0) * FINISH_LINE_Z / room.passage.length;
+      }
+      const refHuman = selectLeadingHuman(room.racers);
 
       for (const r of room.racers) {
         if (r.isSimulated) {
           stepSimulatedRacer(r, dt, elapsedSec, refHuman, room.passage.length);
         } else if (!r.ws && !r.finished) {
-          r.speed = Math.max(0, r.speed - 5.0 * dt);
-          r.z += r.speed * dt;
+          r.speed = 0; // Disconnected players cannot advance.
         }
       }
 
@@ -428,24 +429,9 @@ export class RoomManager {
       }
     }
 
-    // 2. Validate forward Z & speed against plausible physics & typing progress bounds
-    const incomingZ = Number(state.z);
-    if (Number.isFinite(incomingZ) && incomingZ >= racer.z) {
-      const maxDeltaZ = MAX_PLAUSIBLE_SPEED_MS * dt + 6.0;
-      const maxTotalZ = MAX_PLAUSIBLE_SPEED_MS * elapsedSec + 10.0;
-      const progressRatio = racer.charIndex / Math.max(1, room.passage.length);
-      const progressZCap =
-        racer.charIndex === 0
-          ? 5.0
-          : Math.min(FINISH_LINE_Z + 100, Math.max(30, progressRatio * (FINISH_LINE_Z * 1.65) + 40));
-      const clampedZ = Math.min(incomingZ, racer.z + maxDeltaZ, maxTotalZ, progressZCap);
-      racer.z = Math.max(racer.z, clampedZ);
-    }
-
-    const incomingSpeed = Number(state.speed);
-    racer.speed = Number.isFinite(incomingSpeed)
-      ? Math.max(0, Math.min(MAX_PLAUSIBLE_SPEED_MS, incomingSpeed))
-      : racer.speed;
+    // All online racers use the same passage-to-road mapping. Client-reported
+    // position and speed cannot override validated typing progress.
+    racer.z = racePositionForProgress(racer.charIndex, room.passage.length, FINISH_LINE_Z);
 
     // 3. Derive server-authoritative WPM from validated progress & elapsed server time
     racer.wpm = racer.charIndex > 0 ? Math.round((racer.charIndex / 5) / (elapsedSec / 60)) : 0;
@@ -462,6 +448,7 @@ export class RoomManager {
     if (racer.charIndex >= room.passage.length) {
       racer.finished = true;
       racer.finishTime = Math.max(0.1, elapsedSec);
+      racer.speed = 0;
       racer.isBoosting = false;
       racer.isStumbling = false;
     }

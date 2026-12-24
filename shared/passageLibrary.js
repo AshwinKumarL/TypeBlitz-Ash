@@ -68,12 +68,13 @@ export function makePassage({ difficulty = 'balanced', targetWords = 85, random 
   return normalizePassage(selected.join(' '));
 }
 
-// Short, connected passages for the public online queue.
+// Connected, beginner-friendly 60-word passages for the public online queue.
+export const QUICK_MATCH_WORD_COUNT = 60;
 const QUICK_PASSAGES = [
-  'The sun rose over the quiet road. A red car waited near the gate. The driver checked the mirror. A green light flashed just ahead.',
-  'Rain fell on the empty track. The team packed its tools. A warm breeze crossed the field. The wheels rolled over the old stone bridge.',
-  'A bright moon lit the bay. The radio played a soft tune. The mechanic opened the door. The car moved toward the quiet coast road.',
-  'Wind moved through the trees. A blue car reached the hill. The driver slowed at the bend. The road led back to the small town.'
+  "The sun rose over the quiet road. A red car waited near the gate while the driver checked the mirrors. Across the track a mechanic waved to the crew. The engine settled into a steady rhythm. When the green light appeared the driver eased forward and followed the road toward the bridge where the checkpoint waited in the morning light.",
+  "Rain fell on the empty track as the team packed its tools. A breeze crossed the field and cleared the mist above the road. The driver watched the wheels roll over the stone bridge. Beyond the trees a small town came into view. The crew sent a signal from the gate and the car continued toward the open road ahead.",
+  "The moon lit the bay while the radio played a tune. The mechanic opened the door and checked the lights. Along the coast the road curved between the water and the hills. The driver slowed for a bend before passing the lighthouse. A signal from the crew confirmed that the checkpoint was clear and the journey continued through the night.",
+  "Wind moved through the trees as a car reached the hill. The driver slowed at the bend and looked toward the valley. A marshal stood beside the road with a yellow flag. After a pause the marshal waved the car forward. The road led back to the town where the team waited near the garage with the set of maps.",
 ];
 export function makeQuickMatchPassage(random = Math.random) {
   return normalizePassage(QUICK_PASSAGES[Math.min(QUICK_PASSAGES.length - 1, Math.floor(random() * QUICK_PASSAGES.length))]);

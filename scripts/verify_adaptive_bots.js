@@ -1,7 +1,43 @@
-import { adaptiveBotTarget } from '../shared/adaptiveBotPace.js';
+import { adaptiveBotTarget, racePositionForProgress, smoothRacePosition, selectLeadingHuman } from '../shared/adaptiveBotPace.js';
 import assert from 'node:assert/strict';
 import { createSimulatedRacer, stepSimulatedRacer, updateHumanTypingPace } from '../server/botSimulator.js';
 import { RoomManager } from '../server/roomManager.js';
+
+
+const humanA = { id: 'a', ws: {}, charIndex: 20 };
+const humanB = { id: 'b', ws: {}, charIndex: 35 };
+const leadingBot = { id: 'bot', ws: {}, isSimulated: true, charIndex: 90 };
+assert.equal(selectLeadingHuman([leadingBot, humanA, humanB]), humanB);
+assert.equal(selectLeadingHuman([leadingBot, { ...humanB, ws: null }, humanA]), humanA);
+assert.equal(selectLeadingHuman([leadingBot, { ...humanA, finished: true }]), null);
+assert.equal(racePositionForProgress(50, 100, 1250), 625);
+assert.equal(racePositionForProgress(200, 100, 1250), 1250);
+assert.equal(racePositionForProgress(0, 0, 1250), 0);
+assert.ok(smoothRacePosition(0, 625, 0.05) > 0 && smoothRacePosition(0, 625, 0.05) < 625);
+
+// Exercise acceleration, a stop, and a restart against the same human.
+const movingHuman = { charIndex: 0 };
+const follower = createSimulatedRacer('follower', 1, new Set());
+Object.assign(follower, { skillMultiplier: 1, leadOffset: 0, variationPhase: 0,
+  mistakeCooldown: Infinity, boostCooldown: Infinity });
+for (let tick = 1; tick <= 100; tick++) {
+  movingHuman.charIndex = Math.floor(tick * 0.4);
+  updateHumanTypingPace(movingHuman, 0.05);
+  stepSimulatedRacer(follower, 0.05, tick * 0.05, movingHuman, 1000);
+}
+assert.ok(follower.typingRate > 4, 'Follower accelerates with the human');
+for (let tick = 101; tick <= 150; tick++) {
+  updateHumanTypingPace(movingHuman, 0.05);
+  stepSimulatedRacer(follower, 0.05, tick * 0.05, movingHuman, 1000);
+}
+assert.ok(follower.typingRate < 0.2, 'Follower brakes when the human stops');
+for (let tick = 151; tick <= 200; tick++) {
+  movingHuman.charIndex = 40 + Math.floor((tick - 150) * 0.4);
+  updateHumanTypingPace(movingHuman, 0.05);
+  stepSimulatedRacer(follower, 0.05, tick * 0.05, movingHuman, 1000);
+}
+assert.ok(follower.typingRate > 4, 'Follower resumes with the human');
+assert.equal(follower.z, racePositionForProgress(follower.typedProgress, 1000, 1250));
 
 assert.equal(adaptiveBotTarget({ pace: 0, leaderProgress: 100, botProgress: 0 }), 0);
 assert.ok(adaptiveBotTarget({ pace: 5, leaderProgress: 100, botProgress: 90 }) > adaptiveBotTarget({ pace: 5, leaderProgress: 100, botProgress: 110 }));

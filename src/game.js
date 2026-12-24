@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { StoryClient, openStoryMenu, freshCheckpoint, storySegment } from './storyClient.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -11,11 +12,13 @@ import { SpeedEffects } from './speedEffects.js';
 import { TypingEngine } from './typingEngine.js';
 import { WPMCalculator } from './wpmCalculator.js';
 import { AudioManager } from './audio.js';
+import { readSettings } from './settings.js';
 import { UIController } from './ui.js';
+import { pickRaceMap } from './raceMapRotation.js';
 import { BotManager } from './bots.js';
-import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels } from './carCatalog.js';
+import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels, preloadModelKey, isCarModelReady } from './carCatalog.js';
 import { createCarReflectionEnvironment } from './carFinish.js';
-import { CarPreviewShowcase, renderCarThumbnails } from './carPreview.js';
+import { CarPreviewShowcase } from './carPreview.js';
 import { NetworkClient } from './network.js';
 import { RemoteRacerManager } from './remoteRacers.js';
 import { LANE_CENTERS, PAINT_PALETTE, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
@@ -76,6 +79,15 @@ export class Game {
     this.botManager = new BotManager(this.scene, this.raceCarEnvironment.texture);
     this.remoteRacers = new RemoteRacerManager(this.scene, this.raceCarEnvironment.texture);
     this.network = new NetworkClient();
+    this.storyClient = new StoryClient(this.network);
+    this.storyCheckpoint = null;
+    this.lastStorySave = 0;
+    window.addEventListener('pagehide', () => this._saveStory());
+    for (const event of ['story-sync-conflict', 'story-sync-offline']) {
+      window.addEventListener(event, () => this._storyNotice(event === 'story-sync-conflict'
+        ? 'Story sync paused. A newer save exists on another device. Your local checkpoint is retained.'
+        : 'Cloud sync is offline. Your checkpoint is saved on this device.'));
+    }
 
     // 5. Chase Camera
     this.chaseCamera = new StraightChaseCamera(this.camera, this.car);
@@ -94,7 +106,7 @@ export class Game {
     // 9. Modern UI Controller + Hero 3D Car Turntable Showcase + Garage Showroom
     this.ui = new UIController();
     const previewCanvas = this.ui.getPreviewCanvas();
-    this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas) : null;
+    this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas, { staticView: true }) : null;
     if (this.carPreview) {
       const initialPreviewCar = CAR_CATALOG.find(car => car.id === this.selectedCarId) || CAR_CATALOG[0];
       this.carPreview.setCar(initialPreviewCar, this.selectedPaintHex);
@@ -113,11 +125,9 @@ export class Game {
     this._bindWindowEvents();
 
     // Initialize 3D Low-Poly Car Fleet & apply player's chosen car + Garage thumbnails
-    preloadAllCarModels().then(() => {
+    preloadAllCarModels().then(async () => {
       this.setupRandomRaceFleet();
       this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
-      const thumbs = renderCarThumbnails(CAR_CATALOG);
-      this.ui.setCarThumbnails(thumbs);
     }).catch(err => {
       console.warn('Car models preloading fallback:', err);
     });
@@ -132,7 +142,7 @@ export class Game {
 
     if (typeof window !== 'undefined') {
       window.game = this;
-      if (urlParams && (urlParams.has('dev') || urlParams.has('view') || urlParams.has('map'))) {
+      if (urlParams && (urlParams.has('dev') || urlParams.has('view'))) {
         this._initDevMapViewer();
       }
     }
@@ -233,6 +243,7 @@ export class Game {
 
   async _initAuthAndMenu() {
     const user = await this.network.restoreSession();
+    if (user) void this.storyClient.load().catch(() => {});
     if (user) {
       this.ui.updateProfileBadge(user.name, user);
       this.ui.hideAuth();
@@ -248,22 +259,20 @@ export class Game {
     this._refreshHomeProgress();
   }
 
-  _nextQueuedMap() {
-    if (!Array.isArray(this._mapQueue)) {
-      this._mapQueue = ['alpine', 'forest', 'nightcity'];
-      this._mapQueueIndex = 0;
+  _pickRandomMap() {
+    let storage;
+    try {
+      storage = globalThis.localStorage;
+    } catch {
+      // In-session selection does not require browser storage.
     }
-    const picked = this._mapQueue[this._mapQueueIndex % this._mapQueue.length];
-    this._mapQueueIndex = (this._mapQueueIndex + 1) % this._mapQueue.length;
+    this._raceMapRotation = pickRaceMap(this._raceMapRotation, storage);
+    const picked = this._raceMapRotation.last;
     this.currentMapId = picked;
     this.world.setMap(picked);
-    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(picked);
+    this.audio?.setMapAmbience?.(picked);
     this.ui.setSelectedMap(picked);
     return picked;
-  }
-
-  _pickRandomMap() {
-    return this._nextQueuedMap();
   }
 
   _loadRecentRaces() {
@@ -327,7 +336,7 @@ export class Game {
     try {
       const list = this._loadRecentRaces();
       list.unshift(entry);
-      localStorage.setItem('ttd_recent_races', JSON.stringify(list.slice(0, 8)));
+      localStorage.setItem('ttd_recent_races', JSON.stringify(list.slice(0, 20)));
     } catch {
       // ignore storage quota errors
     }
@@ -373,6 +382,8 @@ export class Game {
   }
 
   applySelectedPlayerCar(carId, paintHex) {
+    const selectedDef = CAR_CATALOG.find(c => c.id === carId);
+    if (selectedDef?.fixedAppearance) paintHex = selectedDef.defaultColor;
     this.selectedCarId = carId;
     this.selectedPaintHex = paintHex;
     if (typeof localStorage !== 'undefined') {
@@ -382,6 +393,11 @@ export class Game {
       } catch {}
     }
     const def = CAR_CATALOG.find(c => c.id === carId) || CAR_CATALOG[0];
+    if (!isCarModelReady(def.key)) {
+      preloadModelKey(def.key).then(() => {
+        if (this.selectedCarId === carId) this.applySelectedPlayerCar(carId, this.selectedPaintHex);
+      }).catch(err => console.warn('Car model load failed; keeping fallback:', def.key, err));
+    }
     const mesh = getCarMesh(def, paintHex, this.raceCarEnvironment?.texture);
     if (mesh && this.car) {
       this.car.setCarMesh(mesh);
@@ -400,7 +416,8 @@ export class Game {
 
   _assignRandomPlayerCar() {
     const randomCar = CAR_CATALOG[Math.floor(Math.random() * CAR_CATALOG.length)] || CAR_CATALOG[0];
-    const randomPaint = PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)]?.hex ?? randomCar.defaultColor;
+    const colors = PAINT_PALETTE.filter(p => p.hex !== this.selectedPaintHex);
+    const randomPaint = colors[Math.floor(Math.random() * colors.length)]?.hex ?? randomCar.defaultColor;
     this.applySelectedPlayerCar(randomCar.id, randomPaint);
     if (this.ui) {
       this.ui.selectedCarId = randomCar.id;
@@ -534,6 +551,9 @@ export class Game {
     };
 
     this.typingEngine.onSentenceComplete = (completed, next, count, nowMs) => {
+      if (this.mode === 'ENDLESS' && this.storyCheckpoint && next !== completed) {
+        this.storyCheckpoint.segment++;
+      }
       this.audio.playSentenceComplete();
       this.ui.updateSentenceText(next, 0);
     };
@@ -571,11 +591,15 @@ export class Game {
   // -------------------------------------------------------------------------
   _setupUIHooks() {
     this.ui.onPlay = () => this.startGame();
-    this.ui.onPlayEndless = () => this.startEndlessGame();
+    this.ui.onPlayEndless = () => this.openStoryMenu();
     this.ui.onPlayTypingTest = (durationSec) => this.startTypingTest(durationSec);
     this.ui.onQuickMatch = () => this.enterQuickMatch();
+    this.ui.onRoomMatch = (action, code) => this.enterRoomMatch(action, code);
+    this.ui.onStartPrivate = () => this.network.startPrivateRoom();
     this.ui.onCancelQueue = () => this.cancelQuickMatch();
-    this.ui.onRetryQueue = () => this.enterQuickMatch();
+    this.ui.onRetryQueue = () => this.lastRoomRequest
+      ? this.enterRoomMatch(this.lastRoomRequest.action, this.lastRoomRequest.code)
+      : this.enterQuickMatch();
     this.ui.onLeaveMatch = () => {
       if (this.mode === 'ENDLESS') {
         this.leaveEndlessGame();
@@ -593,7 +617,8 @@ export class Game {
       if (this.mode === 'ONLINE') {
         this.enterQuickMatch();
       } else if (this.mode === 'ENDLESS') {
-        this.startEndlessGame();
+        this.returnToHome();
+        this.openStoryMenu();
       } else if (this.mode === 'TYPING_TEST') {
         this.startTypingTest(this.typingTestDurationSec);
       } else {
@@ -625,11 +650,29 @@ export class Game {
         localStorage.setItem('ttd_selected_map', mapId);
       }
     };
+    const applyPreferences = ({ position, music }) => {
+      this.ui.applyTypingPosition?.(position);
+      this.audio?.setMusicVolume?.(music);
+    };
+    this.ui.initSettings?.({
+      onChange: applyPreferences,
+      onGuestName: name => {
+        if (this.network.user) return;
+        const clean = this.network.setGuestName(name);
+        this.ui.updateProfileBadge(clean, null);
+        this._refreshHomeProgress();
+      },
+      onResetStory: () => this.storyClient.reset(),
+      onAccount: () => this.ui.showAuth(this.network.getDisplayName(), true)
+    });
+    applyPreferences(readSettings());
+    this.ui.onOpenSettings = () => this.ui.settingsDialog.open(this.network.getDisplayName(), Boolean(this.network.user));
     this.ui.onOpenAuth = () => {
       this.ui.showAuth(this.network.getDisplayName());
     };
     this.ui.onLogout = async () => {
       const guestName = this.network.guestName || 'Guest';
+      this.storyClient.readyKey = null;
       await this.network.logout();
       this.network.setGuestName(guestName);
       this.ui.updateProfileBadge(guestName, null);
@@ -652,6 +695,7 @@ export class Game {
         this._assignRandomPlayerCar();
       }
       if (res.user) {
+        void this.storyClient.load().catch(() => {});
         this.ui.updateProfileBadge(res.user.name, res.user);
         this._refreshHomeProgress();
         this.ui.hideAuth();
@@ -662,6 +706,7 @@ export class Game {
     this.ui.onLogin = async (payload) => {
       const res = await this.network.login(payload);
       if (res.user) {
+        void this.storyClient.load().catch(() => {});
         this.ui.updateProfileBadge(res.user.name, res.user);
         this._refreshHomeProgress();
         this.ui.hideAuth();
@@ -684,6 +729,7 @@ export class Game {
     };
 
     this.network.onConnectionChange = (connected) => {
+      if (!connected) this.ui.updateOnlineCount(null);
       if (!connected && this.mode === 'ONLINE' && ['LOBBY', 'COUNTDOWN', 'PLAYING', 'PAUSED'].includes(this.state)) {
         this.ui.showConnectionNotice('Connection lost — Reconnecting...');
       } else if (connected && !this.network.activeSession) {
@@ -723,7 +769,8 @@ export class Game {
       this.ui.hideFinish();
 
       this.currentMapId = msg.mapId || 'alpine';
-      this.world.setEndlessMode(false);
+      // Online races finish at the end of the shared passage.
+      this.world.setEndlessMode(true);
       this.ui.setEndlessHUD(false);
       this.world.setMap(this.currentMapId);
       if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
@@ -799,7 +846,7 @@ export class Game {
       if (msg.status === 'WAITING') {
         this.state = 'LOBBY';
         this.ui.showLobby();
-        this.ui.updateLobby({ countdown: msg.countdown, racers: msg.racers });
+        this.ui.updateLobby(msg);
         return;
       }
 
@@ -895,7 +942,16 @@ export class Game {
     };
   }
 
-  enterQuickMatch() {
+  enterRoomMatch(action, code = '') {
+    this.lastRoomRequest = { action, code };
+    this.enterQuickMatch(true);
+    this.network.joinQueue({
+      carId: this.selectedCarId, paintHex: this.selectedPaintHex,
+      roomAction: action, roomCode: code,
+    });
+  }
+
+  enterQuickMatch(privateRequest = false) {
     this.mode = 'ONLINE';
     this.state = 'LOBBY';
     this.raceLogged = false;
@@ -905,6 +961,8 @@ export class Game {
     this.ui.hidePause();
     this.ui.showLobby();
     this.ui.setLobbyConnecting();
+    if (privateRequest) return;
+    this.lastRoomRequest = null;
     const mapToUse = this._pickRandomMap();
     this.network.joinQueue({
       carId: this.selectedCarId,
@@ -931,6 +989,7 @@ export class Game {
   }
 
   returnToHome() {
+    this._saveStory();
     this.typingEngine.setActive(false);
     this.audio.stopEngine();
     this.audio.stopMusic();
@@ -1032,7 +1091,31 @@ export class Game {
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), this.typingEngine.getCharIndex());
   }
 
-  startEndlessGame() {
+  _storyNotice(message) {
+    let notice = document.getElementById('tb-story-notice');
+    if (!notice) {
+      notice = document.createElement('div'); notice.id = 'tb-story-notice';
+      notice.setAttribute('role', 'status');
+      Object.assign(notice.style, { position:'fixed', top:'16px', left:'50%', transform:'translateX(-50%)',
+        zIndex:10000, padding:'12px 18px', background:'#302345', color:'#f2e6ff',
+        border:'1px solid #bd8cff', borderRadius:'8px', maxWidth:'80vw' });
+      document.body.appendChild(notice);
+    }
+    notice.textContent = message;
+    clearTimeout(this.storyNoticeTimer);
+    this.storyNoticeTimer = setTimeout(() => notice.remove(), 7000);
+  }
+  openStoryMenu() {
+    openStoryMenu(this.storyClient, checkpoint => this.startEndlessGame(checkpoint));
+  }
+  _saveStory() {
+    if (this.mode !== 'ENDLESS' || !this.storyCheckpoint || !this.wpmCalc) return;
+    this.storyCheckpoint = { ...this.storyCheckpoint, charIndex: this.typingEngine.getCharIndex(),
+      elapsedMs: Math.round(this.elapsedTimeSec * 1000), wordsCompleted: this.typingEngine.cumulativeWordsTyped || 0, correctChars: this.wpmCalc.totalCorrectChars,
+      attempts: this.wpmCalc.totalAttemptedChars };
+    this.storyClient.save(this.storyCheckpoint);
+  }
+  startEndlessGame(checkpoint = freshCheckpoint()) {
     this.mode = 'ENDLESS';
     this.raceLogged = false;
     this.remoteRacers.clear();
@@ -1061,15 +1144,26 @@ export class Game {
     this.car.reset(PLAYER_LANE_X);
     this.world.reset();
     this.chaseCamera.snap();
-    this.chaseCamera.startIntro();
-    this.ui.showRaceIntro(startMap);
+    if (!checkpoint.segment && !checkpoint.charIndex && !checkpoint.elapsedMs) {
+      this.chaseCamera.startIntro();
+      this.ui.showRaceIntro(startMap);
+    }
     this.speedEffects.reset();
 
-    this.typingEngine.reset();
-    this.typingEngine.isRaceMode = false; // Endless continuous passages!
+    this.storyCheckpoint = { ...checkpoint };
+    this.elapsedTimeSec = checkpoint.elapsedMs / 1000;
+    this.typingEngine.reset(storySegment(checkpoint.segment).text);
+    this.typingEngine.charIndex = checkpoint.charIndex;
+    this.typingEngine._recalculateWordsTyped();
+    this.typingEngine.cumulativeWordsTyped = checkpoint.wordsCompleted || 0;
+    this.typingEngine.isRaceMode = false;
+    this.typingEngine.nextPassage = () => storySegment(this.storyCheckpoint.segment + 1).text;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
-    this.wpmCalc.start(this.sessionStartTime);
+    this.wpmCalc.start(this.sessionStartTime - checkpoint.elapsedMs);
+    this.wpmCalc.totalCorrectChars = checkpoint.correctChars;
+    this.wpmCalc.totalAttemptedChars = checkpoint.attempts;
+    this.lastStorySave = performance.now();
 
     this.ui.hideGarage();
     this.ui.hideMenu();
@@ -1174,6 +1268,7 @@ export class Game {
 
   leaveEndlessGame() {
     if (this.mode !== 'ENDLESS') return;
+    this._saveStory();
     this.state = 'FINISHED';
     this.typingEngine.setActive(false);
     this.audio.stopEngine();
@@ -1213,12 +1308,19 @@ export class Game {
     this.state = 'PAUSED';
     this.typingEngine.setActive(false);
     this.audio.updateEngine(0, false);
+    this.pauseStartedAt = performance.now();
+    this._saveStory();
     this.ui.showPause(this.mode === 'ONLINE', this.mode === 'ENDLESS', this.mode === 'TYPING_TEST');
+    if (this.mode === 'ENDLESS' && this.ui.pauseRestartBtn) this.ui.pauseRestartBtn.style.display = 'none';
   }
 
   resumeGame() {
     if (this.state !== 'PAUSED') return;
     this.state = 'PLAYING';
+    if (this.mode !== 'ONLINE' && this.pauseStartedAt && this.wpmCalc.sessionStartTime !== null) {
+      this.wpmCalc.sessionStartTime += performance.now() - this.pauseStartedAt;
+    }
+    this.pauseStartedAt = null;
     if (this.mode === 'ONLINE' && this.serverElapsedSec > 0) {
       this.elapsedTimeSec = this.serverElapsedSec;
     }
@@ -1420,19 +1522,17 @@ export class Game {
         });
       }
       const progress = this.typingEngine.getProgress();
+      const speedKmh = this.car.getSpeedKmh();
       this.ui.updateHUD({
         liveWpm: 0,
         accuracy: this.wpmCalc.getAccuracy(),
-        speedKmh: this.car.getSpeedKmh(),
+        speedKmh,
+        engine: this.audio.getEngineOperatingPoint(speedKmh),
         elapsedTimeSec: this.elapsedTimeSec,
         wordsTyped: progress.wordsTyped,
         totalWords: progress.totalWords,
         position: this.remoteRacers.getLiveRank(this.car.position.z),
-        finishDistanceM: Math.max(0, FINISH_LINE_Z - this.car.position.z),
         distanceM: this.car.position.z,
-        totalDistanceM: FINISH_LINE_Z,
-        cleanWordStreak: progress.cleanWordStreak || 0,
-        boostLevel: this.typingEngine.lastBoostLevel || 0,
       });
     } else if (this.state === 'PLAYING') {
       // The timed test clock starts on its first printable keystroke.
@@ -1510,7 +1610,6 @@ export class Game {
 
       // 10. Update HUD Metrics
       const progress = this.typingEngine.getProgress();
-      const finishDistM = Math.max(0, FINISH_LINE_Z - playerZ);
       const timeRemainingSec = this.mode === 'TYPING_TEST'
         ? Math.max(0, this.typingTestDurationSec - this.elapsedTimeSec)
         : undefined;
@@ -1519,24 +1618,27 @@ export class Game {
         liveWpm,
         accuracy,
         speedKmh,
+        engine: this.audio.getEngineOperatingPoint(speedKmh),
+        nitroActive: this.car.boostTimeRemaining > 0,
         elapsedTimeSec: this.elapsedTimeSec,
         wordsTyped: progress.wordsTyped,
         totalWords: progress.totalWords,
         position: rank,
-        finishDistanceM: finishDistM,
         distanceM: playerZ,
-        totalDistanceM: FINISH_LINE_Z,
-        cleanWordStreak: progress.cleanWordStreak || 0,
-        boostLevel: this.typingEngine.lastBoostLevel || 0,
         isEndless: this.mode === 'ENDLESS',
         isTypingTest: this.mode === 'TYPING_TEST',
         timeRemainingSec,
         typingTestLap: this.typingEngine.sentencesCompleted + 1,
       });
 
+      if (this.mode === 'ENDLESS') {
+        if (now - this.lastStorySave >= 5000) {
+          this.lastStorySave = now; this._saveStory();
+        }
+      }
       if (this.mode === 'TYPING_TEST' && this.typingTestStarted && timeRemainingSec <= 0) {
         this._finishTypingTest();
-      } else if (this.mode !== 'ENDLESS' && this.mode !== 'TYPING_TEST' && (this.typingEngine.isFinished || playerZ >= FINISH_LINE_Z)) {
+      } else if (this.mode !== 'ENDLESS' && this.mode !== 'TYPING_TEST' && (this.typingEngine.isFinished || (this.mode === 'SOLO' && playerZ >= FINISH_LINE_Z))) {
         this._finishChallenge();
       }
     } else if (this.state === 'FINISHED') {
@@ -1560,6 +1662,7 @@ export class Game {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.ui?.updateTypingContrast?.(this.canvas);
   }
 }
 
@@ -1567,9 +1670,9 @@ export class Game {
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') {
     window.addEventListener('DOMContentLoaded', () => {
-      new Game();
+      new Game(); window.bootReady?.();
     });
   } else {
-    new Game();
+    new Game(); window.bootReady?.();
   }
 }

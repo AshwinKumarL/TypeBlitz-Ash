@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
-import { CAR_CATALOG, getCarMesh } from './carCatalog.js';
+import { CAR_CATALOG, getCarMesh, isCarModelReady, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
 /**
@@ -69,6 +69,24 @@ export class RemoteRacerManager {
         finished: false,
         finishTime: null,
       });
+      if (!isCarModelReady(def.key)) {
+        preloadModelKey(def.key).then(() => {
+          const racer = this.racers.get(info.id);
+          if (!racer || racer.mesh !== mesh || !mesh.parent) return;
+          const replacement = getCarMesh(def, paintHex, this.carReflectionMap);
+          if (!replacement) return;
+          replacement.position.copy(mesh.position);
+          replacement.rotation.copy(mesh.rotation);
+          this.scene.remove(mesh);
+          disposeObjectResources(mesh, { disposeGeometry: true, disposeMaterial: true });
+          this.scene.add(replacement);
+          const flames = this._createDualFlames(def, replacement);
+          racer.mesh = replacement;
+          racer.flameGroup = flames.flameGroup;
+          racer.flamePipes = flames.flamePipes;
+          racer.wheelRadius = replacement.userData.wheelRadius || 0.295;
+        }).catch(() => {});
+      }
     }
   }
 

@@ -162,7 +162,7 @@ export function buildGarageOverlay({
       },
     }),
     el('span', {
-      textContent: 'ALL 12 CARS FREE',
+      textContent: 'ALL ' + CAR_SUMMARY_LIST.length + ' CARS FREE',
       style: {
         padding: '4px 10px',
         borderRadius: '999px',
@@ -223,7 +223,7 @@ export function buildGarageOverlay({
     style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   }, [
     el('span', {
-      textContent: 'LIVE 3D SHOWROOM',
+      textContent: 'SHOWROOM PREVIEW',
       style: {
         fontFamily: FONT_MONO,
         fontSize: '11px',
@@ -247,31 +247,14 @@ export function buildGarageOverlay({
     }),
   ]);
 
-  const showroomStage = el('div', {
-    style: {
-      position: 'relative',
-      width: '100%',
-      height: '270px',
-      background: `linear-gradient(0deg, rgba(4, 10, 19, .55), transparent 40%), url("${new URL('./assets/home-garage-bay.webp', import.meta.url).href}") center / cover no-repeat #0b1725`,
-      borderRadius: '9px',
-      overflow: 'hidden',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+  const showroomStage = el('div', { className: 'ttd-scene-stage' });
+  const showroomImage = el('img', {
+    className: 'ttd-scene-preview', alt: '', decoding: 'async', fetchPriority: 'high'
   });
-
-  const showroomCanvas = el('canvas', {
-    id: 'garage-showroom-canvas',
-    style: {
-      width: '100%',
-      height: '100%',
-      display: 'block',
-    },
-  });
-  showroomStage.appendChild(showroomCanvas);
+  showroomStage.appendChild(showroomImage);
 
   const carInfoRow = el('div', {
+    className: 'ttd-showroom-info',
     style: {
       display: 'flex',
       justifyContent: 'space-between',
@@ -296,6 +279,7 @@ export function buildGarageOverlay({
 
   // Paint Customizer
   const paintPanel = el('div', {
+    className: 'ttd-garage-paint',
     style: {
       background: 'rgba(8, 14, 30, 0.72)',
       border: '1px solid rgba(255, 255, 255, 0.08)',
@@ -326,17 +310,42 @@ export function buildGarageOverlay({
 
   const swatchEls = [];
   const carCardEls = [];
+  const closestPaint = hex => {
+    const distance = color => [16, 8, 0].reduce((sum, shift) =>
+      sum + (((color >> shift) & 255) - ((hex >> shift) & 255)) ** 2, 0);
+    return PAINT_PALETTE.reduce((best, p) => distance(p.hex) < distance(best.hex) ? p : best);
+  };
+  const sceneUrl = (id, paint) => import.meta.env.BASE_URL + 'showroom-scenes/' + id + '--' + paint.name.toLowerCase() + '.webp';
+  // Pick each tile's finish once when the garage opens.
+  const tilePaints = new Map(CAR_SUMMARY_LIST.map(car => [
+    car.id, PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)]
+  ]));
+  showroomImage.onerror = () => { showroomImage.classList.add('is-unavailable'); };
+  showroomImage.onload = () => { showroomImage.classList.remove('is-unavailable'); };
 
   const syncGarageSelection = () => {
     const activeCar = CAR_SUMMARY_LIST.find(c => c.id === selectedCarId) || CAR_SUMMARY_LIST[0];
+    paintPanel.style.display = activeCar.fixedAppearance ? 'none' : '';
     showroomCarTitleEl.textContent = activeCar.name;
     showroomCarCategoryEl.textContent = activeCar.category;
 
-    const activePaint = PAINT_PALETTE.find(p => p.hex === selectedPaintHex);
-    paintNameEl.textContent = activePaint ? activePaint.name : 'Custom Finish';
+    const activePaint = PAINT_PALETTE.find(p => p.hex === selectedPaintHex) || closestPaint(selectedPaintHex);
+    tilePaints.set(selectedCarId, activePaint);
+    paintNameEl.textContent = activePaint.name;
+    const previewUrl = sceneUrl(activeCar.id, activePaint);
+    showroomImage.alt = activeCar.name + ' showroom in ' + activePaint.name;
+    if (showroomImage.getAttribute('src') !== previewUrl) {
+      showroomImage.classList.remove('is-unavailable');
+      showroomImage.src = previewUrl;
+    }
 
     carCardEls.forEach(item => {
       const active = item.id === selectedCarId;
+      const tilePaint = tilePaints.get(item.id);
+      const tileUrl = sceneUrl(item.id, tilePaint);
+      if (item.thumbImg.getAttribute('src') !== tileUrl) item.thumbImg.src = tileUrl;
+      item.thumbImg.alt = item.name + ' in ' + tilePaint.name;
+      item.card.setAttribute('aria-pressed', String(active));
       item.card.style.border = active ? '2px solid var(--blue)' : '1px solid rgba(255, 255, 255, 0.1)';
       item.card.style.background = active ? 'rgba(20, 36, 70, 0.94)' : CARD_BG;
       item.card.style.boxShadow = active ? '0 0 22px rgba(56, 189, 248, 0.25)' : 'none';
@@ -346,7 +355,8 @@ export function buildGarageOverlay({
     });
 
     swatchEls.forEach(item => {
-      const active = item.hex === selectedPaintHex;
+      const active = item.hex === activePaint.hex;
+      item.el.setAttribute('aria-pressed', String(active));
       item.el.style.transform = active ? 'scale(1.18)' : 'scale(1.0)';
       item.el.style.boxShadow = active ? '0 0 0 2px #ffffff, 0 0 14px rgba(56,189,248,0.7)' : 'none';
     });
@@ -355,7 +365,7 @@ export function buildGarageOverlay({
   PAINT_PALETTE.forEach(p => {
     const colorCss = `#${p.hex.toString(16).padStart(6, '0')}`;
     const sw = el('button', {
-      title: p.name,
+      title: p.name, ariaLabel: p.name + ' paint',
       style: {
         width: '28px',
         height: '28px',
@@ -382,7 +392,6 @@ export function buildGarageOverlay({
   showroomCard.appendChild(showroomTop);
   showroomCard.appendChild(showroomStage);
   showroomCard.appendChild(carInfoRow);
-  showroomCard.appendChild(paintPanel);
   showroomCol.appendChild(showroomCard);
 
   // RIGHT COLUMN: All 12 Cars Grid
@@ -398,12 +407,21 @@ export function buildGarageOverlay({
       style: { fontFamily: FONT_ORBITRON, fontSize: '18px', fontWeight: '900', letterSpacing: '2px', margin: '0', color: 'var(--ink)' },
     }),
     el('span', {
-      textContent: 'Click any car or paint to preview live in the showroom',
+      textContent: 'Scroll to browse · Select a vehicle',
       style: { fontFamily: FONT_MONO, fontSize: '11px', color: 'var(--muted)' },
     }),
   ]));
 
-  const carsGrid = el('div', { className: 'ttd-showroom-cars-grid' });
+  const carsGrid = el('div', { className: 'ttd-showroom-cars-grid', tabIndex: 0, ariaLabel: 'Vehicle carousel' });
+  const scrollCars = direction => carsGrid.scrollBy({
+    left: direction * Math.max(220, carsGrid.clientWidth * 0.72),
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+  });
+  const controls = el('div', { className: 'ttd-carousel-controls' }, [
+    el('button', { className: 'ttd-secondary-btn', textContent: '‹', title: 'Scroll vehicles left', ariaLabel: 'Scroll vehicles left', onclick: () => scrollCars(-1) }),
+    el('button', { className: 'ttd-secondary-btn', textContent: '›', title: 'Scroll vehicles right', ariaLabel: 'Scroll vehicles right', onclick: () => scrollCars(1) })
+  ]);
+  carsCol.firstElementChild.appendChild(controls);
 
   CAR_SUMMARY_LIST.forEach(car => {
     const colorCss = `#${car.defaultColor.toString(16).padStart(6, '0')}`;
@@ -418,31 +436,13 @@ export function buildGarageOverlay({
       },
     });
 
-    const thumbBox = el('div', {
-      style: {
-        width: '100%',
-        height: '100px',
-        borderRadius: '10px',
-        background: 'radial-gradient(circle at 50% 60%, rgba(56, 189, 248, 0.12) 0%, rgba(6, 11, 25, 0.55) 85%)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-      },
-    });
-
     const thumbImg = el('img', {
-      alt: car.name,
-      style: {
-        width: '100%',
-        height: '100%',
-        objectFit: 'contain',
-        display: 'none',
-      },
+      className: 'ttd-scene-thumb', alt: car.name, loading: 'lazy', decoding: 'async'
     });
-    thumbBox.appendChild(thumbImg);
+    const thumbBox = el('div', { className: 'ttd-scene-thumb-box' }, [thumbImg]);
 
     const card = el('button', {
+      className: 'ttd-scene-car-card',
       style: {
         textAlign: 'left',
         borderRadius: '14px',
@@ -457,7 +457,7 @@ export function buildGarageOverlay({
       onclick: (e) => {
         e.stopPropagation();
         selectedCarId = car.id;
-        selectedPaintHex = car.defaultColor;
+        selectedPaintHex = tilePaints.get(car.id).hex;
         syncGarageSelection();
         if (onSelectCar) onSelectCar(selectedCarId, selectedPaintHex);
       },
@@ -488,27 +488,34 @@ export function buildGarageOverlay({
     ]);
 
     carsGrid.appendChild(card);
-    carCardEls.push({ id: car.id, card, badge, thumbImg });
+    carCardEls.push({ id: car.id, name: car.name, card, badge, thumbImg });
   });
 
   carsCol.appendChild(carsGrid);
+  const credits = el('details', { className: 'ttd-garage-credits' }, [el('summary', { textContent: 'Model credits' })]);
+  credits.appendChild(el('p', {
+    style: { fontSize: '12px', color: 'var(--muted)', lineHeight: '1.6' }
+  }, [
+    'Model credits · ',
+    el('a', {href:'https://sketchfab.com/3d-models/porsche-911-turbo-s-992-b364d1710bc24c76ac0c613fbbaea8f0', textContent:'Porsche 911 Turbo S 992', target:'_blank', rel:'noopener noreferrer'}),
+    ' by S.K. · ',
+    el('a', {href:'https://sketchfab.com/3d-models/2058-quadra-turbo-r-v-tech-1ebbb37384914dd3bac92b63e1643199', textContent:'2058 Quadra Turbo-R V-Tech', target:'_blank', rel:'noopener noreferrer'}),
+    ' by Garage K · ',
+    el('a', {href:'https://creativecommons.org/licenses/by/4.0/', textContent:'CC BY 4.0', target:'_blank', rel:'noopener noreferrer'}),
+    ' · Scaled and centered for the game.'
+  ]));
 
+
+  carsCol.appendChild(credits);
+  layout.appendChild(paintPanel);
   layout.appendChild(showroomCol);
   layout.appendChild(carsCol);
   overlay.appendChild(layout);
 
   syncGarageSelection();
 
-  const setCarThumbnails = (thumbsMap) => {
-    if (!thumbsMap || typeof thumbsMap.get !== 'function') return;
-    carCardEls.forEach(item => {
-      const url = thumbsMap.get(item.id);
-      if (url && item.thumbImg) {
-        item.thumbImg.src = url;
-        item.thumbImg.style.display = 'block';
-      }
-    });
-  };
+  // Kept for UI controller compatibility. Garage artwork comes from showroom scenes.
+  const setCarThumbnails = () => {};
 
   const setSelectedCar = (carId, paintHex) => {
     if (carId) selectedCarId = carId;
@@ -518,7 +525,7 @@ export function buildGarageOverlay({
 
   return {
     el: overlay,
-    showroomCanvas,
+    showroomCanvas: null,
     setCarThumbnails,
     setSelectedCar,
   };

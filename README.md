@@ -1,51 +1,85 @@
 # TypeBlitz
 
-TypeBlitz (Type To Drive) is a Three.js typing racer with solo and endless modes, a timed typing test, a garage, and WebSocket multiplayer. An Express service hosts the production frontend and mediates Supabase Auth and persistence.
+TypeBlitz is a browser-based 3D typing racer built with Three.js. Type the displayed passage to drive, practice at your own pace, race other players, or continue a persistent story. A single Node service hosts the production web app, API and WebSocket connections.
 
-## Supabase and account data
+## Game modes
 
-- Express uses `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`. Legacy `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` aliases remain supported.
-- The publishable key is used for Auth requests. The secret/service-role key is server-only, bypasses RLS, and must never be put in a `VITE_*` variable or frontend bundle.
-- Supabase Auth creates each `profiles` row through the `on_auth_user_created` trigger. The app reads only explicit profile columns; legacy `profiles.email` values, if present, remain private.
-- `race_results` stores authenticated online finishes. A unique `(user_id, race_id)` index and `record_race_result` RPC make result writes idempotent and update career totals in one transaction.
-- `typing_test_results` stores timed test history. The `record_typing_test_result` RPC inserts the result and updates typing-test totals atomically.
-- RLS limits profile, race-history and typing-test-history reads to the owner. Only the trusted server role can write race and typing-test results.
-- Solo and endless race history remains browser-local. Guests can use the typing test and their local results remain in the browser.
+| Mode | How it works |
+| --- | --- |
+| Quick Match | Join the online queue for a race. The server coordinates the passage, countdown, progress and results. |
+| Room Match | Create a private room or join friends with a room code. Players receive the same passage and finish when they complete it. |
+| Solo Practice | Practice with varied sentences and difficulty. |
+| Endless | Continue the fixed Meridian Run story from your saved position. Signed-in players sync checkpoints through Supabase. Reset the story from Settings with confirmation. |
+| Typing Test | Run a timed typing test and review the result. Signed-in test results are persisted. |
 
-The consolidated, idempotent database setup is in [`supabase/schema.sql`](supabase/schema.sql). It preserves existing profiles and race results, adds typing-test fields/table/functions, and replaces policies without granting public profile access. The hosted project was inspected during integration; run the reviewed SQL through the Supabase migration workflow before enabling the typing-test persistence in a deployment.
+Passages are normalized to lowercase without punctuation. The garage offers vehicle selection, paint finishes and showroom previews. The progress dashboard shows career stats and recent races. Ranked score storage and its API exist in the backend without a leaderboard UI.
 
-## Local development
+## Architecture
 
-1. Copy `.env.example` to `.env` and set the Supabase project publishable and secret keys. Do not commit `.env`.
-2. Install the exact locked dependencies with `npm ci`.
-3. Start the game and API together with `npm run dev`. Vite serves the client on port 5173 and proxies `/api` and `/ws` to Express on port 3001.
-4. Run `npm test` and `npm run build` to verify the game and production client.
+- **Client** — Vite, JavaScript and Three.js render the game, garage, HUD and dashboard.
+- **Server** — Express serves the built client and API. WebSockets at `/ws` coordinate online rooms, presence and races.
+- **Persistence** — Supabase Auth and Postgres store account data, online results, typing tests, story checkpoints and ranked scores. Story saves use revisions to detect conflicting writes across devices.
+- **Local use** — Guests retain local progress. Development can use the local JSON auth store when Supabase is entirely unconfigured. Solo history remains browser-local.
 
-In development, omit all Supabase variables to use local JSON auth in the ignored `server/data/` folder. A partial Supabase configuration fails during server startup. Production requires Supabase unless local JSON auth is deliberately enabled with `ALLOW_LOCAL_AUTH=true` and a strong `SESSION_SECRET`.
+## Local setup
 
-Supabase Auth email-confirmation settings determine whether signup immediately returns a session. Configure the local and production origins in the project's Auth URL settings.
+Use Node.js 22.12 or newer supported LTS, and npm.
 
-## API and multiplayer flow
+```bash
+npm ci
+cp .env.example .env
+npm run dev
+```
 
-- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh`, and `POST /api/auth/logout` manage Auth sessions.
-- `GET /api/auth/me` validates a bearer token and returns the user's profile and career stats.
-- `GET /api/races/recent?limit=8` returns only the authenticated user's most recent online races.
-- `POST /api/typing-tests` validates and persists an authenticated typing-test result.
-- WebSocket matchmaking validates the optional bearer token and derives the player ID from that token. The server validates typing progress, assigns a UUID to each race, records each authenticated player's result once, and sends the updated stats to that player.
-- The browser uses same-origin `/api` and `/ws` paths. WebSocket URLs switch to `wss://` automatically when the site is served over HTTPS.
+On Windows PowerShell, use `Copy-Item .env.example .env`. Set the Supabase values in `.env` for cloud features. Vite serves the development client on port 5173 and proxies API and WebSocket traffic to the Node server on port 3001. To use local development storage, remove all three Supabase variables from the environment.
+
+## Verification
+
+```bash
+npm test
+npm run build
+npm start
+```
+
+The suite covers story checkpoints and reset, private rooms, matchmaking, authentication and reliability, typing validation, speed, maps, audio and pause/leave behavior. The build produces `dist/`. Automated tests use local or simulated persistence where applicable. Verify real Supabase and browser behavior after deployment.
+
+## Supabase setup
+
+Set these server-side environment variables.
+
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL` | Project HTTPS URL |
+| `SUPABASE_PUBLISHABLE_KEY` | Supabase Auth publishable key |
+| `SUPABASE_SECRET_KEY` | Server-only secret/service-role key |
+
+Legacy anon and service-role variable aliases are also supported. Never commit secrets or expose the secret key in a `VITE_*` variable. Production requires Supabase by default. Local auth fallback requires explicit `ALLOW_LOCAL_AUTH=true` and a strong `SESSION_SECRET` and is unsuitable for this deployment.
+
+For a fresh database, review and initialize [supabase/schema.sql](supabase/schema.sql). For an existing installation, review and apply the pending files in [supabase/migrations](supabase/migrations/) in order. The project deployment checklist records the migrations previously applied through SQL Editor and explains the migration-history caveat. Never reset a production database. Configure the production HTTPS origin in Supabase Auth site and redirect URL settings.
 
 ## Render deployment
 
-Use one Render Web Service for Express, the built Vite frontend, and WebSockets:
+Use one **Node Web Service** or the included [render.yaml](render.yaml) Blueprint. The server serves the production client and WebSockets from the same origin.
 
-- **Build command:** `npm ci && npm run build`
-- **Start command:** `npm start`
-- **Environment:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`; Render supplies `PORT`.
+| Setting | Value |
+| --- | --- |
+| Build command | `npm ci && npm run build` |
+| Start command | `npm start` |
+| Health check | `/api/ready` |
+| Environment | `NODE_ENV=production`, `TRUST_PROXY=1`, and the three Supabase variables |
+| Port | Provided by Render |
+| Instances | One |
 
-The Express process serves `dist/`, falls back to `dist/index.html` for client routes, hosts `/api` and `/ws`, and binds to `0.0.0.0`. Set the production origin in Supabase Auth URL settings. Do not deploy until the reviewed database migration is applied and hosted Auth/persistence flows are verified.
+The in-memory matchmaking queue and presence tracking require a single instance. Free instances may sleep when idle. Use an always-on plan when cold starts are unacceptable. Do not scale to multiple instances without shared matchmaking infrastructure.
 
-## Current limits
+After deployment, check `/api/ready`, sign in with a test account, verify a story checkpoint across two browser profiles, and test Quick Match and Room Match with two clients. The public matchmaking verification script enters the real queue, so run it on staging or during a quiet period.
 
-- Career aggregates are race count, wins, best WPM, timed test count, and best accuracy.
-- Solo and endless race history is local to the browser; only online multiplayer races are persisted as races.
-- Supabase logout revokes the refresh-token session; an already issued access JWT can remain valid until expiry.
+```bash
+node scripts/verify_online_public.js https://your-service.onrender.com
+```
+
+See [deployment checklist](docs/deployment-checklist.md) and [internet multiplayer guide](docs/internet-multiplayer.md) for release verification.
+
+## Assets
+
+Vehicle attribution and license notes are in [imported vehicle credits](docs/imported-vehicle-credits.md). Confirm that the applicable FanZero license permits browser delivery before publishing. Showroom artwork guidance is in [showroom art prompts](docs/showroom-art-prompts.md).

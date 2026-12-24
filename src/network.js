@@ -90,7 +90,7 @@ export class NetworkClient {
   async fetchRecentRaces() {
     if (!this.token || typeof fetch === 'undefined') return [];
     try {
-      const res = await fetch('/api/races/recent?limit=8', {
+      const res = await fetch('/api/races/recent?limit=20', {
         headers: { Authorization: `Bearer ${this.token}` },
       });
       if (!res.ok) return [];
@@ -311,6 +311,11 @@ export class NetworkClient {
             });
           }
           break;
+        case 'QUEUE_ERROR':
+          this._clearQueueAckTimer();
+          this.pendingJoinPayload = null;
+          if (this.onQueueError) this.onQueueError(msg.message || 'Unable to join room.');
+          break;
         case 'QUEUE_UPDATE':
           this._clearQueueAckTimer();
           if (msg.roomId && msg.yourId && msg.yourReconnectToken) {
@@ -414,7 +419,7 @@ export class NetworkClient {
     return false;
   }
 
-  joinQueue({ carId, paintHex, mapId }) {
+  joinQueue({ carId, paintHex, mapId, roomAction, roomCode }) {
     const payload = {
       type: 'JOIN_QUEUE',
       clientId: this.clientId,
@@ -423,6 +428,8 @@ export class NetworkClient {
       carId,
       paintHex,
       mapId,
+      roomAction,
+      roomCode,
     };
 
     this.activeSession = null;
@@ -441,6 +448,10 @@ export class NetworkClient {
     } else {
       this.pendingJoinPayload = null;
     }
+  }
+
+  startPrivateRoom() {
+    return this._send({ type: 'START_PRIVATE' });
   }
 
   leaveQueue() {

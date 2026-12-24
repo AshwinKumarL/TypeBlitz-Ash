@@ -544,70 +544,6 @@ function injectResponsiveStyles() {
       .ttd-container { padding: 18px 16px 48px; gap: 32px; }
       .ttd-stats-grid { grid-template-columns: 1fr; }
       .ttd-garage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      #hud-top-left {
-        top: 10px !important;
-        left: 10px !important;
-        gap: 4px !important;
-      }
-      #hud-top-left > div {
-        min-width: 92px !important;
-        padding: 5px 8px !important;
-      }
-      #hud-top-center {
-        bottom: 84px !important;
-        width: 92% !important;
-        min-width: 0 !important;
-        padding: 8px 14px 10px !important;
-      }
-      #hud-top-center > div:last-child {
-        width: 100% !important;
-      }
-      #hud-top-right {
-        top: 10px !important;
-        right: 10px !important;
-        gap: 6px !important;
-      }
-      #hud-bottom-right {
-        bottom: 14px !important;
-        left: 10px !important;
-        right: auto !important;
-        padding: 8px 14px !important;
-        min-width: 96px !important;
-      }
-      #hud-bottom-accuracy {
-        bottom: 14px !important;
-        right: 10px !important;
-        padding: 8px 14px !important;
-        min-width: 96px !important;
-      }
-      #typing-ribbon-wrapper {
-        top: 118px !important;
-        bottom: auto !important;
-        width: 94% !important;
-        min-width: 0 !important;
-      }
-    }
-    @keyframes ttd-nitro-flow {
-      0% { background-position: 0% 50%; }
-      100% { background-position: 200% 50%; }
-    }
-    .ttd-nitro-bar-1 {
-      background: linear-gradient(90deg, #0284c7, #38bdf8, #bae6fd, #38bdf8, #0284c7) !important;
-      background-size: 200% 100% !important;
-      box-shadow: 0 0 14px rgba(56, 189, 248, 0.95), 0 0 26px rgba(56, 189, 248, 0.55) !important;
-      animation: ttd-nitro-flow 1.1s linear infinite;
-    }
-    .ttd-nitro-bar-2 {
-      background: linear-gradient(90deg, #ea580c, #fb923c, #fde047, #fb923c, #ea580c) !important;
-      background-size: 200% 100% !important;
-      box-shadow: 0 0 16px rgba(251, 146, 60, 0.95), 0 0 30px rgba(245, 158, 11, 0.65) !important;
-      animation: ttd-nitro-flow 0.8s linear infinite;
-    }
-    .ttd-nitro-bar-3 {
-      background: linear-gradient(90deg, #a855f7, #e879f9, #fdf2f8, #e879f9, #a855f7) !important;
-      background-size: 200% 100% !important;
-      box-shadow: 0 0 18px rgba(232, 121, 249, 1), 0 0 34px rgba(168, 85, 247, 0.75) !important;
-      animation: ttd-nitro-flow 0.55s linear infinite;
     }
   `;
   document.head.appendChild(style);
@@ -625,10 +561,12 @@ export function buildHomeOverlay({
   initialPaintHex,
   initialMapId,
   onQuickMatch,
+  onRoomMatch,
   onPlaySolo,
   onPlayEndless,
   onOpenTypingTest,
   onOpenAuth,
+  onOpenSettings,
   onLogout,
   onOpenGarage,
   onTestNitro,
@@ -643,6 +581,7 @@ export function buildHomeOverlay({
 
   const overlay = el('div', {
     id: 'menu-overlay',
+    className: 'is-play-page',
     style: {
       position: 'absolute',
       inset: '0',
@@ -667,6 +606,8 @@ export function buildHomeOverlay({
 
   let heroSection;
   let progressSection;
+  let showPlayPage = () => {};
+  let showProgressPage = () => {};
   let showcaseSection;
 
   const scrollToSection = (targetEl) => {
@@ -677,75 +618,42 @@ export function buildHomeOverlay({
   };
 
   const brandBox = el('button', {
-    className: 'ttd-brand-btn',
-    onclick: () => scrollToSection(heroSection),
+    className:'ttd-brand-btn', onclick:() => showPlayPage(), 'aria-label':'TypeBlitz home'
   }, [
-    el('span', {
-      style: { display: 'flex', flexDirection: 'column', lineHeight: '1.05', gap: '3px' },
-    }, [
-      el('span', {
-        style: {
-          fontFamily: FONT_ORBITRON,
-          fontSize: '22px',
-          fontWeight: '900',
-          fontStyle: 'italic',
-          letterSpacing: '2px',
-          display: 'inline-flex',
-          alignItems: 'baseline',
-        },
-      }, [
-        el('span', {
-          textContent: 'TYPE',
-          style: { color: 'var(--blue)', textShadow: '0 0 16px rgba(56, 189, 248, 0.45)' },
-        }),
-        el('span', {
-          textContent: 'BLITZ',
-          style: { color: 'var(--ink)' },
-        }),
-      ]),
-      el('span', {
-        textContent: 'THE FASTER YOU TYPE, THE FASTER YOU GO',
-        style: {
-          fontFamily: "var(--font-nav, 'Chakra Petch', sans-serif)",
-          fontSize: '10.5px',
-          fontWeight: '700',
-          letterSpacing: '1.5px',
-          color: 'var(--muted)',
-        },
-      }),
-    ]),
+    el('img',{className:'ttd-brand-wordmark',src:new URL('./assets/typeblitz-wordmark.svg', import.meta.url).href,alt:'TypeBlitz'})
   ]);
 
+  const brandEmblem = el('span', { className: 'ttd-brand-emblem' });
+  brandEmblem.setAttribute('aria-hidden', 'true');
+  brandBox.prepend(brandEmblem);
   const navButtons = [];
   const setActiveNav = (activeBtn) => {
     navButtons.forEach(btn => btn.classList.toggle('is-active', btn === activeBtn));
   };
 
   const btnNavPlay = el('button', {
-    textContent: 'PLAY',
+    textContent: 'Play',
     className: 'ttd-nav-link is-active',
     onclick: () => {
-      setActiveNav(btnNavPlay);
-      scrollToSection(heroSection);
+      showPlayPage();
     },
   });
   const btnNavProgress = el('button', {
-    textContent: 'PROGRESS',
+    textContent: 'Progress',
     className: 'ttd-nav-link',
     onclick: () => {
-      setActiveNav(btnNavProgress);
-      scrollToSection(progressSection);
+      showProgressPage();
     },
   });
   const btnNavTypingTest = el('button', {
     id: 'btn-nav-typing-test',
-    textContent: 'TYPING TEST',
+    textContent: 'Typing Test',
     className: 'ttd-nav-link ttd-nav-link--accent',
     onclick: () => onOpenTypingTest && onOpenTypingTest(),
   });
   const btnNavGarage = el('button', {
     id: 'btn-nav-garage',
-    textContent: 'GARAGE',
+    textContent: 'Garage',
     className: 'ttd-nav-link',
     onclick: () => onOpenGarage && onOpenGarage(),
   });
@@ -762,7 +670,7 @@ export function buildHomeOverlay({
 
   const onlineBadgeEl = el('div', {
     className: 'ttd-nav-chip ttd-nav-chip--online',
-    textContent: '● 1 ONLINE',
+    textContent: 'Connecting',
   });
 
   const profilePillEl = el('button', {
@@ -776,6 +684,10 @@ export function buildHomeOverlay({
     textContent: 'SIGN OUT',
     onclick: () => onLogout && onLogout(),
   });
+
+  const settingsBtn = el('button', { className: 'ttd-nav-link ttd-settings-gear', title: 'Settings', ariaLabel: 'Settings', onclick: () => onOpenSettings?.() });
+  settingsBtn.innerHTML = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9.5 3.5h5l.6 2.5 2 .9 2.2-1.3 2.5 4.3-1.9 1.7v2.3l1.9 1.7-2.5 4.3-2.2-1.3-2 .9-.6 2.5h-5l-.6-2.5-2-.9-2.2 1.3-2.5-4.3 1.9-1.7v-2.3L2.2 9.9l2.5-4.3 2.2 1.3 2-.9z"/><circle cx="12" cy="12.5" r="3.2"/></svg>';
+  navRight.appendChild(settingsBtn);
 
   navRight.appendChild(onlineBadgeEl);
   navRight.appendChild(profilePillEl);
@@ -838,59 +750,73 @@ export function buildHomeOverlay({
       },
     }),
   ]);
+  let circuitInstance = 0;
   const makeQuickTrack = () => {
-    const ns = 'http://www.w3.org/2000/svg';
-    const d = 'M28 28 C28 17 38 9 53 9 H105 C128 9 131 27 153 27 C175 27 177 9 199 9 H300 C319 9 332 20 332 39 V101 C332 120 319 131 300 131 H58 C40 131 28 121 28 106 C28 94 39 86 58 86 H160 C178 86 190 78 190 68 C190 58 178 50 160 50 H58 C40 50 28 42 28 28 Z';
-    const svgEl = (tag, attrs = {}) => {
-      const node = document.createElementNS(ns, tag);
-      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-      return node;
+    const ns='http://www.w3.org/2000/svg', id='tb-pitlane-'+(++circuitInstance);
+    const node=(tag,attrs={})=>{
+      const el=document.createElementNS(ns,tag);
+      for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+      return el;
     };
-    const svg = svgEl('svg', { viewBox: '0 0 350 140', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    const route = svgEl('path', { d, fill: 'none', stroke: 'none' });
-    svg.appendChild(route);
-    for (const className of ['ttd-track-glow', 'ttd-track-curb', 'ttd-track-road', 'ttd-track-center']) {
-      svg.appendChild(svgEl('path', { d, class: className }));
-    }
-
-    const grid = svgEl('g', { class: 'ttd-track-grid' });
-    for (let row = 0; row < 2; row++) {
-      for (let col = 0; col < 6; col++) {
-        grid.appendChild(svgEl('rect', {
-          x: 218 + col * 6, y: 1 + row * 8, width: 6, height: 8,
-          fill: (row + col) % 2 ? '#111827' : 'var(--ink)',
-        }));
-      }
+    const svg=node('svg',{viewBox:'38 20 432 255',class:'tb-circuit-svg','aria-hidden':'true'});
+    const defs=node('defs');
+    const asphalt=node('linearGradient',{id:id+'-asphalt',x1:'0%',y1:'0%',x2:'100%',y2:'100%'});
+    for(const [offset,color] of [['0%','#405560'],['50%','#263842'],['100%','#344b55']])
+      asphalt.appendChild(node('stop',{offset,'stop-color':color}));
+    defs.appendChild(asphalt);
+    const roof=node('linearGradient',{id:id+'-roof',x1:'0%',y1:'0%',x2:'0%',y2:'100%'});
+    roof.appendChild(node('stop',{offset:'0%','stop-color':'#6e8490'}));
+    roof.appendChild(node('stop',{offset:'100%','stop-color':'#394c57'})); defs.appendChild(roof);
+    svg.appendChild(defs);
+    const d='M108 242 H407 C438 242 457 227 457 201 C457 177 437 165 411 165 H375 C354 165 342 153 342 137 C342 119 354 108 374 108 H407 C430 108 446 94 446 73 C446 50 429 34 405 34 C383 34 373 47 356 57 L311 82 C294 91 281 88 266 77 L229 49 C207 33 187 30 165 40 L101 70 C78 81 73 99 82 115 C91 131 111 133 133 129 L214 112 C232 108 247 116 251 130 C255 146 244 159 226 164 L111 191 C81 198 65 208 65 224 C65 235 81 242 108 242 Z';
+    const route=node('path',{d,fill:'none',stroke:'none'}); svg.appendChild(route);
+    const roadLayer=attrs=>svg.appendChild(node('path',{d,fill:'none','stroke-linecap':'round','stroke-linejoin':'round',...attrs}));
+    roadLayer({stroke:'#101d25','stroke-width':23,opacity:'.7'});
+    roadLayer({stroke:'#8297a0','stroke-width':21,opacity:'.85'});
+    roadLayer({stroke:'#d0d9d9','stroke-width':19,opacity:'.65'});
+    roadLayer({stroke:'#243640','stroke-width':17});
+    roadLayer({stroke:'url(#'+id+'-asphalt)','stroke-width':15});
+    roadLayer({stroke:'#b9cbd1','stroke-width':1,'stroke-dasharray':'4 7',opacity:'.65'});
+    // Pit lane and covered starting area, drawn over transparent infield.
+    const pit='M185 242 Q196 242 201 225 Q204 216 218 216 H325 Q340 216 351 230 Q360 242 373 242';
+    svg.appendChild(node('path',{d:pit,fill:'none',stroke:'#82959e','stroke-width':8,'stroke-linecap':'round',opacity:'.75'}));
+    svg.appendChild(node('path',{d:pit,fill:'none',stroke:'#30444e','stroke-width':5,'stroke-linecap':'round'}));
+    const shelter=node('g',{class:'tb-pit-shelter'});
+    shelter.appendChild(node('rect',{x:224,y:190,width:91,height:19,rx:2,fill:'#101b22',opacity:'.8'}));
+    shelter.appendChild(node('path',{d:'M220 188 H309 L316 205 H225 Z',fill:'url(#'+id+'-roof)',stroke:'#94a7ae','stroke-width':1}));
+    for(let x=230;x<306;x+=12) shelter.appendChild(node('path',{d:'M'+x+' 190 l5 13',stroke:'#263b46','stroke-width':1,opacity:'.8'}));
+    shelter.appendChild(node('path',{d:'M225 205 H316',stroke:'#a6bdc5','stroke-width':1.5}));
+    for(let x=230;x<=306;x+=19) shelter.appendChild(node('path',{d:'M'+x+' 205 v10',stroke:'#849ba5','stroke-width':1.4,opacity:'.8'}));
+    svg.appendChild(shelter);
+    const grid=node('g',{stroke:'#b7cbd1','stroke-width':1,opacity:'.8',fill:'none'});
+    for(let x=111;x<=151;x+=13) {
+      grid.appendChild(node('path',{d:'M'+x+' 235 v5 h7 M'+x+' 249 v-5 h7'}));
     }
     svg.appendChild(grid);
-
-    const dots = [];
-    const delays = [0, -1.15, -2.3, -3.45];
-    const colors = ['var(--orange)', 'var(--blue)', 'var(--green)', 'var(--ink)'];
-    const reducedMotionPositions = [.05, .3, .55, .8];
-    for (let i = 0; i < delays.length; i++) {
-      const dot = svgEl('circle', { class: 'ttd-track-dot', r: i ? 4.5 : 5.5, fill: colors[i], color: colors[i] });
-      dots.push(dot);
-      svg.appendChild(dot);
-    }
-
-    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const syncMotion = () => {
-      dots.forEach((dot, i) => {
-        dot.querySelector('animateMotion')?.remove();
-        if (motionPreference.matches) {
-          const point = route.getPointAtLength(route.getTotalLength() * reducedMotionPositions[i]);
-          dot.setAttribute('cx', point.x);
-          dot.setAttribute('cy', point.y);
-        } else {
-          dot.removeAttribute('cx');
-          dot.removeAttribute('cy');
-          dot.appendChild(svgEl('animateMotion', { path: d, dur: '4.6s', begin: `${delays[i]}s`, repeatCount: 'indefinite' }));
-        }
-      });
-    };
-    syncMotion();
-    motionPreference.addEventListener?.('change', syncMotion);
+    const finish=node('g',{transform:'translate(160 234)'});
+    for(let y=0;y<4;y++) for(let x=0;x<3;x++)
+      finish.appendChild(node('rect',{x:x*3,y:y*4,width:3,height:4,fill:(x+y)%2?'#30434d':'#e2ebea'}));
+    svg.appendChild(finish);
+    const cars=[],colors=['#b9ed48','#56d7eb','#ffad62'];
+    colors.forEach(color=>{
+      const car=node('g',{class:'tb-circuit-runner'});
+      car.appendChild(node('path',{d:'M-15 -2 L-4 -3 V3 L-15 2Z',fill:color,opacity:'.3'}));
+      car.appendChild(node('rect',{x:-5,y:-3,width:11,height:6,rx:2,fill:color,stroke:'#172731','stroke-width':1}));
+      car.appendChild(node('path',{d:'M0 -2 H2 L4 0 2 2 H0Z',fill:'#293d47'}));
+      svg.appendChild(car); cars.push(car);
+    });
+    const preference=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync=()=>cars.forEach((car,i)=>{
+      car.querySelector('animateMotion')?.remove();
+      if(preference.matches){
+        const p=route.getPointAtLength(route.getTotalLength()*(i+.12)/3);
+        car.setAttribute('transform','translate('+p.x+' '+p.y+')');
+      } else {
+        car.removeAttribute('transform');
+        car.appendChild(node('animateMotion',{path:d,rotate:'auto',dur:'11s',begin:(-i*3.66)+'s',repeatCount:'indefinite'}));
+      }
+    });
+    sync(); preference.addEventListener?.('change',sync);
     return svg;
   };
   const makeModeCard = ({ id, className, number, title, description, cta, color, icon, tag, action, quick = false }) => {
@@ -1139,116 +1065,140 @@ export function buildHomeOverlay({
     }),
   ]));
   showcaseSection.appendChild(showcaseCard);
-  bodyContainer.insertBefore(showcaseSection, heroSection);
+
+  const homeWpm = el('strong', { textContent: '—' });
+  const homeAccuracy = el('strong', { textContent: '—' });
+  const homeRaces = el('strong', { textContent: '0' });
+  const randomizeCar = () => {
+    const pool = CAR_SUMMARY_LIST.filter(c => c.id !== selectedCarId);
+    const car = (pool.length ? pool : CAR_SUMMARY_LIST)[Math.floor(Math.random() * (pool.length || CAR_SUMMARY_LIST.length))];
+    if (!car) return;
+    selectedCarId = car.id;
+    const colors = PAINT_PALETTE.filter(p => p.hex !== selectedPaintHex);
+    selectedPaintHex = colors[Math.floor(Math.random() * colors.length)]?.hex ?? car.defaultColor;
+    syncCarDisplay();
+    onSelectCar?.(selectedCarId, selectedPaintHex);
+  };
+  const homeStats = el('div', { className: 'tb-home-stats' }, [
+    ...[['BEST WPM', homeWpm], ['ACCURACY', homeAccuracy], ['RACES', homeRaces]].map(([label, value]) =>
+      el('div', { className: 'tb-home-stat' }, [el('span', { textContent: label }), value]))
+  ]);
+  const heroCopy = el('div', { className: 'tb-hero-copy' }, [
+    el('span', { className: 'tb-hero-slashes', textContent: '//' }),
+    el('h1', { textContent: 'READY TO RACE' }),
+
+    el('div', { className: 'tb-hero-track', ariaHidden: 'true' }, [
+      el('div', {className:'tb-circuit-caption'}, [el('span',{textContent:'CIRCUIT / 01'}), el('span',{textContent:'●  RACE SIM'})]),
+      makeQuickTrack()
+    ])
+  ]);
+  const homeCarImage = el('img', {
+    className: 'tb-hero-image', alt: '', decoding: 'async', fetchPriority: 'high'
+  });
+  homeCarImage.onerror = () => {
+    const activeCar = CAR_SUMMARY_LIST.find(c => c.id === selectedCarId) || CAR_SUMMARY_LIST[0];
+    const fallback = import.meta.env.BASE_URL + 'showroom-scenes/' + activeCar.id + '--cobalt.webp';
+    if (homeCarImage.getAttribute('src') !== fallback) {
+      homeCarImage.src = fallback;
+    } else {
+      homeCarImage.classList.add('is-unavailable');
+    }
+  };
+  homeCarImage.onload = () => homeCarImage.classList.remove('is-unavailable');
+  const homeHero = el('section', { className: 'tb-home-hero' }, [
+    el('div', { className: 'tb-hero-car' }, [homeCarImage]), heroCopy, homeStats,
+    el('div', { className: 'tb-hero-car-actions' }, [
+      el('button', { textContent: '↻ Randomize car', onclick: randomizeCar }),
+      el('button', { textContent: 'Garage', onclick: () => onOpenGarage?.() })
+    ])
+  ]);
+  showcaseSection.remove();
+  heroSection.before(homeHero);
+  modeIntro.remove();
+  modeGrid.replaceChildren(...[
+    ['⚑', 'Quick Match', 'Jump into a competitive online race', onQuickMatch],
+    ['◎', 'Solo Practice', 'Sharpen your typing and racing skills', onPlaySolo],
+    ['∞', 'Endless', 'Keep racing and beat your best WPM', onPlayEndless],
+    ['♧', 'Room Match', 'Create a private room or join friends with a code', onRoomMatch]
+  ].map(([icon, title, description, action]) =>
+    el('button', { className: 'tb-mode-tile', onclick: () => action?.() }, [
+      el('span', { className: 'tb-mode-icon', textContent: icon }),
+      el('strong', { textContent: title }), el('span', { className: 'tb-mode-description', textContent: description }),
+      el('span', { className: 'tb-mode-cta', ariaHidden: 'true' }, [document.createTextNode(title === 'Quick Match' ? 'FIND A MATCH' : title === 'Solo Practice' ? 'START PRACTICE' : title === 'Room Match' ? 'CREATE / JOIN' : 'GO ENDLESS'), el('span', { textContent: '→' })])
+    ])
+  ));
   // 3. Player Progress & Recent Races Section (Real Data Only)
   // -------------------------------------------------------------------------
-  progressSection = el('section', {
-    id: 'stats-section',
-    style: { display: 'flex', flexDirection: 'column', gap: '16px' },
-  });
-
-  const statsHeader = el('div', {
-    style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '8px' },
-  }, [
-    el('h2', {
-      textContent: 'YOUR PROGRESS',
-      style: { fontFamily: FONT_ORBITRON, fontSize: '20px', fontWeight: '900', letterSpacing: '2px', margin: '0', color: 'var(--ink)' },
-    }),
-    el('span', {
-      textContent: 'Live recorded career & recent session stats',
-      style: { fontFamily: FONT_MONO, fontSize: '12px', color: 'var(--muted)' },
-    }),
+  progressSection = el('section', { id: 'stats-section', className: 'tb-progress' });
+  const statsHeader = el('div', { className: 'tb-progress-heading' }, [
+    el('div', {}, [
+      el('div', { className: 'tb-progress-kicker', textContent: 'DRIVER DASHBOARD' }),
+      el('h2', { textContent: 'YOUR PROGRESS' })
+    ]),
+    el('button', { className: 'tb-progress-signin', textContent: 'Sign in / Save stats', onclick: () => onOpenAuth?.() })
   ]);
-
-  const statsGrid = el('div', { className: 'ttd-stats-grid' });
-
-  const makeStatCard = (label, value, accent) => {
-    const valEl = el('div', {
-      textContent: value,
-      className: 'ttd-stat-value',
-      style: { fontFamily: FONT_STAT, fontVariantNumeric: 'tabular-nums', fontSize: '30px', fontWeight: '700', color: accent },
-    });
-    const card = el('div', {
-      style: {
-        background: CARD_BG,
-        border: '1px solid rgba(56, 189, 248, 0.2)',
-        borderRadius: '14px',
-        padding: '16px 18px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '6px',
-        boxShadow: '0 10px 26px rgba(0,0,0,0.35)',
-      },
-    }, [
-      el('div', { className: 'ttd-stat-label', textContent: label, style: { fontSize: '12px', color: 'var(--muted)', letterSpacing: '1px' } }),
-      valEl,
+  const statsGrid = el('div', { className: 'tb-progress-stats' });
+  const makeStatCard = (label, value, accent, index) => {
+    const valEl = el('strong', { className: 'tb-progress-value', textContent: value });
+    const card = el('div', { className: 'tb-progress-stat' }, [
+      el('span', { className: 'tb-progress-stat-index', textContent: index }),
+      el('span', { className: 'tb-progress-stat-label', textContent: label }), valEl
     ]);
+    card.style.setProperty('--stat-accent', accent);
     return { card, valEl };
   };
-
-  const statBestWpm = makeStatCard('BEST WPM', '—', 'var(--blue)');
-  const statRaces = makeStatCard('RACES COMPLETED', '0', 'var(--ink)');
-  const statWins = makeStatCard('RACE WINS', '0', 'var(--orange)');
-  const statAccount = makeStatCard('PROFILE TYPE', 'Guest', '#c084fc');
-
-  statsGrid.appendChild(statBestWpm.card);
-  statsGrid.appendChild(statRaces.card);
-  statsGrid.appendChild(statWins.card);
-  statsGrid.appendChild(statAccount.card);
-
-  // Recent Races Table / Empty State
-  const recentCard = el('div', {
-    style: {
-      background: CARD_BG,
-      border: '1px solid rgba(168, 85, 247, 0.25)',
-      borderRadius: '14px',
-      padding: '18px 20px',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '10px',
-    },
-  });
-
-  const recentHeader = el('div', {
-    style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' },
-  }, [
-    el('span', {
-      textContent: 'RECENT RACES',
-      style: { fontFamily: FONT_ORBITRON, fontSize: '13px', fontWeight: '700', letterSpacing: '1.5px', color: 'var(--ink)' },
-    }),
-    el('button', {
-      textContent: 'Sign In / Save Account Stats',
-      style: {
-        background: 'none',
-        border: 'none',
-        color: '#c084fc',
-        fontFamily: FONT_ORBITRON,
-        fontSize: '11px',
-        fontWeight: '700',
-        cursor: 'pointer',
-        textDecoration: 'underline',
-      },
-      onclick: () => onOpenAuth && onOpenAuth(),
-    }),
+  const statBestWpm = makeStatCard('BEST WPM', '—', '#65dce6', '01');
+  const statAccuracy = makeStatCard('RECENT ACCURACY', '—', '#65dce6', '02');
+  const statRaces = makeStatCard('RACES COMPLETED', '0', '#dcebf2', '03');
+  const statWins = makeStatCard('RACE WINS', '0', '#ffc27c', '04');
+  [statBestWpm, statAccuracy, statRaces, statWins].forEach(stat => statsGrid.appendChild(stat.card));
+  const recentListEl = el('div', { className: 'tb-race-history', tabIndex: 0, ariaLabel: 'Recent race history' });
+  const recentCard = el('section', { className: 'tb-history-section' }, [
+    el('div', { className: 'tb-history-heading' }, [
+      el('h3', { textContent: 'RECENT RACES' }),
+      el('span', { textContent: 'Latest 20 results · Route schematics' })
+    ]),
+    recentListEl
   ]);
-
-  const recentListEl = el('div', {
-    style: { display: 'flex', flexDirection: 'column', gap: '8px' },
-  });
-
-  recentCard.appendChild(recentHeader);
-  recentCard.appendChild(recentListEl);
-
   progressSection.appendChild(statsHeader);
   progressSection.appendChild(statsGrid);
   progressSection.appendChild(recentCard);
   bodyContainer.appendChild(progressSection);
+  progressSection.style.display = 'none';
+  showPlayPage = () => {
+    overlay.classList.remove('is-progress-page');
+    overlay.classList.add('is-play-page');
+    homeHero.style.display = '';
+    heroSection.style.display = '';
+    progressSection.style.display = 'none';
+    setActiveNav(btnNavPlay);
+    overlay.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  showProgressPage = () => {
+    overlay.classList.add('is-progress-page');
+    overlay.classList.remove('is-play-page');
+    homeHero.style.display = 'none';
+    heroSection.style.display = 'none';
+    progressSection.style.display = 'flex';
+    setActiveNav(btnNavProgress);
+    overlay.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const syncCarDisplay = () => {
     const activeCar = CAR_SUMMARY_LIST.find(c => c.id === selectedCarId) || CAR_SUMMARY_LIST[0];
     const activeHex = typeof selectedPaintHex === 'number' ? selectedPaintHex : activeCar.defaultColor;
     const cssHex = `#${activeHex.toString(16).padStart(6, '0')}`;
     showcaseCard.style.setProperty('--pit-accent', cssHex);
+    const distance = hex => [16, 8, 0].reduce((sum, shift) =>
+      sum + (((hex >> shift) & 255) - ((activeHex >> shift) & 255)) ** 2, 0);
+    const paint = PAINT_PALETTE.find(p => p.hex === activeHex) ||
+      PAINT_PALETTE.reduce((best, p) => distance(p.hex) < distance(best.hex) ? p : best);
+    const imageUrl = import.meta.env.BASE_URL + 'showroom-scenes/' + activeCar.id + '--' + paint.name.toLowerCase() + '.webp';
+    homeCarImage.alt = activeCar.name + ' in ' + paint.name;
+    if (homeCarImage.getAttribute('src') !== imageUrl) {
+      homeCarImage.classList.remove('is-unavailable');
+      homeCarImage.src = imageUrl;
+    }
   };
   syncCarDisplay();
 
@@ -1300,59 +1250,44 @@ export function buildHomeOverlay({
     const totalRaces = user ? Math.max(accountRaces, recentRaces.length) : recentRaces.length;
     const totalWins = user ? Math.max(accountWins, localWins) : localWins;
 
+    homeWpm.textContent = bestWpm > 0 ? String(bestWpm) : '—';
+    const accuracySamples = recentRaces.map(r => Number(r.accuracy)).filter(Number.isFinite);
+    homeAccuracy.textContent = accuracySamples.length ? Math.round(accuracySamples.reduce((a,b) => a+b, 0) / accuracySamples.length) + '%' : '—';
+    homeRaces.textContent = String(totalRaces);
+    statAccuracy.valEl.textContent = homeAccuracy.textContent;
     statBestWpm.valEl.textContent = bestWpm > 0 ? `${bestWpm}` : '—';
     statRaces.valEl.textContent = `${totalRaces}`;
     statWins.valEl.textContent = `${totalWins}`;
-    statAccount.valEl.textContent = user ? 'Account' : 'Guest';
 
-    recentListEl.innerHTML = '';
-    if (!recentRaces || recentRaces.length === 0) {
-      recentListEl.appendChild(
-        el('div', {
-          textContent:
-            'No completed races recorded yet — click Quick Match or Solo Practice above to log your speed and placement.',
-          style: {
-            padding: '14px',
-            borderRadius: '10px',
-            background: 'rgba(6, 11, 25, 0.55)',
-            border: '1px dashed rgba(148, 163, 184, 0.25)',
-            color: 'var(--muted)',
-            fontFamily: FONT_MONO,
-            fontSize: '18px',
-            lineHeight: '1.7',
-          },
-        })
-      );
+    recentListEl.replaceChildren();
+    const records = Array.isArray(recentRaces) ? recentRaces.slice(0, 20) : [];
+    if (!records.length) {
+      recentListEl.appendChild(el('div', { className: 'tb-history-empty', textContent: 'No completed races yet. Your next race will appear here.' }));
       return;
     }
-
-    recentRaces.slice(0, 5).forEach(r => {
-      const row = el('div', {
-        style: {
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '8px',
-          padding: '10px 12px',
-          borderRadius: '10px',
-          background: 'rgba(6, 11, 25, 0.6)',
-          border: '1px solid rgba(56, 189, 248, 0.14)',
-          fontFamily: FONT_MONO,
-          fontSize: '12px',
-        },
-      }, [
-        el('span', {
-          textContent: `#${r.rank || '?'}  ${r.mode === 'ONLINE' ? 'Quick Match' : 'Solo'} • ${r.carName || 'Race Car'}`,
-          style: { color: 'var(--ink)', fontWeight: '700' },
-        }),
-        el('span', {
-          className: 'ttd-stat-value',
-          textContent: `${Math.round(r.wpm || 0)} WPM • ${Math.round(r.accuracy || 100)}% Acc • ${r.finishTimeSec ? `${Number(r.finishTimeSec).toFixed(1)}s` : '—'}`,
-          style: { color: 'var(--blue)' },
-        }),
+    const maps = {
+      alpine: ['alpine', 'Alpine Valley'],
+      forest: ['forest', 'Redwood Forest'],
+      redwood: ['forest', 'Redwood Forest'],
+      nightcity: ['nightcity', 'Night City']
+    };
+    records.forEach(r => {
+      const [mapStyle, mapName] = maps[r.mapId] || ['unknown', 'Unknown route'];
+      const mode = r.mode === 'ONLINE' ? 'Quick Match' : r.mode === 'ENDLESS' ? 'Endless' : 'Solo Practice';
+      const time = Number(r.finishTimeSec);
+      const card = el('article', { className: 'tb-race-card tb-route-' + mapStyle }, [
+        el('div', { className: 'tb-race-card-top' }, [
+          el('span', { className: 'tb-race-mode', textContent: mode }),
+          el('span', { className: 'tb-race-rank', textContent: r.rank ? '#' + r.rank : '—' })
+        ]),
+        el('div', { className: 'tb-race-card-bottom' }, [
+          el('strong', { textContent: mapName }),
+          el('span', { textContent: Math.round(r.wpm || 0) + ' WPM · ' + Math.round(r.accuracy ?? 0) + '% accuracy' +
+            (Number.isFinite(time) && time > 0 ? ' · ' + time.toFixed(1) + 's' : '') }),
+          el('small', { textContent: r.carName || 'Race Car' })
+        ])
       ]);
-      recentListEl.appendChild(row);
+      recentListEl.appendChild(card);
     });
   };
 
@@ -1361,7 +1296,7 @@ export function buildHomeOverlay({
     onlineBadgeEl,
     profilePillEl,
     signOutBtnEl,
-    previewCanvas,
+    previewCanvas: null,
     updateProgress,
     setCarSelection: (carId, paintHex) => {
       if (carId) selectedCarId = carId;

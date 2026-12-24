@@ -6,13 +6,14 @@ import {
   QUEUE_WAIT_SECONDS,
   generateRandomPassage,
 } from '../shared/raceConfig.js';
+import { makePassage } from '../shared/passageLibrary.js';
 import { createSimulatedRacer, stepSimulatedRacer } from './botSimulator.js';
 
 const TICK_MS = 50; // 20 Hz server tick
 const MAX_CHARS_PER_SEC = 28; // ~336 WPM ceiling
 const MAX_PLAUSIBLE_SPEED_MS = 65.0; // ~234 km/h
 const DEFAULT_RECONNECT_GRACE_MS = 20000;
-const DEFAULT_RACE_TIMEOUT_SEC = 120;
+const DEFAULT_RACE_TIMEOUT_SEC = 360;
 
 export class RoomManager {
   constructor({
@@ -110,14 +111,30 @@ export class RoomManager {
 
   _findOpenWaitingRoom() {
     for (const room of this.rooms.values()) {
-      if (room.status === 'WAITING' && room.racers.length < MATCH_SIZE) {
+      if (!room.privateCode && room.status === 'WAITING' && room.racers.length < MATCH_SIZE) {
         return room;
       }
     }
     return null;
   }
 
-  joinQueue(ws, { name, carId, paintHex, mapId, userId = null } = {}) {
+  joinQueue(ws, { name, carId, paintHex, mapId, userId = null, roomAction, roomCode } = {}) {
+    let privateRoom = null;
+    if (roomAction === 'join') {
+      const code = String(roomCode || '').trim().toUpperCase();
+      privateRoom = Array.from(this.rooms.values()).find(r => r.privateCode === code && r.status === 'WAITING');
+      if (!privateRoom || privateRoom.racers.length >= MATCH_SIZE) {
+        this._send(ws, { type: 'QUEUE_ERROR', message: 'Room not found, already started, or full.' });
+        return;
+      }
+    } else if (roomAction && roomAction !== 'create') {
+      this._send(ws, { type: 'QUEUE_ERROR', message: 'Invalid room request.' });
+      return;
+    }
+    if (privateRoom && this.clientToRoom.get(ws) === privateRoom.id) {
+      this._broadcastQueueUpdate(privateRoom);
+      return;
+    }
     // Explicit queue join leaves any prior room immediately
     this.leaveRoom(ws);
 
@@ -125,7 +142,7 @@ export class RoomManager {
     const validCar = CAR_SUMMARY_LIST.find(c => c.id === carId) || CAR_SUMMARY_LIST[0];
     const cleanPaint = typeof paintHex === 'number' ? paintHex : validCar.defaultColor;
 
-    let room = this._findOpenWaitingRoom();
+    let room = roomAction === 'create' ? null : (privateRoom || this._findOpenWaitingRoom());
     if (!room) {
       const roomId = crypto.randomUUID().slice(0, 8);
       room = {
@@ -133,7 +150,7 @@ export class RoomManager {
         raceId: crypto.randomUUID(),
         status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
         mapId: this.mapQueue[this.mapQueueIndex % this.mapQueue.length],
-        passage: generateRandomPassage(55),
+        passage: makePassage({ difficulty: 'balanced', targetWords: 85 }),
         racers: [],
         queueRemaining: this.queueWaitSeconds,
         currentCountdown: 3,
@@ -144,8 +161,14 @@ export class RoomManager {
         persistRetryTimers: new Set(),
         raceStartMs: 0,
       };
+      if (roomAction === 'create') {
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        do {
+          room.privateCode = Array.from(crypto.randomBytes(10), n => alphabet[n & 31]).join('');
+        } while (Array.from(this.rooms.values()).some(r => r.privateCode === room.privateCode));
+      }
       this.rooms.set(roomId, room);
-      this._startQueueTimer(room);
+      if (!room.privateCode) this._startQueueTimer(room);
     }
 
     const usedLanes = new Set(room.racers.map(r => r.laneIndex));
@@ -180,14 +203,26 @@ export class RoomManager {
 
     this._issueReconnectToken(room.id, racer);
     room.racers.push(racer);
+    if (room.privateCode && !room.hostRacerId) room.hostRacerId = racer.id;
     this.clientToRoom.set(ws, room.id);
 
     this._broadcastQueueUpdate(room);
     this._notifyActivity();
 
-    if (room.racers.length >= MATCH_SIZE) {
+    if (!room.privateCode && room.racers.length >= MATCH_SIZE) {
       this._launchRoom(room);
     }
+  }
+
+  startPrivateRoom(ws) {
+    const room = this.rooms.get(this.clientToRoom.get(ws));
+    const racer = room?.racers.find(r => r.ws === ws);
+    if (!room?.privateCode || room.status !== 'WAITING' || !racer || racer.id !== room.hostRacerId
+      || room.racers.length < 2 || room.racers.some(r => !r.ws)) {
+      this._send(ws, { type: 'QUEUE_ERROR', message: 'Only the host can start with at least two connected friends.' });
+      return;
+    }
+    this._launchRoom(room);
   }
 
   _startQueueTimer(room) {
@@ -217,6 +252,9 @@ export class RoomManager {
           countdown: Math.max(0, room.queueRemaining),
           yourId: r.id,
           yourReconnectToken: r.reconnectToken,
+          privateCode: room.privateCode || null,
+          isHost: Boolean(room.privateCode && room.hostRacerId === r.id),
+          canStart: Boolean(room.privateCode && room.hostRacerId === r.id && room.racers.filter(p => p.ws).length >= 2 && room.racers.every(p => p.ws)),
           racers: publicRacers,
         });
       }
@@ -237,7 +275,7 @@ export class RoomManager {
     const usedNames = new Set(room.racers.map(r => r.name.toLowerCase()));
     const allLanes = [0, 1, 2, 3];
 
-    for (const laneIndex of allLanes) {
+    for (const laneIndex of room.privateCode ? [] : allLanes) {
       if (!usedLanes.has(laneIndex)) {
         const simId = `racer-${crypto.randomUUID().slice(0, 6)}`;
         const simRacer = createSimulatedRacer(simId, laneIndex, usedNames);
@@ -313,7 +351,18 @@ export class RoomManager {
 
       for (const r of room.racers) {
         if (r.isSimulated) {
-          stepSimulatedRacer(r, dt, elapsedSec, refHuman);
+          if (!r.finished) {
+            const botIndex = room.racers.indexOf(r);
+            const chars = Math.floor(elapsedSec * (40 + (botIndex * 13) % 31) * 5 / 60);
+            r.charIndex = Math.min(room.passage.length, chars);
+            r.wpm = 40 + (botIndex * 13) % 31;
+            r.z = (r.charIndex / room.passage.length) * FINISH_LINE_Z;
+            r.speed = r.wpm / 3.6;
+            if (r.charIndex === room.passage.length) {
+              r.finished = true;
+              r.finishTime = elapsedSec;
+            }
+          }
         } else if (!r.ws && !r.finished) {
           // Coast gently while awaiting reconnect during 20s grace window
           r.speed = Math.max(0, r.speed - 5.0 * dt);
@@ -415,8 +464,8 @@ export class RoomManager {
     racer.isBoosting = Boolean(state.isBoosting);
     racer.isStumbling = Boolean(state.isStumbling);
 
-    // 4. Ignore client `finished` flag; finish only on validated passage completion or line crossing
-    if (racer.charIndex >= room.passage.length || racer.z >= FINISH_LINE_Z) {
+    // 4. Finish only when the shared passage has been validated in full.
+    if (racer.charIndex >= room.passage.length) {
       racer.finished = true;
       racer.finishTime = Math.max(0.1, elapsedSec);
       racer.isBoosting = false;
@@ -601,6 +650,9 @@ export class RoomManager {
       type: 'ROOM_RESTORED',
       roomId: room.id,
       status: room.status,
+      privateCode: room.privateCode || null,
+      isHost: Boolean(room.privateCode && room.hostRacerId === racer.id),
+      canStart: Boolean(room.privateCode && room.hostRacerId === racer.id && room.racers.length >= 2 && room.racers.every(p => p.ws)),
       mapId: room.mapId,
       passage: room.passage,
       countdown:
@@ -617,6 +669,7 @@ export class RoomManager {
       yourZ: Number((racer.z || 0).toFixed(2)),
       racers: room.racers.map(r => this._publicRacerSummary(r)),
     });
+    if (room.privateCode && room.status === 'WAITING') this._broadcastQueueUpdate(room);
     this._notifyActivity();
   }
 
@@ -632,6 +685,7 @@ export class RoomManager {
     if (!racer) return;
 
     racer.ws = null;
+    if (room.privateCode && room.status === 'WAITING') this._broadcastQueueUpdate(room);
     if (racer.disconnectTimer) clearTimeout(racer.disconnectTimer);
 
     // Refresh grant expiration for the 20s reconnect grace period
@@ -649,6 +703,7 @@ export class RoomManager {
         if (room.racers.length === 0) {
           this._cleanupRoom(roomId);
         } else {
+          if (room.privateCode && !room.racers.some(r => r.id === room.hostRacerId)) room.hostRacerId = room.racers[0].id;
           this._broadcastQueueUpdate(room);
         }
       } else if (room.status !== 'FINISHED') {
@@ -696,6 +751,7 @@ export class RoomManager {
       if (room.racers.length === 0) {
         this._cleanupRoom(roomId);
       } else {
+        if (room.privateCode && !room.racers.some(r => r.id === room.hostRacerId)) room.hostRacerId = room.racers[0].id;
         this._broadcastQueueUpdate(room);
       }
     } else if (racer) {

@@ -1,3 +1,5 @@
+import { IMPORTED_CARS } from '../shared/importedCars.js';
+import { importedCarLoaders } from './importedCarModels.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CAR_MODELS_BASE64 } from './carBase64.js';
@@ -22,22 +24,6 @@ export const CAR_CATALOG = [
     ],
   },
   {
-    id: 'sports-car',
-    key: 'sports-car-01',
-    name: 'Apex Velocity GT',
-    category: 'Sports Coupe',
-    length: 4.49,
-    rearZ: -2.25,
-    scale: 1.0,
-    defaultColor: 0x2563eb, // Cobalt Blue
-    flameColors: { inner: 0xe0f2fe, outer: 0x0284c7, emissive: 0x38bdf8 },
-    sparkLevel: 1,
-    tailpipeOffsets: [
-      { x: -0.38, y: 0.28, z: -2.25, radius: 0.09, length: 1.4 },
-      { x: 0.38, y: 0.28, z: -2.25, radius: 0.09, length: 1.4 },
-    ],
-  },
-  {
     id: 'rally-car',
     key: 'rally-car-01',
     name: 'Turbo Rally RS',
@@ -53,150 +39,7 @@ export const CAR_CATALOG = [
       { x: 0.35, y: 0.30, z: -2.10, radius: 0.09, length: 1.4 },
     ],
   },
-  {
-    id: 'police-car',
-    key: 'police-car-01',
-    name: 'Interceptor Patrol',
-    category: 'Police Cruiser',
-    length: 4.91,
-    rearZ: -2.42,
-    scale: 1.0,
-    defaultColor: 0x1e293b, // Stealth Midnight
-    flameColors: { inner: 0xe0f2fe, outer: 0x0ea5e9, emissive: 0x38bdf8 },
-    sparkLevel: 1,
-    tailpipeOffsets: [
-      { x: -0.40, y: 0.28, z: -2.42, radius: 0.09, length: 1.4 },
-      { x: 0.40, y: 0.28, z: -2.42, radius: 0.09, length: 1.4 },
-    ],
-  },
-  {
-    id: 'taxi',
-    key: 'taxi-01',
-    name: 'Metro Yellow Cab',
-    category: 'City Taxi',
-    length: 4.81,
-    rearZ: -2.42,
-    scale: 1.0,
-    defaultColor: 0xeab308, // Cyber Taxi Yellow
-    flameColors: { inner: 0xfffbeb, outer: 0xf59e0b, emissive: 0xd97706 },
-    sparkLevel: 2,
-    tailpipeOffsets: [
-      { x: -0.38, y: 0.28, z: -2.42, radius: 0.09, length: 1.4 },
-      { x: 0.38, y: 0.28, z: -2.42, radius: 0.09, length: 1.4 },
-    ],
-  },
-  {
-    id: 'sedan',
-    key: 'sedan-01',
-    name: 'Silver Phantom',
-    category: 'Executive Sedan',
-    length: 4.81,
-    rearZ: -2.42,
-    scale: 1.0,
-    defaultColor: 0x94a3b8, // Metallic Silver
-    flameColors: { inner: 0xe0f2fe, outer: 0x0284c7, emissive: 0x38bdf8 },
-    sparkLevel: 1,
-    tailpipeOffsets: [
-      { x: -0.38, y: 0.28, z: -2.42, radius: 0.08, length: 1.3 },
-      { x: 0.38, y: 0.28, z: -2.42, radius: 0.08, length: 1.3 },
-    ],
-  },
-  {
-    id: 'hatchback',
-    key: 'hatchback-01',
-    name: 'Sprint City Hatch',
-    category: 'City Hatchback',
-    length: 4.13,
-    rearZ: -2.07,
-    scale: 1.0,
-    defaultColor: 0x10b981, // Emerald Green
-    flameColors: { inner: 0xecfdf5, outer: 0x059669, emissive: 0x10b981 },
-    sparkLevel: 1,
-    tailpipeOffsets: [
-      { x: -0.34, y: 0.28, z: -2.07, radius: 0.08, length: 1.3 },
-      { x: 0.34, y: 0.28, z: -2.07, radius: 0.08, length: 1.3 },
-    ],
-  },
-  {
-    id: 'suv',
-    key: 'suv-01',
-    name: 'Titan Offroad SUV',
-    category: 'Performance SUV',
-    length: 4.86,
-    rearZ: -2.45,
-    scale: 1.0,
-    defaultColor: 0x8b5cf6, // Royal Violet
-    flameColors: { inner: 0xfdf4ff, outer: 0x9333ea, emissive: 0xd946ef },
-    sparkLevel: 3,
-    tailpipeOffsets: [
-      { x: -0.42, y: 0.32, z: -2.45, radius: 0.10, length: 1.5 },
-      { x: 0.42, y: 0.32, z: -2.45, radius: 0.10, length: 1.5 },
-    ],
-  },
-  {
-    id: 'pickup-truck',
-    key: 'pickup-truck-01',
-    name: 'Ironclad Pickup',
-    category: 'Pickup Truck',
-    length: 5.40,
-    rearZ: -2.71,
-    scale: 0.95,
-    defaultColor: 0xc2410c, // Burnt Copper
-    flameColors: { inner: 0xffedd5, outer: 0xea580c, emissive: 0xf97316 },
-    sparkLevel: 2,
-    tailpipeOffsets: [
-      { x: -0.42, y: 0.32, z: -2.71, radius: 0.11, length: 1.5 },
-      { x: 0.42, y: 0.32, z: -2.71, radius: 0.11, length: 1.5 },
-    ],
-  },
-  {
-    id: 'delivery-van',
-    key: 'delivery-van-01',
-    name: 'Express Speed Van',
-    category: 'Delivery Van',
-    length: 5.48,
-    rearZ: -2.74,
-    scale: 0.92,
-    defaultColor: 0x0284c7, // Sky Blue
-    flameColors: { inner: 0xe0f2fe, outer: 0x0284c7, emissive: 0x38bdf8 },
-    sparkLevel: 1,
-    tailpipeOffsets: [
-      { x: -0.40, y: 0.30, z: -2.74, radius: 0.10, length: 1.4 },
-      { x: 0.40, y: 0.30, z: -2.74, radius: 0.10, length: 1.4 },
-    ],
-  },
-  {
-    id: 'box-truck',
-    key: 'box-truck-01',
-    name: 'Freight Hauler 500',
-    category: 'Commercial Truck',
-    length: 7.05,
-    rearZ: -3.53,
-    scale: 0.78,
-    defaultColor: 0x475569, // Slate Industrial
-    flameColors: { inner: 0xffedd5, outer: 0xc2410c, emissive: 0xea580c },
-    sparkLevel: 2,
-    tailpipeOffsets: [
-      { x: -0.44, y: 0.35, z: -3.53, radius: 0.12, length: 1.6 },
-      { x: 0.44, y: 0.35, z: -3.53, radius: 0.12, length: 1.6 },
-    ],
-  },
-  {
-    id: 'city-bus',
-    key: 'city-bus-01',
-    name: 'Apex Rapid Bus',
-    category: 'Transit Bus',
-    length: 11.12,
-    rearZ: -5.56,
-    scale: 0.65,
-    defaultColor: 0x059669, // Transit Teal
-    flameColors: { inner: 0xe0f2fe, outer: 0x0284c7, emissive: 0x38bdf8 },
-    sparkLevel: 1,
-    tailpipeOffsets: [
-      { x: -0.46, y: 0.38, z: -5.56, radius: 0.14, length: 1.8 },
-      { x: 0.46, y: 0.38, z: -5.56, radius: 0.14, length: 1.8 },
-    ],
-  },
+  ...IMPORTED_CARS,
 ];
 
 // Color palette choices for fresh randomization
@@ -216,6 +59,8 @@ export const PAINT_PALETTE = [
 ];
 
 const _templateCache = new Map();
+const _pendingModels = new Map();
+export const isCarModelReady = key => _templateCache.has(key);
 const _loader = new GLTFLoader();
 
 function decodeBase64ToArrayBuffer(base64Str) {
@@ -239,29 +84,59 @@ function decodeBase64ToArrayBuffer(base64Str) {
  * Pre-parse a single model key into template cache.
  */
 export function preloadModelKey(key) {
-  if (_templateCache.has(key)) {
-    return Promise.resolve(_templateCache.get(key));
-  }
-  return new Promise((resolve, reject) => {
-    const base64Str = CAR_MODELS_BASE64[key];
-    if (!base64Str) {
-      return reject(new Error('Model key not found: ' + key));
+  if (_templateCache.has(key)) return Promise.resolve(_templateCache.get(key));
+  if (_pendingModels.has(key)) return _pendingModels.get(key);
+  const task = (async () => {
+    const originalModels = {
+      'porsche-911-turbo-s': {file:'porsche-911-turbo-s.glb', scale:4.53/3.187},
+      'quadra-turbo-r': {file:'quadra-turbo-r.glb', scale:4.8/2.857}
+    };
+    const original = originalModels[key];
+    if (original) {
+      const gltf = await _loader.loadAsync(import.meta.env.BASE_URL + 'models/' + original.file);
+      const scene = gltf.scene;
+      scene.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(scene);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const wheels = [];
+      scene.traverse(o => {
+        const name = o.userData.name || o.name;
+        if (key === 'porsche-911-turbo-s' && /^wheel\.\d+_\d+$/i.test(name)) wheels.push({object:o});
+        if (key === 'quadra-turbo-r' && ['FL','FR','RW'].includes(name)) {
+          wheels.push({object:o, name: name === 'RW' ? 'Wheel_RL' : 'Wheel_' + name});
+        }
+      });
+      for (const wheel of wheels) {
+        const box = new THREE.Box3().setFromObject(wheel.object);
+        const point = box.getCenter(new THREE.Vector3());
+        const pivot = new THREE.Group();
+        pivot.name = wheel.name || ('Wheel_' + (point.z > center.z ? 'F' : 'R') + (point.x > center.x ? 'L' : 'R'));
+        scene.add(pivot);
+        pivot.position.copy(scene.worldToLocal(point));
+        pivot.updateMatrixWorld(true);
+        pivot.attach(wheel.object);
+      }
+      const centered = new THREE.Group();
+      centered.scale.setScalar(original.scale);
+      centered.position.set(-center.x*original.scale, -bounds.min.y*original.scale, -center.z*original.scale);
+      centered.add(scene);
+      const template = new THREE.Group();
+      template.add(centered);
+      _templateCache.set(key, template);
+      return template;
     }
-    try {
-      const buffer = decodeBase64ToArrayBuffer(base64Str);
-      _loader.parse(
-        buffer,
-        '',
-        (gltf) => {
-          _templateCache.set(key, gltf.scene);
-          resolve(gltf.scene);
-        },
-        reject
-      );
-    } catch (err) {
-      reject(err);
-    }
-  });
+    const encoded = importedCarLoaders[key]
+      ? (await importedCarLoaders[key]()).default
+      : CAR_MODELS_BASE64[key];
+    if (!encoded) throw new Error('Model key not found: ' + key);
+    const buffer = decodeBase64ToArrayBuffer(encoded);
+    const gltf = await new Promise((resolve, reject) => _loader.parse(buffer, '', resolve, reject));
+    _templateCache.set(key, gltf.scene);
+    return gltf.scene;
+  })();
+  _pendingModels.set(key, task);
+  task.finally(() => _pendingModels.delete(key)).catch(() => {});
+  return task;
 }
 
 /**
@@ -269,7 +144,7 @@ export function preloadModelKey(key) {
  * Takes only ~15-20 ms total.
  */
 export function preloadAllCarModels() {
-  const promises = CAR_CATALOG.map((car) => preloadModelKey(car.key));
+  const promises = CAR_CATALOG.filter(car => !car.imported).map(car => preloadModelKey(car.key));
   return Promise.all(promises);
 }
 
@@ -302,15 +177,41 @@ export function getCarMesh(carDef, customPaintHex = null, reflectionMap = null) 
       child.receiveShadow = true;
       child.userData.usesSharedGeometry = true;
 
-      // Clone material so recoloring one car doesn't affect others
-      if (child.material) {
-        child.material = cloneCarMaterial(child.material);
-        if (child.material.name === 'Paint' && chosenPaint !== undefined) {
-          child.material.color.setHex(chosenPaint);
+      // Imported models may use several material slots per mesh.
+      const prepareMaterial = source => {
+        if (!source) return source;
+        if (carDef.nativePaint) {
+          const material = source.clone();
+          const name = source.name.toLowerCase();
+          const primary = name === 'paint1';
+          const shade = carDef.key === 'porsche-911-turbo-s' && /^paint[23]$/.test(name);
+          if ((primary || shade) && customPaintHex !== null && chosenPaint !== carDef.defaultColor && material.color) {
+            const factor = shade ? source.color.g / 0.0508765 : 1;
+            material.color.setHex(chosenPaint).multiplyScalar(factor);
+          }
+          return material;
         }
-        applyCarFinish(child.material, reflectionMap);
-        polishCarSurface(child);
-      }
+        if (carDef.fixedAppearance) return source.clone();
+        let material = source.clone();
+        if (carDef.imported && /^Paint(?:[._]?\d+)?$/i.test(material.name)) material.name = 'Paint';
+        material = cloneCarMaterial(material);
+        if (carDef.imported && /glass/i.test(material.name) && material.color) {
+          material.color.setHex(0x26394b);
+          material.map = null;
+          material.transparent = false;
+          material.opacity = 1;
+          material.depthWrite = true;
+        }
+        if (material.name === 'Paint' && chosenPaint !== undefined && material.color) {
+          material.color.setHex(chosenPaint);
+          if (carDef.imported) material.map = null;
+        }
+        applyCarFinish(material, reflectionMap);
+        return material;
+      };
+      child.material = Array.isArray(child.material)
+        ? child.material.map(prepareMaterial) : prepareMaterial(child.material);
+      if (!carDef.fixedAppearance && !carDef.nativePaint && !Array.isArray(child.material)) polishCarSurface(child);
     }
 
     // Capture wheels for physics rotation
@@ -320,7 +221,7 @@ export function getCarMesh(carDef, customPaintHex = null, reflectionMap = null) 
   });
 
   carClone.userData.wheels = wheels;
-  carClone.userData.wheelRadius = 0.295 * (carDef.scale || 1.0);
+  carClone.userData.wheelRadius = carDef.wheelRadius || 0.295 * (carDef.scale || 1.0);
   carClone.userData.carDef = carDef;
   carClone.userData.tailpipeOffsets = carDef.tailpipeOffsets;
   carClone.userData.flameColors = carDef.flameColors;
@@ -338,7 +239,7 @@ export async function loadCarMesh(carDef, customPaintHex = null) {
 }
 
 /**
- * Returns a randomized fleet of `count` distinct cars selected at random from the 12 models.
+ * Returns a randomized fleet of `count` distinct cars selected at random from the available models.
  * Each car is assigned a distinct model and vibrant paint color.
  */
 export function getRandomFleet(count = 4) {

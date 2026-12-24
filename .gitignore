@@ -5,3 +5,6 @@ server/data/
 blender_workspace/
 .DS_Store
 *.log
+
+# Supabase CLI local linkage metadata
+supabase/.temp/

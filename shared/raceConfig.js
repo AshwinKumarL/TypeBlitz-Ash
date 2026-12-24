@@ -1,3 +1,4 @@
+import { IMPORTED_CARS } from './importedCars.js';
 /**
  * shared/raceConfig.js
  * Shared pure-JS constants, car metadata, realistic racer aliases, and passage generator
@@ -44,21 +45,13 @@ export const PAINT_PALETTE = [
   { name: 'Cyan', hex: 0x06b6d4 },
   { name: 'Silver', hex: 0x94a3b8 },
   { name: 'Stealth', hex: 0x1e293b },
+  { name: 'Violet', hex: 0x8b5cf6 },
 ];
 
 export const CAR_SUMMARY_LIST = [
   { id: 'race-car', name: 'Formula GTR', category: 'GT Race Car', defaultColor: 0xdc2626 },
-  { id: 'sports-car', name: 'Apex Velocity GT', category: 'Sports Coupe', defaultColor: 0x2563eb },
   { id: 'rally-car', name: 'Turbo Rally RS', category: 'Rally Hatchback', defaultColor: 0xf59e0b },
-  { id: 'police-car', name: 'Interceptor Patrol', category: 'Police Cruiser', defaultColor: 0x1e293b },
-  { id: 'taxi', name: 'Metro Yellow Cab', category: 'City Taxi', defaultColor: 0xeab308 },
-  { id: 'sedan', name: 'Silver Phantom', category: 'Executive Sedan', defaultColor: 0x94a3b8 },
-  { id: 'hatchback', name: 'Sprint City Hatch', category: 'City Hatchback', defaultColor: 0x10b981 },
-  { id: 'suv', name: 'Titan Offroad SUV', category: 'Performance SUV', defaultColor: 0x8b5cf6 },
-  { id: 'pickup-truck', name: 'Ironclad Pickup', category: 'Pickup Truck', defaultColor: 0xc2410c },
-  { id: 'delivery-van', name: 'Express Speed Van', category: 'Delivery Van', defaultColor: 0x0284c7 },
-  { id: 'box-truck', name: 'Freight Hauler 500', category: 'Commercial Truck', defaultColor: 0x475569 },
-  { id: 'city-bus', name: 'Apex Rapid Bus', category: 'Transit Bus', defaultColor: 0x059669 },
+  ...IMPORTED_CARS,
 ];
 
 // Realistic player handles used for silent backfill (never labeled as bots)

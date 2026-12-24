@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100" fill="none">
+<defs>
+ <linearGradient id="steel" x1="20" y1="10" x2="88" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#ffffff"/><stop offset=".32" stop-color="#d8e8eb"/><stop offset=".57" stop-color="#81979f"/><stop offset=".76" stop-color="#e4f1f2"/><stop offset="1" stop-color="#748b94"/></linearGradient>
+ <linearGradient id="ion" x1="35" y1="32" x2="90" y2="86" gradientUnits="userSpaceOnUse"><stop stop-color="#b6fff7"/><stop offset=".36" stop-color="#36f5e3"/><stop offset="1" stop-color="#00a9bc"/></linearGradient>
+</defs>
+<path d="M116 12C78 9 36 18 15 40 2 54 5 67 22 76L53 88 30 69C14 56 32 35 57 25 76 17 96 14 116 12Z" fill="url(#steel)"/>
+<path d="M109 19C79 23 49 33 38 47 28 60 41 71 58 80L90 88C70 73 50 61 50 52 50 40 79 25 109 19Z" fill="url(#ion)"/>
+<path d="M14 49C23 29 60 15 93 14" stroke="#fff" stroke-opacity=".65" stroke-width="1.2" stroke-linecap="round"/>
+</svg>

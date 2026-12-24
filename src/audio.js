@@ -1196,6 +1196,11 @@ export class AudioManager {
   // MUTE & MASTER VOLUME CONTROLS
   // ─────────────────────────────────────────────────────────────────────────
 
+  setMusicVolume(volume) {
+    this._musicVolume = Math.max(0, Math.min(1, Number(volume) || 0));
+    if (this._musicAudio) this._musicAudio.volume = this._muted ? 0 : this._musicVolume;
+  }
+
   setMuted(muted) {
     this._muted = muted;
     if (this._musicAudio) {

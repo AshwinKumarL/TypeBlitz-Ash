@@ -4,11 +4,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <link rel="icon" type="image/svg+xml" href="/src/assets/typeblitz-mark.svg">
+  <link rel="stylesheet" href="/src/boot.css">
+  <link rel="stylesheet" href="/src/homeLayout.css">
+  <link rel="stylesheet" href="/src/garageShowroom.css">
   <title>TypeBlitz — Multiplayer 3D Typing Game</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@400;700&family=Orbitron:wght@700;900&family=Saira+Condensed:wght@600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Rajdhani:wght@500;600;700&family=Tektur:wght@500;600;700;800;900&family=JetBrains+Mono:wght@400;700&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="/src/raceHud.css">
   <style>
@@ -26,9 +30,9 @@
       --gold: #facc15;
       --silver: #cbd5e1;
       --bronze: #d97706;
-      --font-display: 'Orbitron', system-ui, sans-serif;
-      --font-nav: 'Chakra Petch', 'Saira Condensed', sans-serif;
-      --font-stat: 'Saira Condensed', sans-serif;
+      --font-display: 'Tektur', 'Arial Narrow', 'Segoe UI', sans-serif;
+      --font-nav: 'Manrope', 'Segoe UI', Arial, sans-serif;
+      --font-stat: 'Rajdhani', 'Arial Narrow', 'Segoe UI', sans-serif;
       --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     }
 
@@ -114,6 +118,12 @@
 </head>
 
 <body>
+  <div id="boot-screen" role="status" aria-label="Loading TypeBlitz">
+    <div class="boot-art"></div><div class="boot-vignette"></div><div class="boot-emblem" aria-hidden="true"></div>
+    <div class="boot-heading"><span class="boot-kicker">TYPEBLITZ / RACING DIVISION</span><strong class="boot-wordmark"><img src="/src/assets/typeblitz-wordmark.svg" alt="TypeBlitz"></strong><p>THE FASTER YOU TYPE, THE FASTER YOU GO</p></div>
+    <div class="boot-footer"><span>INITIALIZING RACE CONTROL</span><div class="boot-progress"><i></i></div><small>Preparing your starting grid</small><button id="boot-retry" hidden onclick="location.reload()">Retry loading</button></div>
+  </div>
+  <script>window.bootStarted = performance.now(); window.bootReady = function () { var screen = document.getElementById("boot-screen"); setTimeout(function () { screen.classList.add("boot-complete"); setTimeout(function () { screen.remove(); }, 450); }, Math.max(0, 3500 - (performance.now() - window.bootStarted))); }; setTimeout(function () { var retry = document.getElementById("boot-retry"); if (retry) retry.hidden = false; }, 20000);</script>
   <canvas id="game-canvas"></canvas>
   <script type="module" src="./src/game.js"></script>
 </body>

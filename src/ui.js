@@ -1,5 +1,7 @@
 // ui.js — Modern Type To Drive UI & HUD Controller
+import { buildSettingsDialog, readSettings } from './settings.js';
 import { buildAuthOverlay, buildLobbyOverlay } from './uiAuthLobby.js';
+import { openRoomMatchDialog } from './roomMatchDialog.js';
 import { buildHomeOverlay } from './uiHome.js';
 import { buildGarageOverlay } from './uiGarage.js';
 import { buildTypingTestOverlay } from './uiTypingTest.js';
@@ -192,9 +194,6 @@ export class UIController {
     const topRight = el('div', {
       id: 'hud-top-right',
       style: {
-        position: 'absolute',
-        top: '18px',
-        right: '22px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'flex-end',
@@ -558,10 +557,12 @@ export class UIController {
       initialPaintHex: this.selectedPaintHex,
       initialMapId: this.selectedMapId,
       onQuickMatch: () => this.onQuickMatch && this.onQuickMatch(),
+      onRoomMatch: () => openRoomMatchDialog((action, code) => this.onRoomMatch?.(action, code)),
       onPlaySolo: () => this.onPlay && this.onPlay(),
       onPlayEndless: () => this.onPlayEndless && this.onPlayEndless(),
       onOpenTypingTest: () => this.showTypingTestPage(),
       onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
+      onOpenSettings: () => this.onOpenSettings?.(),
       onLogout: () => this.onLogout && this.onLogout(),
       onOpenGarage: () => this.showGarage(),
       onTestNitro: () => this.onTestNitro && this.onTestNitro(),
@@ -689,6 +690,7 @@ export class UIController {
     this.lobbyView = buildLobbyOverlay({
       onCancel: () => this.onCancelQueue && this.onCancelQueue(),
       onRetry: () => this.onRetryQueue && this.onRetryQueue(),
+      onStartPrivate: () => this.onStartPrivate?.(),
     });
     this.container.appendChild(this.lobbyView.el);
 
@@ -827,9 +829,19 @@ export class UIController {
     }
   }
 
-  showAuth(initialName = '') {
+  initSettings(callbacks) {
+    this.settingsDialog = buildSettingsDialog(callbacks);
+    this.applyTypingPosition(readSettings().position);
+  }
+
+  applyTypingPosition(position) {
+    if (this.hudRoot) this.hudRoot.dataset.typingPosition = position === 'bottom' ? 'bottom' : 'middle';
+  }
+
+  showAuth(initialName = '', accountMode = false) {
     if (this.authView) {
       this.authView.setInitialName(initialName);
+      if (accountMode) this.authView.setAccountMode?.();
       this.authView.el.style.display = 'flex';
     }
   }
@@ -884,13 +896,19 @@ export class UIController {
 
   updateOnlineCount(counts) {
     if (!this.onlineBadgeEl) return;
+    if (counts == null) {
+      this.onlineBadgeEl.textContent = 'Offline';
+      this.onlineBadgeEl.dataset.state = 'offline';
+      return;
+    }
+    this.onlineBadgeEl.dataset.state = 'online';
     if (typeof counts === 'object' && counts !== null) {
       const online = counts.online ?? counts.count ?? 1;
       const active = counts.active ?? 0;
       this.onlineBadgeEl.textContent =
-        active > 0 ? `● ${online} ONLINE • ${active} IN RACE` : `● ${online} ONLINE`;
+        `● ${online} ONLINE`;
     } else {
-      this.onlineBadgeEl.textContent = `● ${counts || 1} ONLINE`;
+      this.onlineBadgeEl.textContent = `● ${counts} ONLINE`;
     }
   }
 
@@ -1273,7 +1291,7 @@ export class UIController {
     }
     if (this.pauseRestartBtn) {
       this.pauseRestartBtn.style.display = isOnline ? 'none' : 'inline-block';
-      this.pauseRestartBtn.textContent = isTypingTest ? 'RESTART TEST' : (isEndless ? 'RESTART RUN' : 'RESTART RACE');
+      this.pauseRestartBtn.textContent = isTypingTest ? 'RESTART TEST' : (isEndless ? 'CONTINUE STORY' : 'RESTART RACE');
     }
     this.pauseOverlay.style.display = 'flex';
   }
@@ -1411,6 +1429,40 @@ export class UIController {
 
   hideFinish() {
     if (this.finishOverlay) this.finishOverlay.style.display = 'none';
+  }
+
+  // Sample the rendered scene beneath the floating text at a low cadence.
+  updateTypingContrast(sceneCanvas) {
+    if (!this.hudRoot || !this.typingViewportEl || !sceneCanvas || this.hudRoot.style.display === 'none') return;
+    const now = performance.now();
+    if (now < (this._nextContrastSample || 0)) return;
+    this._nextContrastSample = now + 500;
+    const rect = this.typingViewportEl.getBoundingClientRect();
+    const scene = sceneCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || !scene.width || !scene.height) return;
+    try {
+      if (!this._contrastCanvas) {
+        this._contrastCanvas = document.createElement('canvas');
+        this._contrastCanvas.width = 24;
+        this._contrastCanvas.height = 4;
+      }
+      const ctx = this._contrastCanvas.getContext('2d', { willReadFrequently: true });
+      const sx = (rect.left - scene.left) * sceneCanvas.width / scene.width;
+      const sy = (rect.top - scene.top) * sceneCanvas.height / scene.height;
+      const sw = rect.width * sceneCanvas.width / scene.width;
+      const sh = rect.height * sceneCanvas.height / scene.height;
+      ctx.drawImage(sceneCanvas, sx, sy, sw, sh, 0, 0, 24, 4);
+      const pixels = ctx.getImageData(0, 0, 24, 4).data;
+      let luminance = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        luminance += (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
+      }
+      luminance /= pixels.length / 4;
+      const previous = this.hudRoot.dataset.textContrast || 'dark';
+      this.hudRoot.dataset.textContrast = luminance > 0.64 ? 'light' : luminance < 0.49 ? 'dark' : previous;
+    } catch {
+      this.hudRoot.dataset.textContrast = 'dark';
+    }
   }
 
   _centerTypingTrack(smooth = true) {

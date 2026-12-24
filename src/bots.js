@@ -5,7 +5,7 @@ import {
   createPorscheMesh,
 } from './carModels.js';
 import { LANE_CENTERS, FINISH_LINE_Z } from './straightRoad.js';
-import { getCarMesh } from './carCatalog.js';
+import { getCarMesh, isCarModelReady, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
 export class BotManager {
@@ -208,11 +208,11 @@ export class BotManager {
    * Randomize bot car 3D models from the catalog.
    * Swaps in fresh 3D low-poly models, custom paints, and calibrated exhaust flames.
    */
-  randomizeFleet(botFleetList) {
+  randomizeFleet(botFleetList, startIndex = 0) {
     if (!Array.isArray(botFleetList) || botFleetList.length === 0) return;
 
     botFleetList.forEach((item, idx) => {
-      const bot = this.bots[idx];
+      const bot = this.bots[idx + startIndex];
       if (!bot) return;
 
       const def = item.def;
@@ -245,6 +245,16 @@ export class BotManager {
         bot.isStumbling = false;
         bot.stumbleTimeRemaining = 0;
         bot.mistakeCooldown = THREE.MathUtils.randFloat(7.0, 16.0);
+        if (!isCarModelReady(def.key)) {
+          preloadModelKey(def.key).then(() => {
+            if (bot.mesh !== newMesh || !newMesh.parent) return;
+            const position = newMesh.position.clone();
+            const rotation = newMesh.rotation.clone();
+            this.randomizeFleet([item], idx + startIndex);
+            bot.mesh.position.copy(position);
+            bot.mesh.rotation.copy(rotation);
+          }).catch(() => {});
+        }
       }
     });
   }

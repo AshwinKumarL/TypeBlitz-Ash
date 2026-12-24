@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { AuthStore } from './authStore.js';
+import { StoryStore } from './storyStore.js';
 import { RoomManager } from './roomManager.js';
 import { createAuthRateLimiter } from './rateLimiter.js';
 import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
@@ -30,6 +31,7 @@ export function createAppServer({
   app.use(express.json({ limit: '64kb' }));
 
   const authStore = new AuthStore(dataDir);
+  const storyStore = new StoryStore(authStore);
   const authLimiter = createAuthRateLimiter(authRateLimit);
 
   // Deduplicated client tracking: clientId -> Set<ws>
@@ -83,6 +85,19 @@ export function createAppServer({
     res.json({ ok: true, online, active });
   });
 
+  // Render checks database readiness as well as HTTP availability.
+  app.get('/api/ready', async (_req, res) => {
+    if (!authStore.useSupabase) return res.json({ ok: true, storage: 'local' });
+    try {
+      const checks = [['profiles','id,display_name,typing_tests,best_accuracy'], ['race_results','id,race_id'],
+        ['typing_test_results','id,user_id'], ['story_progress','user_id,checkpoint,revision'], ['story_ranked_scores','id,user_id,wpm']];
+      const results = await Promise.all(checks.map(([table, columns]) =>
+        authStore.supabaseAdmin.from(table).select(columns).limit(0).abortSignal(AbortSignal.timeout(5000))));
+      if (results.some(result => result.error)) return res.status(503).json({ ok: false });
+      return res.json({ ok: true, storage: 'supabase' });
+    } catch { return res.status(503).json({ ok: false });
+    }
+  });
   app.post('/api/auth/register', authLimiter.middleware('register'), async (req, res) => {
     try {
       const result = await authStore.register(req.body || {});
@@ -149,6 +164,46 @@ export function createAppServer({
       return res.status(503).json({ error: 'Recent races are temporarily unavailable.' });
     }
   });
+
+
+  const storyUser = async (req, res) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+    const user = await authStore.verifyToken(token);
+    if (!user) res.status(401).json({ error: 'Sign in to sync story progress.' });
+    return user;
+  };
+  const storyRoute = action => async (req, res) => {
+    try { await action(req, res); }
+    catch (err) {
+      console.error('[Story] Service error:', err.message);
+      if (!res.headersSent) res.status(503).json({ error: 'Story cloud service is unavailable. Please try again.' });
+    }
+  };
+  app.get('/api/story/progress', storyRoute(async (req, res) => {
+    const user = await storyUser(req, res); if (!user) return;
+    res.json({ progress: await storyStore.read(user.id) });
+  }));
+  app.put('/api/story/progress', storyRoute(async (req, res) => {
+    const user = await storyUser(req, res); if (!user) return;
+    const result = await storyStore.save(user.id, req.body?.checkpoint, req.body?.revision);
+    if (result.invalid) return res.status(400).json({ error: 'Invalid checkpoint.' });
+    if (result.conflict) return res.status(409).json({ error: 'A newer checkpoint exists on another device.' });
+    res.json({ progress: result });
+  }));
+  app.post('/api/story/ranked/start', storyRoute(async (req, res) => {
+    const user = await storyUser(req, res); if (!user) return;
+    res.json(storyStore.startRanked(user.id));
+  }));
+  app.post('/api/story/ranked/finish', storyRoute(async (req, res) => {
+    const user = await storyUser(req, res); if (!user) return;
+    const score = await storyStore.finishRanked(user.id, req.body?.id, req.body?.typedText);
+    if (!score) return res.status(400).json({ error: 'Ranked session expired or invalid.' });
+    res.json({ score });
+  }));
+  app.get('/api/story/leaderboard', storyRoute(async (_req, res) => {
+    res.json({ scores: await storyStore.leaderboard() });
+  }));
 
   app.post('/api/typing-tests', async (req, res) => {
     try {
@@ -274,6 +329,8 @@ export function createAppServer({
               paintHex: msg.paintHex,
               mapId: msg.mapId,
               userId,
+              roomAction: msg.roomAction,
+              roomCode: msg.roomCode,
             });
             break;
           }
@@ -287,6 +344,9 @@ export function createAppServer({
             break;
           case 'LEAVE_QUEUE':
             roomManager.leaveRoom(ws);
+            break;
+          case 'START_PRIVATE':
+            roomManager.startPrivateRoom(ws);
             break;
           case 'START_NOW':
             if (ws.readyState === 1) {

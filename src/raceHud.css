@@ -114,7 +114,7 @@
   width: 100%;
   height: 100%;
   overflow: visible;
-  font-family: 'Chakra Petch', 'Segoe UI', Arial, sans-serif;
+  font-family: var(--font-nav);
 }
 .race-gauge-track, .race-gauge-limit { fill: none; }
 .race-gauge-track { stroke: url(#race-dial-rim); stroke-width: 2.4; }
@@ -161,4 +161,171 @@
 @media (max-height: 475px) and (min-width: 560px) {
   #hud-root { --race-inset: 9px; --race-telemetry-size: 130px; --race-gauge-size: 144px; }
   #typing-ribbon-wrapper { width: min(660px, calc(100% - 290px)); bottom: var(--race-inset); }
+}
+
+/* Floating typing text */
+#typing-ribbon-wrapper {
+  top: 15vh;
+  bottom: auto;
+  width: min(660px, 48vw);
+}
+#typing-box, #typing-box.race-typing-error {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#typing-box .race-typing-inner > div:nth-child(2) { display: none; }
+#typing-box .race-typing-inner > div:first-child > div > span:nth-child(2) {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 1px 5px !important;
+  text-shadow: 0 1px 4px #101923, 0 0 10px #101923;
+}
+#typing-box .race-typing-inner { min-height: 0; }
+#typing-box .race-typing-inner > div:first-child {
+  text-shadow: 0 1px 4px #101923, 0 0 10px #101923;
+}
+#typing-box.race-typing-error .race-typing-inner > div:first-child { color: #fca5a5; }
+#hud-root.is-typing-test #typing-ribbon-wrapper {
+  top: 15vh;
+  bottom: auto;
+  width: min(660px, 48vw);
+}
+@media (max-width: 750px) {
+  #typing-ribbon-wrapper, #hud-root.is-typing-test #typing-ribbon-wrapper {
+    top: 26vh;
+    bottom: auto;
+    width: 92vw;
+  }
+}
+
+/* Position the floating tape at the road's upper-middle sightline. */
+#typing-ribbon-wrapper, #hud-root.is-typing-test #typing-ribbon-wrapper {
+  top: 39vh;
+  bottom: auto;
+  width: min(660px, 48vw);
+}
+#hud-root[data-text-contrast="light"] #typing-box .race-typing-inner > div:first-child > div > span {
+  color: #182431 !important;
+  text-shadow: 0 1px 3px rgba(255,255,255,.9) !important;
+}
+#hud-root[data-text-contrast="light"] #typing-box .race-typing-inner > div:first-child > div > span:first-child {
+  color: #006746 !important;
+  opacity: 1 !important;
+}
+#hud-root[data-text-contrast="dark"] #typing-box .race-typing-inner > div:first-child > div > span:first-child {
+  color: #51e3ad !important;
+  opacity: 1 !important;
+}
+@media (max-width: 750px) {
+  #typing-ribbon-wrapper, #hud-root.is-typing-test #typing-ribbon-wrapper {
+    top: 39vh;
+    width: 92vw;
+  }
+}
+
+#hud-root[data-typing-position="bottom"] #typing-ribbon-wrapper,
+#hud-root.is-typing-test[data-typing-position="bottom"] #typing-ribbon-wrapper {
+  top: auto;
+  bottom: 9vh;
+}
+.race-settings {
+  width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 24px;
+  color: #edf6ff;
+  background: #111e30;
+  border: 1px solid #526b83;
+  border-radius: 16px;
+  font-family: 'Segoe UI', sans-serif;
+}
+.race-settings::backdrop { background: #040a13aa; }
+.race-settings form, .race-settings label { display: grid; gap: 10px; }
+.race-settings form { gap: 16px; }
+.race-settings header { display: flex; align-items: center; justify-content: space-between; }
+.race-settings h2, .race-settings p { margin: 0; }
+.race-settings input, .race-settings select, .race-settings button {
+  color: inherit; background: #203148; border: 1px solid #506780;
+  border-radius: 8px; padding: 9px; font: inherit;
+}
+.race-settings button { cursor: pointer; }
+.race-settings [hidden] { display: none; }
+.race-settings input[type=range] { accent-color: #38bdf8; padding: 0; }
+
+/* Settings dialog */
+.race-settings {
+  position:fixed; inset:0; margin:auto; width:min(440px,calc(100vw - 32px));
+  max-height:calc(100dvh - 32px); overflow:auto; padding:clamp(18px,3vw,28px);
+  font-family:var(--font-nav); background:linear-gradient(145deg,#20313d,#111c28);
+  border:1px solid #526a79; border-radius:14px; box-shadow:0 20px 70px #0009;
+}
+.race-settings::backdrop { background:#050c16a8; }
+.race-settings h2 { font:italic 800 27px/1.1 var(--font-display); }
+.race-settings label { color:#c4d5df; font:600 14px/1.4 var(--font-nav); }
+.race-settings input, .race-settings select, .race-settings button { font-family:var(--font-nav); }
+.race-settings header button { width:36px; height:36px; padding:0; }
+.race-settings :focus-visible { outline:2px solid #b9ed48; outline-offset:2px; }
+
+/* Race HUD corner anchors */
+#hud-root {
+  --hud-side: clamp(12px, 2.1vw, 34px);
+  --hud-top-stats: clamp(16px, 4.2vh, 40px);
+  --hud-top-controls: clamp(12px, 2.5vh, 26px);
+  --hud-bottom: clamp(12px, 2.1vw, 34px);
+}
+#hud-top-left {
+  top: max(var(--hud-top-stats), env(safe-area-inset-top, 0px));
+  left: max(var(--hud-side), env(safe-area-inset-left, 0px));
+}
+#hud-top-right {
+  position: absolute;
+  top: max(var(--hud-top-controls), env(safe-area-inset-top, 0px));
+  right: max(var(--hud-side), env(safe-area-inset-right, 0px));
+}
+#race-telemetry {
+  left: max(var(--hud-side), env(safe-area-inset-left, 0px));
+  bottom: max(var(--hud-bottom), env(safe-area-inset-bottom, 0px));
+}
+#hud-bottom-right {
+  right: max(var(--hud-side), env(safe-area-inset-right, 0px));
+  bottom: max(var(--hud-bottom), env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 750px), (max-height: 475px) {
+  #hud-root {
+    --hud-side: 10px;
+    --hud-top-stats: 12px;
+    --hud-top-controls: 12px;
+    --hud-bottom: 10px;
+  }
+}
+
+/* Inset the instruments from the screen edges. */
+#hud-root {
+  --hud-inner-x: clamp(0px, 5vw, 96px);
+  --hud-inner-y: clamp(0px, 5vh, 64px);
+}
+#hud-bottom-right {
+  right: calc(max(var(--hud-side), env(safe-area-inset-right, 0px)) + var(--hud-inner-x));
+  bottom: calc(max(var(--hud-bottom), env(safe-area-inset-bottom, 0px)) + var(--hud-inner-y));
+}
+#race-telemetry {
+  left: calc(max(var(--hud-side), env(safe-area-inset-left, 0px)) + 1vw);
+  bottom: calc(max(var(--hud-bottom), env(safe-area-inset-bottom, 0px)) + var(--hud-inner-y));
+}
+#hud-top-left {
+  left: calc(max(var(--hud-side), env(safe-area-inset-left, 0px)) + 1vw);
+  top: calc(max(var(--hud-top-stats), env(safe-area-inset-top, 0px)) + 1vh);
+}
+#hud-top-right {
+  right: calc(max(var(--hud-side), env(safe-area-inset-right, 0px)) + 2.5vw);
+  top: calc(max(var(--hud-top-controls), env(safe-area-inset-top, 0px)) + 1vh);
+}
+@media (max-width: 750px), (max-height: 475px) {
+  #hud-root { --hud-inner-x: 0px; --hud-inner-y: 0px; }
+  #hud-top-left, #race-telemetry { left: var(--hud-side); }
+  #hud-top-left { top: var(--hud-top-stats); }
+  #hud-top-right { right: var(--hud-side); top: var(--hud-top-controls); }
 }

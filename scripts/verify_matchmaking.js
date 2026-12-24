@@ -48,7 +48,7 @@ async function run() {
     assert(match, `Car ID "${summary.id}" in raceConfig.js missing from CAR_CATALOG`);
     assert.strictEqual(match.name, summary.name, `Car name mismatch for "${summary.id}"`);
   }
-  console.log('✅ PASSED: Car ID & name parity verified across all 12 catalog models');
+  console.log('✅ PASSED: Car ID & name parity verified across the current catalog models');
 
   // 2. Local Auth Token Expiry & Production Secret Guard (#12)
   const authEnvKeys = [
@@ -199,7 +199,7 @@ async function run() {
       tenPlayers[i].ws.send(JSON.stringify({
         type: 'JOIN_QUEUE',
         name: `P${i + 1}`,
-        carId: 'pickup-truck',
+        carId: 'race-car',
       }));
     }
 
@@ -245,7 +245,7 @@ async function run() {
       JSON.stringify({
         type: 'JOIN_QUEUE',
         name: 'CheatCheck',
-        carId: 'box-truck',
+        carId: 'rally-car',
         paintHex: 0x475569,
         mapId: 'nightcity',
         token: accountToken,

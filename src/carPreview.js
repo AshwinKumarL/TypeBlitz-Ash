@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { CAR_REFLECTION_INTENSITY, createCarReflectionEnvironment } from './carFinish.js';
-import { getCarMesh } from './carCatalog.js';
+import { getCarMesh, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
 /**
@@ -10,11 +10,12 @@ import { disposeObjectResources } from './dispose.js';
  * showcase card so the player's equipped car is always crisp, well-lit, and centered.
  */
 export class CarPreviewShowcase {
-  constructor(canvas) {
+  constructor(canvas, { staticView = false } = {}) {
     this.canvas = canvas;
+    this.staticView = staticView;
     this.scene = new THREE.Scene();
     this.angle = -0.12;
-    this.autoSpinSpeed = 0.52;
+    this.autoSpinSpeed = staticView ? 0 : 0.52;
     this.isDragging = false;
     this.lastPointerX = 0;
     this.dragVelocity = 0;
@@ -36,8 +37,8 @@ export class CarPreviewShowcase {
 
     this.camera = new THREE.PerspectiveCamera(32, width / Math.max(1, height), 0.2, 50);
     this.camera.position.set(4.1, 1.30, 4.7);
-    this.camera.lookAt(0, 0.36, 0);
-    this.camera.zoom = Math.min(1, this.camera.aspect / 1.76);
+    this.camera.lookAt(0, this.staticView ? 0.58 : 0.36, 0);
+    this.camera.zoom = Math.min(1, this.camera.aspect / 1.76) * (this.staticView ? 0.83 : 1);
     this.camera.updateProjectionMatrix();
 
     this.renderer = new THREE.WebGLRenderer({
@@ -57,7 +58,7 @@ export class CarPreviewShowcase {
     this.scene.environmentIntensity = CAR_REFLECTION_INTENSITY;
 
     this._setupLightsAndPedestal();
-    this._bindOrbitControls();
+    if (!staticView) this._bindOrbitControls();
   }
 
   _bindOrbitControls() {
@@ -132,7 +133,7 @@ export class CarPreviewShowcase {
     }
 
     // Soft radial floor ambient glow (replaces hard-edged cone/puck)
-    if (typeof document !== 'undefined') {
+    if (!this.staticView && typeof document !== 'undefined') {
       const glowCanvas = document.createElement('canvas');
       glowCanvas.width = 256;
       glowCanvas.height = 256;
@@ -155,6 +156,9 @@ export class CarPreviewShowcase {
       }
     }
 
+    if (this.staticView) {
+      this._addStudioContactShadow();
+    } else {
     const innerRingGeo = new THREE.RingGeometry(2.25, 2.267, 96);
     innerRingGeo.rotateX(-Math.PI / 2);
     const innerRing = new THREE.Mesh(
@@ -175,6 +179,7 @@ export class CarPreviewShowcase {
     this.scene.add(ring);
 
     this._addShowroomPlatform();
+    }
 
     // Dynamic Nitro Exhaust Light & Sparks Pool
     this.nitroLight = new THREE.PointLight(0xff4500, 0, 14);
@@ -201,6 +206,27 @@ export class CarPreviewShowcase {
         vz: 0,
       });
     }
+  }
+
+  _addStudioContactShadow() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const gradient = ctx.createRadialGradient(64, 64, 10, 64, 64, 64);
+    gradient.addColorStop(0, 'rgba(0, 3, 7, 0.85)');
+    gradient.addColorStop(0.6, 'rgba(0, 3, 7, 0.58)');
+    gradient.addColorStop(1, 'rgba(0, 3, 7, 0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 128, 128);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.showroomShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.0, 4.7).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
+    );
+    this.showroomShadow.position.y = -0.005;
+    this.scene.add(this.showroomShadow);
   }
 
   _addShowroomPlatform() {
@@ -432,7 +458,7 @@ export class CarPreviewShowcase {
       this.width = width;
       this.height = height;
       this.camera.aspect = width / height;
-      this.camera.zoom = Math.min(1, this.camera.aspect / 1.76);
+      this.camera.zoom = Math.min(1, this.camera.aspect / 1.76) * (this.staticView ? 0.83 : 1);
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(width, height, false);
     }
@@ -507,10 +533,11 @@ export class CarPreviewShowcase {
  * temporary offscreen WebGLRenderer, then immediately disposes the WebGL context.
  * Returns Map<carId, dataUrl>.
  */
-export function renderCarThumbnails(carDefs, width = 300, height = 170) {
+export async function renderCarThumbnails(carDefs, width = 300, height = 170) {
   const thumbs = new Map();
   if (typeof document === 'undefined' || !Array.isArray(carDefs)) return thumbs;
 
+  await Promise.all(carDefs.map(def => preloadModelKey(def.key)));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -557,8 +584,62 @@ export function renderCarThumbnails(carDefs, width = 300, height = 170) {
     mesh.rotation.y = 0.25;
     scene.add(mesh);
 
+    if (def.nativePaint) {
+      // Frame the actual model for its static garage image.
+      const box = new THREE.Box3().setFromObject(mesh);
+      const center = box.getCenter(new THREE.Vector3());
+      const direction = new THREE.Vector3(0.8, 0.38, 1).normalize();
+      const corners = [];
+      for (const x of [box.min.x, box.max.x])
+        for (const y of [box.min.y, box.max.y])
+          for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x,y,z));
+      let distance = 8;
+      camera.position.copy(center).addScaledVector(direction, distance);
+      camera.lookAt(center);
+      for (let i = 0; i < 4; i++) {
+        camera.updateMatrixWorld(true);
+        const extent = Math.max(...corners.map(c => {
+          const p = c.clone().project(camera);
+          return Math.max(Math.abs(p.x) / 0.82, Math.abs(p.y) / 0.78);
+        }));
+        distance *= Math.max(0.6, Math.min(1.5, extent));
+        camera.position.copy(center).addScaledVector(direction, distance);
+        camera.lookAt(center);
+      }
+      hemi.intensity = 2.1;
+      keyLight.intensity = 2.5;
+    } else {
+      camera.position.set(4.1, 1.95, 4.7);
+      camera.lookAt(0, 0.55, 0);
+      hemi.intensity = 1.25;
+      keyLight.intensity = 1.7;
+    }
     renderer.render(scene, camera);
-    thumbs.set(def.id, canvas.toDataURL('image/png'));
+    if (def.nativePaint) {
+      // Crop transparent margins so the static image fills its garage card.
+      const scan = document.createElement('canvas');
+      scan.width = width;
+      scan.height = height;
+      const ctx = scan.getContext('2d', {willReadFrequently:true});
+      ctx.drawImage(canvas, 0, 0);
+      const pixels = ctx.getImageData(0, 0, width, height).data;
+      let left=width, top=height, right=-1, bottom=-1;
+      for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+        if (pixels[(y*width+x)*4+3] > 8) {
+          left=Math.min(left,x); right=Math.max(right,x);
+          top=Math.min(top,y); bottom=Math.max(bottom,y);
+        }
+      }
+      if (right >= left && bottom >= top) {
+        const output = document.createElement('canvas');
+        output.width=width; output.height=height;
+        const out=output.getContext('2d');
+        const w=right-left+1, h=bottom-top+1;
+        const scale=Math.min(width*0.88/w, height*0.82/h);
+        out.drawImage(scan,left,top,w,h,(width-w*scale)/2,(height-h*scale)/2,w*scale,h*scale);
+        thumbs.set(def.id,output.toDataURL('image/png'));
+      } else thumbs.set(def.id,canvas.toDataURL('image/png'));
+    } else thumbs.set(def.id, canvas.toDataURL('image/png'));
 
     scene.remove(mesh);
     disposeObjectResources(mesh, { disposeGeometry: false, disposeMaterial: true });

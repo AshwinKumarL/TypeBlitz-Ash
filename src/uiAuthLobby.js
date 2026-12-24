@@ -287,6 +287,7 @@ export function buildAuthOverlay(callbacks) {
 
   return {
     el: overlay,
+    setAccountMode: () => { mode = 'login'; syncTabs(); },
     setInitialName: (n) => { if (n) guestNameInput.value = n; },
   };
 }
@@ -426,7 +427,7 @@ export function buildCarSelectorUI(initialCarId, initialPaintHex, onSelectCar) {
 /**
  * Builds the Quick Match Lobby overlay (no bot labels anywhere).
  */
-export function buildLobbyOverlay({ onCancel, onRetry }) {
+export function buildLobbyOverlay({ onCancel, onRetry, onStartPrivate }) {
   const overlay = el('div', {
     id: 'lobby-overlay',
     style: {
@@ -532,10 +533,18 @@ export function buildLobbyOverlay({ onCancel, onRetry }) {
     },
     onclick: () => onCancel && onCancel(),
   });
+  const roomCodeText = el('div', { style: { display: 'none', fontFamily: FONT_MONO, fontSize: '18px', color: 'var(--ink)', userSelect: 'text' } });
+  const startPrivateBtn = el('button', {
+    textContent: 'START RACE',
+    style: { display: 'none', padding: '12px 24px', borderRadius: '10px', border: '1px solid var(--blue)', background: '#17394a', color: 'var(--ink)', cursor: 'pointer', fontFamily: FONT_ORBITRON },
+    onclick: () => onStartPrivate?.(),
+  });
+  btnRow.appendChild(startPrivateBtn);
   btnRow.appendChild(retryBtn);
   btnRow.appendChild(cancelBtn);
 
   overlay.appendChild(title);
+  overlay.appendChild(roomCodeText);
   overlay.appendChild(timerText);
   overlay.appendChild(errorBanner);
   overlay.appendChild(slotsGrid);
@@ -544,6 +553,9 @@ export function buildLobbyOverlay({ onCancel, onRetry }) {
   return {
     el: overlay,
     setConnecting: () => {
+      title.textContent = 'QUICK MATCH LOBBY';
+      roomCodeText.style.display = 'none';
+      startPrivateBtn.style.display = 'none';
       errorBanner.style.display = 'none';
       retryBtn.style.display = 'none';
       timerText.style.color = CYAN;
@@ -557,17 +569,26 @@ export function buildLobbyOverlay({ onCancel, onRetry }) {
       });
     },
     setError: (msg) => {
+      startPrivateBtn.style.display = 'none';
       retryBtn.style.display = 'inline-block';
       timerText.style.color = 'var(--danger)';
       timerText.textContent = 'Connection Issue';
       errorBanner.textContent = msg || 'Unable to join Quick Match queue. Please retry.';
       errorBanner.style.display = 'block';
     },
-    update: ({ countdown, racers = [] }) => {
+    update: ({ countdown, racers = [], privateCode, isHost, canStart }) => {
       errorBanner.style.display = 'none';
       retryBtn.style.display = 'none';
       timerText.style.color = CYAN;
-      timerText.textContent = `Finding racers... 0:0${Math.max(0, countdown)}`;
+      title.textContent = privateCode ? 'ROOM MATCH' : 'QUICK MATCH LOBBY';
+      roomCodeText.style.display = privateCode ? 'block' : 'none';
+      roomCodeText.textContent = privateCode ? 'ROOM CODE  ' + privateCode : '';
+      startPrivateBtn.style.display = privateCode && isHost ? 'inline-block' : 'none';
+      startPrivateBtn.disabled = !canStart;
+      startPrivateBtn.style.opacity = canStart ? '1' : '.5';
+      timerText.textContent = privateCode
+        ? (isHost ? 'Share the code with friends. Start when everyone is ready.' : 'Waiting for the host to start.')
+        : `Finding racers... 0:0${Math.max(0, countdown)}`;
       for (let i = 0; i < 4; i++) {
         const r = racers[i];
         const s = slotEls[i];
@@ -579,7 +600,7 @@ export function buildLobbyOverlay({ onCancel, onRetry }) {
           s.carEl.style.color = EMERALD;
         } else {
           s.slot.style.borderColor = 'rgba(255,255,255,0.12)';
-          s.nameEl.textContent = 'Searching...';
+          s.nameEl.textContent = privateCode ? 'Open slot' : 'Searching...';
           s.nameEl.style.color = 'var(--muted)';
           s.carEl.textContent = 'Open Lane';
           s.carEl.style.color = 'var(--muted)';

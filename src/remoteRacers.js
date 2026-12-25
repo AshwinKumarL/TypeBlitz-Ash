@@ -177,8 +177,9 @@ export class RemoteRacerManager {
     for (const r of this.racers.values()) {
       stepRemoteMotion(r, dt);
       r.visualOffset ??= coordinateOffset;
-      r.visualOffset += (coordinateOffset - r.visualOffset) * (1 - Math.exp(-10 * dt));
-      r.mesh.position.z = r.z + r.visualOffset;
+      r.visualOffset += (coordinateOffset - r.visualOffset) * (1 - Math.exp(-0.75 * dt));
+      const nextZ = r.z + r.visualOffset;
+      r.mesh.position.z = Math.max(r.mesh.position.z, nextZ);
 
       // Lateral wobble & brake smoke when stumbling
       if (r.isStumbling) {

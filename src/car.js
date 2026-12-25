@@ -1,3 +1,4 @@
+import { updateHumanTypingPace, racePositionForProgress } from '../shared/adaptiveBotPace.js';
 import * as THREE from 'three';
 import { disposeObjectResources } from './dispose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -217,7 +218,8 @@ export class VehicleController {
     this.speed = Math.max(0, this.speed - penaltyMs);
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
-    this.suspensionPitch = -0.045; // brief visual nose dip
+    this.brakeRemaining = 0.45;
+    this.suspensionPitch = -0.025;
   }
 
   setLaneX(x = PLAYER_LANE_X) {
@@ -235,6 +237,8 @@ export class VehicleController {
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
     this.suspensionPitch = 0;
+    this.brakeRemaining = 0;
+    this.racePace = { charIndex: 0 };
     this._syncMesh();
   }
 
@@ -246,11 +250,39 @@ export class VehicleController {
     this.targetSpeed = Math.min(this.maxSpeed, effectiveKmh / 3.6);
   }
 
+  // Race motion follows typed progress with acceleration and braking in world units.
+  stepRace(dt, charIndex, length, finishZ, paused = false) {
+    if (!Number.isFinite(dt) || dt <= 0 || length <= 0) return;
+    this.racePace ??= { charIndex: 0 };
+    this.racePace.charIndex = charIndex;
+    updateHumanTypingPace(this.racePace, dt);
+    const target = racePositionForProgress(charIndex, length, finishZ);
+    const gap = target - this.position.z;
+    const braking = (this.brakeRemaining || 0) > 0;
+    this.brakeRemaining = Math.max(0, (this.brakeRemaining || 0) - dt);
+    const paceSpeed = (this.racePace.typingPace || 0) * finishZ / length;
+    const idle = this.racePace.typingPace <= 0;
+    const goal = paused || braking || idle ? 0 : Math.max(0, Math.min(this.maxSpeed, paceSpeed + gap * 2));
+    const accel = goal > this.speed ? 14 : (braking ? 26 : 18);
+    this.speed += Math.max(-accel * dt, Math.min(accel * dt, goal - this.speed));
+    const next = this.position.z + this.speed * dt;
+    // Momentum carries the car while braking between keystrokes.
+    this.position.z = Math.min(finishZ, next);
+    if (this.position.z >= finishZ) this.speed = 0;
+    this.wheelSpin += this.speed * dt / this.wheelRadius;
+    this.suspensionPitch *= Math.exp(-8 * dt);
+    this._syncMesh();
+  }
+
   // Delta-time physics step
   step(dt, targetSpeedOverride = null) {
     let target = (targetSpeedOverride !== null) ? targetSpeedOverride : this.targetSpeed;
+    if (this.brakeRemaining > 0) {
+      this.brakeRemaining = Math.max(0, this.brakeRemaining - dt);
+      target = 0;
+    }
 
-    if (this.boostTimeRemaining > 0) {
+    if (this.boostTimeRemaining > 0 && !(this.brakeRemaining > 0)) {
       this.boostTimeRemaining -= dt;
       target = Math.min(this.maxSpeed + 8.0, target + (this.boostBonusSpeed || 9.0));
       // Fast surge acceleration
@@ -277,7 +309,7 @@ export class VehicleController {
 
     // Smooth recovery of suspension pitch
     if (this.suspensionPitch) {
-      this.suspensionPitch *= 0.88;
+      this.suspensionPitch *= Math.exp(-8 * dt);
       if (Math.abs(this.suspensionPitch) < 0.001) this.suspensionPitch = 0;
     }
 

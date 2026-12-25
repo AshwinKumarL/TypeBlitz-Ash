@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { StraightWorld, FINISH_LINE_Z } from './straightRoad.js';
-import { racePositionForProgress, smoothRacePosition, updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
+import { updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
 import { createPlayerSupercarMesh } from './carModels.js';
 import { StraightChaseCamera } from './camera.js';
@@ -1505,11 +1505,7 @@ export class Game {
     } else if (this.state === 'PAUSED' && this.mode === 'ONLINE') {
       // Local-only pause: remote racers and shared race clock continue advancing
       this.elapsedTimeSec += dt;
-      const previousOnlineZ = this.car.position.z;
-      this.car.updateTargetSpeed(0, 100);
-      this.car.step(dt);
-      const target = racePositionForProgress(this.typingEngine.getCharIndex(), this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z);
-      this.car.position.z = smoothRacePosition(previousOnlineZ, target, dt);
+      this.car.stepRace(dt, this.typingEngine.getCharIndex(), this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z, true);
       this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects);
       this.world.update(this.car.position.z);
       this.chaseCamera.update(dt, this.car.getSpeedKmh());
@@ -1552,12 +1548,16 @@ export class Game {
       const accuracy = this.wpmCalc.getAccuracy();
 
       // 3. Update Vehicle Target Speed Based on WPM & Physics Step
-      this.car.updateTargetSpeed(liveWpm, accuracy);
-      const previousOnlineZ = this.car.position.z;
-      this.car.step(dt);
       if (this.mode === 'ONLINE' || this.mode === 'SOLO') {
-        const target = racePositionForProgress(this.typingEngine.getCharIndex(), this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z);
-        this.car.position.z = this.typingEngine.isFinished ? target : smoothRacePosition(previousOnlineZ, target, dt);
+        this.car.stepRace(dt, this.typingEngine.getCharIndex(), this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z);
+      } else {
+        // Drive from recent correct input so the rolling WPM window cannot
+        // keep accelerating the car after the player releases the keyboard.
+        const lastCorrect = this.wpmCalc.keystrokes.at(-1);
+        const idleSeconds = lastCorrect === undefined ? Infinity : Math.max(0, (now - lastCorrect) / 1000);
+        const throttle = idleSeconds <= 0.3 ? 1 : Math.max(0, 1 - (idleSeconds - 0.3) / 0.8);
+        this.car.updateTargetSpeed(liveWpm * throttle, accuracy);
+        this.car.step(dt);
       }
 
       const playerZ = this.car.position.z;
@@ -1655,7 +1655,7 @@ export class Game {
       }
       if (this.mode === 'TYPING_TEST' && this.typingTestStarted && timeRemainingSec <= 0) {
         this._finishTypingTest();
-      } else if (this.mode !== 'ENDLESS' && this.mode !== 'TYPING_TEST' && (this.typingEngine.isFinished || (this.mode === 'SOLO' && playerZ >= FINISH_LINE_Z))) {
+      } else if (this.mode !== 'ENDLESS' && this.mode !== 'TYPING_TEST' && this.typingEngine.isFinished) {
         this._finishChallenge();
       }
     } else if (this.state === 'FINISHED') {

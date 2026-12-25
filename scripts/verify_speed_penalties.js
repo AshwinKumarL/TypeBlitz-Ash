@@ -48,8 +48,30 @@ assert(testBot.isStumbling, 'Bot should enter stumbling state on mistake');
 assert(testBot.speed < 22.0, 'Bot speed should drop on mistake penalty');
 assert.strictEqual(testBot.isBoosting, false, 'Bot boost must be cancelled immediately on mistake');
 assert.strictEqual(smokeSpawned, true, 'Bot should trigger brake smoke puff on mistake');
-assert(testBot.mesh.position.x !== testBot.laneX, 'Bot should visually wobble/twitch across lane during stumble');
+assert.strictEqual(testBot.mesh.position.x, testBot.laneX, 'Bot stays centered in its lane during braking');
 
 console.log(`✅ PASSED: Bot mistake penalty verified (Speed dropped to ${(testBot.speed * 3.6).toFixed(1)} km/h, stumbling = ${testBot.isStumbling}, smoke spawned = ${smokeSpawned}, wobble offset = ${(testBot.mesh.position.x - testBot.laneX).toFixed(3)})`);
 
 console.log('ALL SPEED PENALTY TESTS PASSED!');
+
+// Race motion accelerates, brakes on a typo, and coasts to rest when typing stops.
+const smoothCar = new VehicleController(new THREE.Scene());
+smoothCar.reset();
+let index = 0;
+for (let i=0;i<180;i++) {
+  index = Math.floor(i / 60 * 8);
+  smoothCar.stepRace(1/60,index,400,1250);
+}
+const cruising = smoothCar.speed;
+assert(cruising > 5, 'Race car accelerates with typing');
+smoothCar.applyMistakePenalty();
+const brakingStart = smoothCar.speed;
+for (let i=0;i<12;i++) smoothCar.stepRace(1/60,index,400,1250);
+assert(smoothCar.speed < brakingStart, 'A typo brakes even when the pace estimate is high');
+let lastZ = smoothCar.position.z;
+for (let i=0;i<180;i++) {
+  smoothCar.stepRace(1/60,index,400,1250);
+  assert(smoothCar.position.z >= lastZ, 'Braking never moves the car backwards');
+  lastZ = smoothCar.position.z;
+}
+assert.equal(smoothCar.speed,0,'Idle car comes to rest');

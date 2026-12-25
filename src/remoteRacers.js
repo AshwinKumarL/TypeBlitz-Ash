@@ -169,12 +169,11 @@ export class RemoteRacerManager {
   update(dt, raceTimeSec, speedEffects = null) {
     if (!this.active) return;
 
-    const lerpFactor = 1.0 - Math.exp(-12.0 * dt);
+    const lerpFactor = 1.0 - Math.exp(-8.0 * dt);
 
     for (const r of this.racers.values()) {
       // Smoothly advance and reconcile with server targetZ
-      const predictedZ = r.z + r.speed * dt;
-      r.z = THREE.MathUtils.lerp(predictedZ, r.targetZ, lerpFactor);
+      r.z = THREE.MathUtils.lerp(r.z, r.targetZ, lerpFactor);
       r.mesh.position.z = r.z;
 
       // Lateral wobble & brake smoke when stumbling
@@ -182,7 +181,7 @@ export class RemoteRacerManager {
         if (!r.wasStumbling && speedEffects && speedEffects.spawnBrakePuff) {
           speedEffects.spawnBrakePuff(r.laneX, r.z);
         }
-        r.mesh.position.x = r.laneX + Math.sin(raceTimeSec * 24) * 0.14;
+        r.mesh.position.x = r.laneX;
       } else {
         r.mesh.position.x = r.laneX;
       }

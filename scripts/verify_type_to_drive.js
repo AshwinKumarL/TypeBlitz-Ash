@@ -236,8 +236,8 @@ Object.assign(typingTestGame, {
 });
 typingTestGame._startTypingTestTimer(1000);
 typingTestGame._startTypingTestTimer(2000);
-assert(typingTestGame.typingTestStarted && testClockStart === 1000 && testEngineStarts === 1 && testMusicStarts === 1,
-  'First printable key starts the test timer and race audio exactly once');
+assert(typingTestGame.typingTestStarted && testClockStart === 1000 && testEngineStarts === 0 && testMusicStarts === 0,
+  'First printable key starts the test timer without car engine or music');
 
 // ---------------------------------------------------------------------------
 // 14. Every game mode starts on a randomly assigned map

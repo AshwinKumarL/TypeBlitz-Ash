@@ -610,6 +610,18 @@ export class Game {
     this.ui.onPlay = () => this.startGame();
     this.ui.onPlayEndless = () => this.openStoryMenu();
     this.ui.onPlayTypingTest = (durationSec) => this.startTypingTest(durationSec);
+    this.ui.onLeaveTypingTest = () => {
+      if (this.mode === 'TYPING_TEST' && this.state === 'PLAYING') {
+        this.typingEngine.setActive(false);
+        this.audio.stopEngine();
+        this.audio.stopMusic();
+        this.audio.stopTireScreech();
+        this.typingTestStarted = false;
+        this.state = 'MENU';
+        this.mode = 'SOLO';
+        this.ui.setTypingTestHUD(false);
+      }
+    };
     this.ui.onQuickMatch = () => this.enterQuickMatch();
     this.ui.onRoomMatch = (action, code) => this.enterRoomMatch(action, code);
     this.ui.onStartPrivate = () => this.network.startPrivateRoom();
@@ -1210,6 +1222,7 @@ export class Game {
     this.mode = 'TYPING_TEST';
     this.state = 'PLAYING';
     this.ui.showTypingTestPage();
+    this.ui.typingTestPage?.clearResults?.();
     this.ui.setTypingTestPageRunning(true);
     this.typingTestDurationSec = TYPING_TEST_DURATIONS.includes(Number(durationSec)) ? Number(durationSec) : 60;
     this.typingTestStarted = false;
@@ -1241,10 +1254,9 @@ export class Game {
     this.wpmCalc.reset();
 
     this.ui.hideGarage();
-    this.ui.hideMenu();
     this.ui.hidePause();
     this.ui.hideFinish();
-    this.ui.showHUD();
+    this.ui.hideHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
     this.ui.updateHUD({
       liveWpm: 0,
@@ -1263,8 +1275,6 @@ export class Game {
     this.typingTestStarted = true;
     this.sessionStartTime = nowMs;
     this.wpmCalc.start(nowMs);
-    this.audio.startEngine();
-    this.audio.startMusic();
   }
 
   _finishTypingTest() {
@@ -1286,7 +1296,8 @@ export class Game {
       wordsTyped: progress.wordsTyped,
       completedAt: new Date().toISOString(),
     };
-    this.ui.showFinish({ isTypingTest: true, testDurationSec: record.durationSec, ...record });
+    this.ui.setTypingTestPageRunning(false);
+    this.ui.typingTestPage?.showResults?.(record);
 
     if (this.network.token && this.network.recordTypingTestResult) {
       this.network.recordTypingTestResult(record).then((user) => {
@@ -1658,8 +1669,10 @@ export class Game {
       // 8. Update High-Speed Wind Streaks, Smoke & Nitro Flames/Sparks
       this.speedEffects.update(dt, playerZ, speedKmh, this.car.position.x);
 
-      // 9. Update Engine Sound Pitch, Gearbox & Aerodynamic Wind
-      this.audio.updateEngine(speedKmh, false, dt);
+      // 9. Update Engine Sound Pitch, Gearbox & Aerodynamic Wind (silent in Typing Test)
+      if (this.mode !== 'TYPING_TEST') {
+        this.audio.updateEngine(speedKmh, false, dt);
+      }
 
       // 10. Update HUD Metrics
       const progress = this.typingEngine.getProgress();
@@ -1710,7 +1723,9 @@ export class Game {
       this.world.update(this.car.position.z);
       this.chaseCamera.update(dt, this.car.getSpeedKmh());
       this.speedEffects.update(dt, this.car.position.z, this.car.getSpeedKmh(), this.car.position.x);
-      this.audio.updateEngine(this.car.getSpeedKmh(), false, dt);
+      if (this.mode !== 'TYPING_TEST') {
+        this.audio.updateEngine(this.car.getSpeedKmh(), false, dt);
+      }
     }
 
     if (this.snowRace.active) {

@@ -572,6 +572,7 @@ export function buildHomeOverlay({
   onTestNitro,
   onSelectCar,
   onSelectMap,
+  onLeaveTypingTest,
 }) {
   injectResponsiveStyles();
 
@@ -606,8 +607,10 @@ export function buildHomeOverlay({
 
   let heroSection;
   let progressSection;
+  let footer;
   let showPlayPage = () => {};
   let showProgressPage = () => {};
+  let showTypingTestTab = () => {};
   let showcaseSection;
 
   const scrollToSection = (targetEl) => {
@@ -648,16 +651,19 @@ export function buildHomeOverlay({
   const btnNavTypingTest = el('button', {
     id: 'btn-nav-typing-test',
     textContent: 'Typing Test',
-    className: 'ttd-nav-link ttd-nav-link--accent',
+    className: 'ttd-nav-link',
     onclick: () => onOpenTypingTest && onOpenTypingTest(),
   });
   const btnNavGarage = el('button', {
     id: 'btn-nav-garage',
     textContent: 'Garage',
     className: 'ttd-nav-link',
-    onclick: () => onOpenGarage && onOpenGarage(),
+    onclick: () => {
+      onLeaveTypingTest?.();
+      if (onOpenGarage) onOpenGarage();
+    },
   });
-  navButtons.push(btnNavPlay, btnNavProgress, btnNavGarage);
+  navButtons.push(btnNavPlay, btnNavProgress, btnNavTypingTest, btnNavGarage);
 
   const navLinks = el('nav', { className: 'ttd-nav-links' }, [
     btnNavPlay,
@@ -1168,21 +1174,38 @@ export function buildHomeOverlay({
   bodyContainer.appendChild(progressSection);
   progressSection.style.display = 'none';
   showPlayPage = () => {
+    onLeaveTypingTest?.();
     overlay.classList.remove('is-progress-page');
     overlay.classList.add('is-play-page');
+    bodyContainer.style.display = '';
     homeHero.style.display = '';
     heroSection.style.display = '';
     progressSection.style.display = 'none';
+    if (footer) footer.style.display = '';
     setActiveNav(btnNavPlay);
     overlay.scrollTo({ top: 0, behavior: 'smooth' });
   };
   showProgressPage = () => {
+    onLeaveTypingTest?.();
     overlay.classList.add('is-progress-page');
     overlay.classList.remove('is-play-page');
+    bodyContainer.style.display = '';
     homeHero.style.display = 'none';
     heroSection.style.display = 'none';
     progressSection.style.display = 'flex';
+    if (footer) footer.style.display = '';
     setActiveNav(btnNavProgress);
+    overlay.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  showTypingTestTab = () => {
+    overlay.classList.add('is-progress-page');
+    overlay.classList.remove('is-play-page');
+    bodyContainer.style.display = 'none';
+    homeHero.style.display = 'none';
+    heroSection.style.display = 'none';
+    progressSection.style.display = 'none';
+    if (footer) footer.style.display = 'none';
+    setActiveNav(btnNavTypingTest);
     overlay.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1207,7 +1230,7 @@ export function buildHomeOverlay({
   // -------------------------------------------------------------------------
   // 5. Compact Footer
   // -------------------------------------------------------------------------
-  const footer = el('footer', {
+  footer = el('footer', {
     style: {
       paddingTop: '18px',
       borderTop: '1px solid rgba(255,255,255,0.08)',
@@ -1302,6 +1325,8 @@ export function buildHomeOverlay({
     signOutBtnEl,
     previewCanvas: null,
     updateProgress,
+    showPlayPage,
+    showTypingTestTab,
     setCarSelection: (carId, paintHex) => {
       if (carId) selectedCarId = carId;
       if (typeof paintHex === 'number') selectedPaintHex = paintHex;

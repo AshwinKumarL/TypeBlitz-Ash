@@ -14,34 +14,7 @@ const SENTENCES = {
     'The mechanic opened the door.',
     'A warm breeze crossed the field.'
   ],
-  medium: [
-    'The car slowed down as the road curved toward the bay.',
-    'The crew checked the tires before the next practice lap.',
-    'Past the bridge, the road split into two wide lanes.',
-    'A green flag from the crew sent the cars on track.',
-    'The bright headlights lit up the walls of the tunnel.',
-    'When the storm cleared, the team took the safe route.',
-    'The driver opened the map and pointed to the coast.',
-    'Each clean turn brought the cars closer to the end.',
-    'The station clock stopped just as the last car rolled in.',
-    'A small side road led around the quiet town square.',
-    'The engine stayed cool during the long climb uphill.',
-    'Their first run ended early, but the next lap was fast.'
-  ],
-  hard: [
-    'The tires lost a bit of grip near the sharp bend.',
-    'Even in strong wind, the driver kept the car straight.',
-    'Early in the morning, the crew called all the cars back.',
-    'The race car had a spare fan hidden under the hood.',
-    'A delay in the lap timer pushed back the final score.',
-    'The east gate was closed briefly and opened after a check.',
-    'Smooth speed through the turn gave the driver a clear lead.',
-    'The team picked the flat road instead of the steep hill.',
-    'A blinking dash light warned of a weak rear brake lamp.',
-    'The new tune made the ride steady and quick off the line.',
-    'When heavy fog rolled in, the crew paused the next run.',
-    'The team saved the notes so they could race well later.'
-  ]
+
 };
 function shuffled(items, random) {
   const copy = [...items];
@@ -51,19 +24,16 @@ function shuffled(items, random) {
   }
   return copy;
 }
-export function makePassage({ difficulty = 'balanced', targetWords = 85, random = Math.random } = {}) {
-  const levels = difficulty === 'balanced' ? ['easy', 'easy', 'medium']
-    : difficulty === 'solo' ? ['easy', 'easy', 'medium'] : [difficulty];
-  if (!levels.every(level => SENTENCES[level])) throw new Error('Unknown difficulty');
-  const pools = Object.fromEntries(Object.entries(SENTENCES).map(([key, list]) => [key, shuffled(list, random)]));
+export function makePassage({ difficulty = 'easy', targetWords = 85, random = Math.random } = {}) {
+  // Older callers may still send a difficulty. Every mode uses the easy pool.
+  let pool = shuffled(SENTENCES.easy, random);
   const selected = [];
   let words = 0;
   while (words < targetWords) {
-    const level = levels[selected.length % levels.length];
-    if (!pools[level].length) pools[level] = shuffled(SENTENCES[level], random);
-    const sentence = pools[level].pop();
+    if (!pool.length) pool = shuffled(SENTENCES.easy, random);
+    const sentence = pool.pop();
     selected.push(sentence);
-    words += sentence.split(/\s+/).length;
+    words += sentence.split(/s+/).length;
   }
   return normalizePassage(selected.join(' '));
 }
@@ -78,4 +48,11 @@ const QUICK_PASSAGES = [
 ];
 export function makeQuickMatchPassage(random = Math.random) {
   return normalizePassage(QUICK_PASSAGES[Math.min(QUICK_PASSAGES.length - 1, Math.floor(random() * QUICK_PASSAGES.length))]);
+}
+
+// A shared, sufficiently long passage keeps the public time trial running
+// for the entire minute, including at the server's maximum accepted pace.
+export function makeQuickMatchTimeTrialPassage(random = Math.random) {
+  return normalizePassage(makeQuickMatchPassage(random) + ' ' +
+    makePassage({ difficulty: 'easy', targetWords: 500, random }));
 }

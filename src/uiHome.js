@@ -866,6 +866,7 @@ export function buildHomeOverlay({
 
   const trackMeta = {
     nightcity: { label: '🌆 NIGHT CITY', border: 'rgba(56, 189, 248, 0.45)', color: '#7dd3fc' },
+    snowworld: { label: '❄️ SNOW WORLD', border: 'rgba(147, 197, 253, 0.45)', color: '#bfdbfe' },
     forest: { label: '🌲 REDWOOD FOREST', border: 'rgba(16, 185, 129, 0.45)', color: '#6ee7b7' },
     alpine: { label: '🏔️ ALPINE PASS', border: 'rgba(192, 132, 252, 0.45)', color: '#d8b4fe' },
   };
@@ -1271,6 +1272,7 @@ export function buildHomeOverlay({
       alpine: ['alpine', 'Alpine Valley'],
       forest: ['forest', 'Redwood Forest'],
       redwood: ['forest', 'Redwood Forest'],
+      snowworld: ['alpine', 'Snow World'],
       nightcity: ['nightcity', 'Night City']
     };
     records.forEach(r => {

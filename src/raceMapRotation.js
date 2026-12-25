@@ -1,4 +1,4 @@
-const RACE_MAPS = ['alpine', 'forest', 'nightcity'];
+const RACE_MAPS = ['alpine', 'forest', 'nightcity', 'snowworld'];
 const STORAGE_KEY = 'ttd_race_map_rotation';
 
 export function pickRaceMap(previous, storage, random = Math.random) {

@@ -62,7 +62,6 @@ export class UIController {
     this.typedSpan = null;
     this.cursorSpan = null;
     this.remainingSpan = null;
-    this.typoIndicatorEl = null;
     this.typingTestTrackEl = null;
     this.typingTestCarMotionEl = null;
     this.typingTestCarEl = null;
@@ -470,14 +469,7 @@ export class UIController {
       },
     });
 
-    this.typoIndicatorEl = el('div', {
-      id: 'race-typo-indicator',
-      className: 'race-typo-indicator',
-      hidden: true,
-    });
-
     typingRibbonWrapper.appendChild(this.typingContainerEl);
-    typingRibbonWrapper.appendChild(this.typoIndicatorEl);
     typingRibbonWrapper.appendChild(this.zoneBannerEl);
     typingRibbonWrapper.appendChild(this.typingTestTrackEl);
     typingRibbonWrapper.appendChild(typingTestControls);
@@ -797,7 +789,7 @@ export class UIController {
   showRaceIntro(mapId) {
     if (!this.raceIntroEl) return;
     this.hideRaceIntro();
-    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY' };
+    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY', snowworld: 'SNOW WORLD' };
     this.raceIntroTitle.textContent = names[mapId] || 'RACE GRID';
     this.raceIntroEl.style.display = 'flex';
     this.raceIntroEl.style.opacity = '1';
@@ -1317,16 +1309,17 @@ export class UIController {
       this.finishPlacementHeader.style.color = EMERALD;
       this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${EMERALD} 55%, transparent)`;
     } else {
-      const pos = stats.position !== undefined ? stats.position : (stats.placement || 1);
-      if (pos === 1 || String(pos).includes('1')) {
+      const rawPos = stats.position ?? stats.placement;
+      const pos = typeof rawPos === 'number' ? rawPos : Number.parseInt(rawPos, 10);
+      if (pos === 1) {
         this.finishPlacementHeader.textContent = '🏆 1st PLACE - RACE WINNER!';
         this.finishPlacementHeader.style.color = GOLD;
         this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${GOLD} 55%, transparent)`;
-      } else if (pos === 2 || String(pos).includes('2')) {
+      } else if (pos === 2) {
         this.finishPlacementHeader.textContent = '🥈 2nd PLACE';
         this.finishPlacementHeader.style.color = SILVER;
         this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${SILVER} 55%, transparent)`;
-      } else if (pos === 3 || String(pos).includes('3')) {
+      } else if (pos === 3) {
         this.finishPlacementHeader.textContent = '🥉 3rd PLACE';
         this.finishPlacementHeader.style.color = BRONZE;
         this.finishPlacementHeader.style.textShadow = `0 0 30px color-mix(in srgb, ${BRONZE} 55%, transparent)`;
@@ -1343,7 +1336,7 @@ export class UIController {
     const avgWpmVal = stats.avgWpm !== undefined ? stats.avgWpm.toFixed(1) : '0.0';
     const peakWpmVal = stats.peakWpm !== undefined ? stats.peakWpm.toFixed(1) : '0.0';
     const accuracyVal = stats.accuracy !== undefined ? `${stats.accuracy.toFixed(1)}%` : '100%';
-    const totalWordsVal = (stats.isEndless || stats.isTypingTest)
+    const totalWordsVal = (stats.isEndless || stats.isTypingTest || stats.isTimedQuickMatch)
       ? `${stats.wordsTyped ?? 0}`
       : (stats.wordsTyped !== undefined ? `${stats.wordsTyped} / ${stats.totalWords || stats.wordsTyped}` : (stats.totalWords || '60'));
 
@@ -1356,12 +1349,12 @@ export class UIController {
         { label: 'WORDS TYPED', value: totalWordsVal, color: 'var(--ink)' },
       ]
       : [
-        { label: stats.isEndless ? 'RUN TIME' : 'FINISH TIME', value: finishTimeStr, color: CYAN },
+        { label: stats.isTimedQuickMatch ? 'MATCH TIME' : stats.isEndless ? 'RUN TIME' : 'FINISH TIME', value: finishTimeStr, color: CYAN },
         { label: 'AVERAGE WPM', value: avgWpmVal, color: 'var(--ink)' },
         { label: 'PEAK WPM', value: peakWpmVal, color: EMERALD },
         { label: 'ACCURACY', value: accuracyVal, color: 'var(--ink)' },
         { label: 'TOTAL WORDS TYPED', value: `${totalWordsVal}`, color: 'var(--ink)' },
-        { label: stats.isEndless ? 'DISTANCE TRAVELED' : 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance ?? (stats.isEndless ? 0 : 1250))} M`, color: 'var(--ink)' },
+        { label: stats.isEndless || stats.isTimedQuickMatch ? 'DISTANCE TRAVELED' : 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance ?? (stats.isEndless ? 0 : 1250))} M`, color: 'var(--ink)' },
       ];
 
     statItems.forEach(item => {
@@ -1420,7 +1413,7 @@ export class UIController {
           },
         });
         const left = el('span', { textContent: `#${s.rank}  ${s.name} (${s.carName || 'Racer'})`, style: { fontWeight: '700', color: 'var(--ink)' } });
-        const right = el('span', { textContent: `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : 'Racing'}`, style: { color: CYAN } });
+        const right = el('span', { textContent: stats.isTimedQuickMatch ? `${Math.round(s.z || 0)} m • ${s.wpm} WPM` : `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : 'Racing'}`, style: { color: CYAN } });
         row.appendChild(left);
         row.appendChild(right);
         podiumBox.appendChild(row);
@@ -1507,10 +1500,6 @@ export class UIController {
     }
 
     this.cursorSpan.classList.remove('race-cursor-error');
-    clearTimeout(this._typoIndicatorTimeout);
-    if (this.typoIndicatorEl) {
-      this.typoIndicatorEl.hidden = true;
-    }
     this.typingTestPage?.clearTypo?.();
     const typedPart = sentence.slice(0, charIndex);
     const cursorChar = charIndex < sentence.length ? sentence[charIndex] : '';
@@ -1575,36 +1564,25 @@ export class UIController {
     }, durationSec * 1000);
   }
 
-  _formatWrongKeyLabel(typed) {
-    if (typed === ' ') return 'SPACE';
-    if (typed === '\t') return 'TAB';
-    if (typed === '\n' || typed === '\r') return 'ENTER';
-    return typed ? String(typed) : '';
-  }
-
-  flashTypo(expected, typed) {
+  flashTypo() {
     if (!this.typingContainerEl) return;
     clearTimeout(this._typoTimeout);
-    clearTimeout(this._typoIndicatorTimeout);
-    if (this.cursorSpan) {
-      this.cursorSpan.classList.remove('race-cursor-error');
-      void this.cursorSpan.offsetWidth;
-      this.cursorSpan.classList.add('race-cursor-error');
-    }
-    if (this.typoIndicatorEl) {
-      const label = this._formatWrongKeyLabel(typed);
-      this.typoIndicatorEl.textContent = label ? `✗ ${label}` : '✗';
-      this.typoIndicatorEl.hidden = false;
-    }
-    this.typingTestPage?.showTypo?.(expected, typed);
+    this.cursorSpan?.classList.add('race-cursor-error');
+    this.typingTestPage?.showTypo?.();
     this.typingContainerEl.classList.add('race-typing-error');
-    this._typoTimeout = setTimeout(() => this.typingContainerEl?.classList.remove('race-typing-error'), 140);
-    this._typoIndicatorTimeout = setTimeout(() => {
-      this.cursorSpan?.classList.remove('race-cursor-error');
-      if (this.typoIndicatorEl) {
-        this.typoIndicatorEl.hidden = true;
-      }
-    }, 900);
+    // Animate the viewport independently of the scrolling track's transform.
+    this._typoShake?.cancel();
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && this.typingViewportEl?.animate) {
+      this._typoShake = this.typingViewportEl.animate([
+        { transform: 'translateX(0)' },
+        { transform: 'translateX(-3px)', offset: 0.18 },
+        { transform: 'translateX(3px)', offset: 0.38 },
+        { transform: 'translateX(-2px)', offset: 0.60 },
+        { transform: 'translateX(1px)', offset: 0.80 },
+        { transform: 'translateX(0)' }
+      ], { duration: 190, easing: 'ease-out' });
+    }
+    this._typoTimeout = setTimeout(() => this.typingContainerEl.classList.remove('race-typing-error'), 240);
   }
 
   // -------------------------------------------------------------------------
@@ -1623,6 +1601,7 @@ export class UIController {
     distanceM = 0,
     timeRemainingSec = undefined,
     isEndless = false,
+    isTimedQuickMatch = false,
     isTypingTest = false,
     typingTestLap = 1,
   } = {}) {
@@ -1655,7 +1634,7 @@ export class UIController {
 
     // 2. Words Counter
     if (this.wordsCounterValueEl) {
-      this.wordsCounterValueEl.textContent = (isEndless || isTypingTest)
+      this.wordsCounterValueEl.textContent = (isEndless || isTypingTest || isTimedQuickMatch)
         ? `${wordsTyped} WORDS`
         : `${wordsTyped} / ${totalWords}`;
     }

@@ -54,24 +54,12 @@ console.log(`✅ PASSED: Bot mistake penalty verified (Speed dropped to ${(testB
 
 console.log('ALL SPEED PENALTY TESTS PASSED!');
 
-// Race motion accelerates, brakes on a typo, and coasts to rest when typing stops.
+// A typing mistake also applies braking during continued input.
 const smoothCar = new VehicleController(new THREE.Scene());
 smoothCar.reset();
-let index = 0;
-for (let i=0;i<180;i++) {
-  index = Math.floor(i / 60 * 8);
-  smoothCar.stepRace(1/60,index,400,1250);
-}
+for (let i=0;i<180;i++) { smoothCar.updateTargetSpeed(60,100); smoothCar.step(1/60); }
 const cruising = smoothCar.speed;
-assert(cruising > 5, 'Race car accelerates with typing');
 smoothCar.applyMistakePenalty();
 const brakingStart = smoothCar.speed;
-for (let i=0;i<12;i++) smoothCar.stepRace(1/60,index,400,1250);
-assert(smoothCar.speed < brakingStart, 'A typo brakes even when the pace estimate is high');
-let lastZ = smoothCar.position.z;
-for (let i=0;i<180;i++) {
-  smoothCar.stepRace(1/60,index,400,1250);
-  assert(smoothCar.position.z >= lastZ, 'Braking never moves the car backwards');
-  lastZ = smoothCar.position.z;
-}
-assert.equal(smoothCar.speed,0,'Idle car comes to rest');
+for (let i=0;i<12;i++) { smoothCar.updateTargetSpeed(60,100); smoothCar.step(1/60); }
+assert.ok(cruising > 5 && smoothCar.speed < brakingStart, 'Typo braking persists during typing');

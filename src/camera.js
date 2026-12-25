@@ -67,15 +67,10 @@ export class StraightChaseCamera {
     const targetZ = carZ - dynDistance;
     const lerpFactor = 1.0 - Math.exp(-15.0 * dt);
 
-    // Subtle high-speed rumble effect at > 110 km/h
-    let shakeY = 0;
-    if (speedKmh > 110) {
-      const shakeAmt = ((speedKmh - 110) / 50) * 0.035;
-      shakeY = (Math.random() - 0.5) * shakeAmt;
-    }
+    // Keep the horizon stable as speed changes.
 
     this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, carX, lerpFactor);
-    this.camera.position.y = dynHeight + shakeY;
+    this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, dynHeight, lerpFactor);
     this.camera.position.z = THREE.MathUtils.lerp(this.camera.position.z, targetZ, lerpFactor);
 
     // Look ahead down the straight highway toward the horizon, keeping cars in upper screen
@@ -83,7 +78,7 @@ export class StraightChaseCamera {
 
     // Dynamic FOV for speed sensation
     const targetFov = this.baseFov + speedRatio * (this.maxFov - this.baseFov) + introOffset * 5;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 6.0 * dt);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-6 * dt));
     this.camera.updateProjectionMatrix();
   }
 }

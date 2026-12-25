@@ -5,9 +5,11 @@ import {
   MATCH_SIZE,
   QUEUE_WAIT_SECONDS,
 } from '../shared/raceConfig.js';
-import { racePositionForProgress, selectLeadingHuman } from '../shared/adaptiveBotPace.js';
-import { makePassage, makeQuickMatchPassage } from '../shared/passageLibrary.js';
-import { createSimulatedRacer, stepSimulatedRacer, updateHumanTypingPace } from './botSimulator.js';
+import { racePositionForProgress, selectLeadingHuman, quickMatchDistance, QUICK_METERS_PER_CHAR } from '../shared/adaptiveBotPace.js';
+import { makePassage, makeQuickMatchTimeTrialPassage } from '../shared/passageLibrary.js';
+import { createSimulatedRacer } from './botSimulator.js';
+import { stepRaceBot } from './botRaceAdapter.js';
+import { updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
 
 const TICK_MS = 50; // 20 Hz server tick
 const MAX_CHARS_PER_SEC = 28; // ~336 WPM ceiling
@@ -37,12 +39,12 @@ export class RoomManager {
     this.rooms = new Map(); // roomId -> room
     this.clientToRoom = new Map(); // ws -> roomId
     this.reconnectGrants = new Map(); // token -> { roomId, racerId, expiresAt }
-    this.mapQueue = ['alpine', 'forest', 'nightcity'];
+    this.mapQueue = ['alpine', 'forest', 'nightcity', 'snowworld'];
     this.mapQueueIndex = 0;
   }
 
   _raceTimeLimit(room) {
-    return room.privateCode ? this.raceTimeoutSec : Math.min(QUICK_MATCH_TIMEOUT_SEC, this.raceTimeoutSec);
+    return room.privateCode || room.mapId === 'snowworld' ? this.raceTimeoutSec : Math.min(QUICK_MATCH_TIMEOUT_SEC, this.raceTimeoutSec);
   }
 
   _nextQueuedMap() {
@@ -102,6 +104,7 @@ export class RoomManager {
       carName: r.carName,
       paintHex: r.paintHex,
       z: Number((r.z || 0).toFixed(2)),
+      motionZ: Number((r.motionZ ?? r.z ?? 0).toFixed(3)),
       speed: Number((r.speed || 0).toFixed(2)),
       wpm: Math.round(r.wpm || 0),
       accuracy: Math.round(r.accuracy ?? 100),
@@ -155,8 +158,9 @@ export class RoomManager {
         status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
         mapId: this.mapQueue[this.mapQueueIndex % this.mapQueue.length],
         passage: roomAction === 'create'
-          ? makePassage({ difficulty: 'balanced', targetWords: 85 })
-          : makeQuickMatchPassage(),
+          ? makePassage({ difficulty: 'easy', targetWords: 85 })
+          : makeQuickMatchTimeTrialPassage(),
+        timedQuickMatch: roomAction !== 'create',
         racers: [],
         queueRemaining: this.queueWaitSeconds,
         currentCountdown: 3,
@@ -255,6 +259,7 @@ export class RoomManager {
           type: 'QUEUE_UPDATE',
           roomId: room.id,
           mapId: room.mapId,
+          worldSeed: room.worldSeed || null,
           countdown: Math.max(0, room.queueRemaining),
           yourId: r.id,
           yourReconnectToken: r.reconnectToken,
@@ -271,6 +276,11 @@ export class RoomManager {
     if (room.status !== 'WAITING') return;
     room.status = 'COUNTDOWN';
     room.mapId = this._nextQueuedMap();
+    if (room.mapId === 'snowworld') {
+      room.worldSeed = crypto.randomUUID();
+      room.timedQuickMatch = false;
+      if (!room.privateCode) room.passage = makePassage({ difficulty: 'easy', targetWords: 85 });
+    }
     room.currentCountdown = 3;
     if (room.queueTimer) {
       clearInterval(room.queueTimer);
@@ -301,7 +311,9 @@ export class RoomManager {
             type: 'MATCH_FOUND',
             roomId: room.id,
             mapId: room.mapId,
+            worldSeed: room.worldSeed || null,
             passage: room.passage,
+            timedQuickMatch: Boolean(room.timedQuickMatch),
             yourId: r.id,
             yourLaneIndex: r.laneIndex,
             yourReconnectToken: token,
@@ -343,7 +355,8 @@ export class RoomManager {
       }
 
       const now = Date.now();
-      const dt = Math.min(0.1, (now - lastTickMs) / 1000);
+      const deadlineMs = room.raceStartMs + this._raceTimeLimit(room) * 1000;
+      const dt = Math.max(0, Math.min(0.1, (now - lastTickMs) / 1000, (deadlineMs - lastTickMs) / 1000));
       lastTickMs = now;
       const elapsedSec = (now - room.raceStartMs) / 1000;
 
@@ -351,14 +364,14 @@ export class RoomManager {
       const connectedHumans = humanSlots.filter(r => r.ws && !r.finished);
       for (const human of connectedHumans) {
         updateHumanTypingPace(human, dt);
-        human.z = racePositionForProgress(human.charIndex, room.passage.length, FINISH_LINE_Z);
-        human.speed = (human.typingPace || 0) * FINISH_LINE_Z / room.passage.length;
+        human.z = room.timedQuickMatch ? quickMatchDistance(human.charIndex) : racePositionForProgress(human.charIndex, room.passage.length, FINISH_LINE_Z);
+        human.speed = (human.typingPace || 0) * (room.timedQuickMatch ? QUICK_METERS_PER_CHAR : FINISH_LINE_Z / room.passage.length);
       }
       const refHuman = selectLeadingHuman(room.racers);
 
       for (const r of room.racers) {
         if (r.isSimulated) {
-          stepSimulatedRacer(r, dt, elapsedSec, refHuman, room.passage.length);
+          stepRaceBot(r, dt, elapsedSec, refHuman, room.passage.length, Boolean(room.timedQuickMatch));
         } else if (!r.ws && !r.finished) {
           r.speed = 0; // Disconnected players cannot advance.
         }
@@ -367,14 +380,16 @@ export class RoomManager {
       this._broadcast(room, {
         type: 'RACE_STATE',
         elapsedSec: Number(elapsedSec.toFixed(2)),
-        racers: room.racers.map(r => this._publicRacerSummary(r)),
+        racers: this._sortedRacers(room).map((r, i, sorted) => ({ ...this._publicRacerSummary(r),
+          rank: room.timedQuickMatch && i > 0 && r.z === sorted[i - 1].z
+            ? sorted.findIndex(other => other.z === r.z) + 1 : i + 1 })),
       });
 
       const allHumansFinished =
         humanSlots.length === 0 || humanSlots.every(h => h.finished);
       const timedOut = elapsedSec >= this._raceTimeLimit(room);
-      if (allHumansFinished || timedOut) {
-        const reason = allHumansFinished ? 'completed' : 'timeout';
+      if ((!room.timedQuickMatch && allHumansFinished) || timedOut) {
+        const reason = room.timedQuickMatch || allHumansFinished ? 'completed' : 'timeout';
         this._finishRoom(room, elapsedSec, reason).catch((err) => {
           console.error('[RoomManager] Failed finishing room:', err.message);
         });
@@ -389,7 +404,7 @@ export class RoomManager {
     if (!room || room.status !== 'RACING') return;
 
     const racer = room.racers.find(r => r.ws === ws);
-    if (!racer || racer.finished) return;
+    if (!racer || racer.finished || (room.timedQuickMatch && Date.now() - room.raceStartMs >= this._raceTimeLimit(room) * 1000)) return;
 
     const now = Date.now();
     const dt = Math.max(0.02, (now - (racer.lastUpdateMs || room.raceStartMs)) / 1000);
@@ -431,7 +446,7 @@ export class RoomManager {
 
     // All online racers use the same passage-to-road mapping. Client-reported
     // position and speed cannot override validated typing progress.
-    racer.z = racePositionForProgress(racer.charIndex, room.passage.length, FINISH_LINE_Z);
+    racer.z = room.timedQuickMatch ? quickMatchDistance(racer.charIndex) : racePositionForProgress(racer.charIndex, room.passage.length, FINISH_LINE_Z);
 
     // 3. Derive server-authoritative WPM from validated progress & elapsed server time
     racer.wpm = racer.charIndex > 0 ? Math.round((racer.charIndex / 5) / (elapsedSec / 60)) : 0;
@@ -445,13 +460,23 @@ export class RoomManager {
     racer.isStumbling = Boolean(state.isStumbling);
 
     // 4. Finish only when the shared passage has been validated in full.
-    if (racer.charIndex >= room.passage.length) {
+    if (!room.timedQuickMatch && racer.charIndex >= room.passage.length) {
       racer.finished = true;
       racer.finishTime = Math.max(0.1, elapsedSec);
       racer.speed = 0;
       racer.isBoosting = false;
       racer.isStumbling = false;
     }
+  }
+
+  _sortedRacers(room) {
+    return [...room.racers].sort((a, b) => {
+      if (room.timedQuickMatch) return (b.z || 0) - (a.z || 0);
+      if (a.finished && b.finished) return (a.finishTime || 999) - (b.finishTime || 999);
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return (b.charIndex || 0) - (a.charIndex || 0) || b.z - a.z;
+    });
   }
 
   async _finishRoom(room, elapsedSec, reason = 'completed') {
@@ -471,22 +496,20 @@ export class RoomManager {
       this._invalidateReconnectToken(r);
     }
 
-    const sorted = [...room.racers].sort((a, b) => {
-      if (a.finished && b.finished) return (a.finishTime || 999) - (b.finishTime || 999);
-      if (a.finished) return -1;
-      if (b.finished) return 1;
-      return (b.charIndex || 0) - (a.charIndex || 0) || b.z - a.z;
-    });
+    const sorted = this._sortedRacers(room);
 
     const standings = sorted.map((r, idx) => ({
-      rank: idx + 1,
+      rank: room.timedQuickMatch && idx > 0 && r.z === sorted[idx - 1].z
+        ? sorted.findIndex(other => other.z === r.z) + 1 : idx + 1,
       ...this._publicRacerSummary(r),
+      ...(room.timedQuickMatch ? { finished: true, finishTime: this._raceTimeLimit(room) } : {}),
     }));
 
     this._broadcast(room, {
       type: 'MATCH_END',
       reason,
-      elapsedSec: Number(elapsedSec.toFixed(2)),
+      elapsedSec: room.timedQuickMatch ? this._raceTimeLimit(room) : Number(elapsedSec.toFixed(2)),
+      timedQuickMatch: Boolean(room.timedQuickMatch),
       standings,
     });
 
@@ -635,7 +658,9 @@ export class RoomManager {
       isHost: Boolean(room.privateCode && room.hostRacerId === racer.id),
       canStart: Boolean(room.privateCode && room.hostRacerId === racer.id && room.racers.length >= 2 && room.racers.every(p => p.ws)),
       mapId: room.mapId,
+      worldSeed: room.worldSeed || null,
       passage: room.passage,
+      timedQuickMatch: Boolean(room.timedQuickMatch),
       countdown:
         room.status === 'WAITING'
           ? Math.max(0, room.queueRemaining)

@@ -1,112 +1,45 @@
-import { BotManager } from '../src/bots.js';
-import { adaptiveBotTarget, racePositionForProgress, smoothRacePosition, selectLeadingHuman } from '../shared/adaptiveBotPace.js';
 import assert from 'node:assert/strict';
-import { createSimulatedRacer, stepSimulatedRacer, updateHumanTypingPace } from '../server/botSimulator.js';
-import { RoomManager } from '../server/roomManager.js';
+import { createSimulatedRacer, stepSimulatedRacer } from '../server/botSimulator.js';
+import { stepRaceBot } from '../server/botRaceAdapter.js';
+import { stepHumanChase } from '../shared/adaptiveBotPace.js';
+import { stepVelocity } from '../shared/vehicleMotion.js';
+import { FINISH_LINE_Z } from '../shared/raceConfig.js';
 
-
-const humanA = { id: 'a', ws: {}, charIndex: 20 };
-const humanB = { id: 'b', ws: {}, charIndex: 35 };
-const leadingBot = { id: 'bot', ws: {}, isSimulated: true, charIndex: 90 };
-assert.equal(selectLeadingHuman([leadingBot, humanA, humanB]), humanB);
-assert.equal(selectLeadingHuman([leadingBot, { ...humanB, ws: null }, humanA]), humanA);
-assert.equal(selectLeadingHuman([leadingBot, { ...humanA, finished: true }]), null);
-assert.equal(racePositionForProgress(50, 100, 1250), 625);
-assert.equal(racePositionForProgress(200, 100, 1250), 1250);
-assert.equal(racePositionForProgress(0, 0, 1250), 0);
-assert.ok(smoothRacePosition(0, 625, 0.05) > 0 && smoothRacePosition(0, 625, 0.05) < 625);
-
-// Exercise acceleration, a stop, and a restart against the same human.
-const movingHuman = { charIndex: 0 };
-const follower = createSimulatedRacer('follower', 1, new Set());
-Object.assign(follower, { skillMultiplier: 1, leadOffset: 0, variationPhase: 0,
-  mistakeCooldown: Infinity, boostCooldown: Infinity });
-for (let tick = 1; tick <= 100; tick++) {
-  movingHuman.charIndex = Math.floor(tick * 0.4);
-  updateHumanTypingPace(movingHuman, 0.05);
-  stepSimulatedRacer(follower, 0.05, tick * 0.05, movingHuman, 1000);
-}
-assert.ok(follower.typingRate > 4, 'Follower accelerates with the human');
-for (let tick = 101; tick <= 150; tick++) {
-  updateHumanTypingPace(movingHuman, 0.05);
-  stepSimulatedRacer(follower, 0.05, tick * 0.05, movingHuman, 1000);
-}
-assert.ok(follower.typingRate < 0.2, 'Follower brakes when the human stops');
-for (let tick = 151; tick <= 200; tick++) {
-  movingHuman.charIndex = 40 + Math.floor((tick - 150) * 0.4);
-  updateHumanTypingPace(movingHuman, 0.05);
-  stepSimulatedRacer(follower, 0.05, tick * 0.05, movingHuman, 1000);
-}
-assert.ok(follower.typingRate > 4, 'Follower resumes with the human');
-assert.equal(follower.z, racePositionForProgress(follower.typedProgress, 1000, 1250));
-
-assert.equal(adaptiveBotTarget({ pace: 0, leaderProgress: 100, botProgress: 0 }), 0);
-assert.ok(adaptiveBotTarget({ pace: 5, leaderProgress: 100, botProgress: 90 }) > adaptiveBotTarget({ pace: 5, leaderProgress: 100, botProgress: 110 }));
-
-function simulate(charsPerSecond, seconds = 30, length = 100000) {
-  const human = { charIndex: 0 };
-  const bots = [0, 1, 2].map(i => {
-    const bot = createSimulatedRacer('bot-' + i, i, new Set());
-    Object.assign(bot, { skillMultiplier: 1, leadOffset: 0, variationPhase: 0,
-      mistakeCooldown: Infinity, boostCooldown: Infinity });
-    return bot;
-  });
-  for (let tick = 1; tick <= seconds * 20; tick++) {
-    const t = tick / 20;
-    human.charIndex = Math.floor(Math.min(t, 15) * charsPerSecond);
-    updateHumanTypingPace(human, 0.05);
-    for (const bot of bots) stepSimulatedRacer(bot, 0.05, t, human, length);
+for (const fps of [20, 30, 60, 144]) {
+  const dt = 1 / fps, human = { speed: 0, longitudinalAcceleration: 0, z: 0 };
+  const bots = [-1.5, 0, 1.5].map(leadOffset => Object.assign(
+    createSimulatedRacer('bot', 1, new Set()), {
+      leadOffset, mistakeCooldown: Infinity, boostCooldown: Infinity
+    }));
+  let stoppingSpeed = 0, restingSpeed = 0;
+  for (let i = 0; i < fps * 22; i++) {
+    const t = i * dt;
+    const target = t < 5 ? 24 : t < 13 ? 0 : t < 18 ? 35 : 5;
+    human.z += stepVelocity(human, target, dt);
+    for (const bot of bots) {
+      const oldZ = bot.z, oldSpeed = bot.speed;
+      stepRaceBot(bot, dt, t, human, 100000, true);
+      assert.ok(bot.z >= oldZ - 1e-8, 'No reverse motion');
+      assert.ok(Math.abs(bot.z - human.z) <= 5 + 1e-8, 'Five metre window');
+      assert.ok(bot.speed - oldSpeed <= Math.max(10, bot.acceleration) * dt + 1e-8);
+      assert.ok(oldSpeed - bot.speed <= 13 * dt + 1e-8, 'Gradual braking');
+      if (t >= 5 && t < 5 + dt) stoppingSpeed = bot.speed;
+      if (t >= 12 && t < 12 + dt) restingSpeed = Math.max(restingSpeed, bot.speed);
+    }
   }
-  return { human, bots };
+  assert.ok(stoppingSpeed > 5 && restingSpeed < 1, 'Coasts to rest and restarts');
 }
-const slow = simulate(2), fast = simulate(8);
-for (let i = 0; i < 3; i++) {
-  assert.ok(fast.bots[i].charIndex > slow.bots[i].charIndex * 3);
-  assert.ok(slow.bots[i].typingRate < 0.1, 'Bots should slow when typing stops');
-  assert.equal(slow.bots[i].finished, false);
-}
-const short = simulate(8, 10, 20);
-assert.ok(short.bots.every(bot => bot.finished && bot.charIndex === 20));
-
-// Exercise the actual race loop with a connected human and a simulated seat.
-const manager = new RoomManager({ raceTimeoutSec: 60 });
-const ws = { readyState: 1, send() {} };
-const human = { id: 'human', ws, charIndex: 0, finished: false };
-const bot = createSimulatedRacer('bot', 1, new Set());
-Object.assign(bot, { skillMultiplier: 1, leadOffset: 0, mistakeCooldown: Infinity, boostCooldown: Infinity });
-const room = { id: 'test', status: 'COUNTDOWN', passage: 'a'.repeat(1000), racers: [human, bot] };
-manager.rooms.set(room.id, room);
-try {
-  manager._startRace(room);
-  await new Promise(resolve => setTimeout(resolve, 600));
-  assert.equal(bot.charIndex, 0, 'No typing means no automatic racing');
-  const start = Date.now();
-  const typing = setInterval(() => { human.charIndex = Math.floor((Date.now() - start) / 100); }, 50);
-  try { await new Promise(resolve => setTimeout(resolve, 1600)); }
-  finally { clearInterval(typing); }
-  assert.ok(bot.charIndex > 0, 'Live race loop advances adaptive bots');
-  assert.ok(bot.charIndex < 30, 'Bot follows the human pace');
-} finally { clearInterval(room.tickTimer); }
-console.log('Adaptive bot pacing and live race loop checks passed.');
-
-// Solo uses the same character-based human reference and resets between races.
-const soloBot = { mesh: { userData: {}, position: { x: 0, y: 0, z: 0, set(x,y,z) { Object.assign(this,{x,y,z}); } }, rotation: { set() {} } },
-  laneX: 0, wheelRadius: 1, wheelSpin: 0, acceleration: 9, leadOffset: 0,
-  variationAmp: 1, variationFreq: 1, variationPhase: 0, skillMultiplier: 1,
-  boostCooldown: Infinity, mistakeCooldown: Infinity };
-const solo = Object.create(BotManager.prototype);
-solo.bots = [soloBot];
-const soloHuman = { charIndex: 0 };
-for (let i=1;i<=100;i++) {
-  soloHuman.charIndex = Math.floor(i*0.4);
-  updateHumanTypingPace(soloHuman, 0.05);
-  solo.update(0.05,i*0.05,true,0,0,0,null,soloHuman,1000);
-}
-assert.ok(soloBot.typedProgress > 20);
-for (let i=101;i<=170;i++) {
-  updateHumanTypingPace(soloHuman,0.05);
-  solo.update(0.05,i*0.05,true,0,0,0,null,soloHuman,1000);
-}
-assert.equal(soloBot.typingRate,0,'Solo stops when the player stops');
-solo.reset();
-assert.equal(soloBot.typedProgress,0,'Restart clears bot progress');
+const ahead = { speed: 12, motionZ: 103 }, behind = { speed: 12, motionZ: 97 };
+stepHumanChase(ahead, { humanZ: 100, humanSpeed: 12 }, 0.05);
+stepHumanChase(behind, { humanZ: 100, humanSpeed: 12 }, 0.05);
+assert.ok(ahead.targetSpeed < behind.targetSpeed);
+const finish = createSimulatedRacer('finish', 1, new Set());
+Object.assign(finish, { z: FINISH_LINE_Z - 0.1, speed: 20, leadOffset: 1,
+  mistakeCooldown: Infinity, boostCooldown: Infinity });
+stepRaceBot(finish, 0.1, 50, { z: FINISH_LINE_Z, speed: 20 }, 1000, false);
+assert.ok(finish.finished && finish.finishTime === 50);
+const timed = createSimulatedRacer('timed', 1, new Set());
+Object.assign(timed, { z: 1249, speed: 20, mistakeCooldown: Infinity, boostCooldown: Infinity });
+stepRaceBot(timed, 0.1, 50, { z: 1250, speed: 20 }, 10000, true);
+assert.ok(timed.z > 1250 && !timed.finished);
+console.log('Adaptive pursuit, five-metre bounds, smooth braking and race protocol passed.');

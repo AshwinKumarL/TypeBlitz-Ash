@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stepRemoteMotion } from '../shared/adaptiveBotPace.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
 import { CAR_CATALOG, getCarMesh, isCarModelReady, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
@@ -62,7 +63,10 @@ export class RemoteRacerManager {
         wheelRadius: mesh.userData.wheelRadius || 0.295,
         wheelSpin: 0,
         z: info.z || 0,
-        targetZ: info.z || 0,
+        targetZ: info.motionZ ?? info.z ?? 0,
+        targetSpeed: info.speed || 0,
+        snapshotAge: 0,
+        visualOffset: null,
         speed: info.speed || 0,
         wpm: info.wpm || 0,
         isBoosting: false,
@@ -156,8 +160,9 @@ export class RemoteRacerManager {
     for (const s of racersList) {
       const r = this.racers.get(s.id);
       if (!r) continue;
-      r.targetZ = s.z ?? r.targetZ;
-      r.speed = s.speed ?? r.speed;
+      r.targetZ = s.motionZ ?? s.z ?? r.targetZ;
+      r.targetSpeed = s.speed ?? r.targetSpeed;
+      r.snapshotAge = 0;
       r.wpm = s.wpm ?? r.wpm;
       r.isBoosting = Boolean(s.isBoosting);
       r.isStumbling = Boolean(s.isStumbling);
@@ -166,20 +171,19 @@ export class RemoteRacerManager {
     }
   }
 
-  update(dt, raceTimeSec, speedEffects = null) {
+  update(dt, raceTimeSec, speedEffects = null, coordinateOffset = 0) {
     if (!this.active) return;
 
-    const lerpFactor = 1.0 - Math.exp(-8.0 * dt);
-
     for (const r of this.racers.values()) {
-      // Smoothly advance and reconcile with server targetZ
-      r.z = THREE.MathUtils.lerp(r.z, r.targetZ, lerpFactor);
-      r.mesh.position.z = r.z;
+      stepRemoteMotion(r, dt);
+      r.visualOffset ??= coordinateOffset;
+      r.visualOffset += (coordinateOffset - r.visualOffset) * (1 - Math.exp(-10 * dt));
+      r.mesh.position.z = r.z + r.visualOffset;
 
       // Lateral wobble & brake smoke when stumbling
       if (r.isStumbling) {
         if (!r.wasStumbling && speedEffects && speedEffects.spawnBrakePuff) {
-          speedEffects.spawnBrakePuff(r.laneX, r.z);
+          speedEffects.spawnBrakePuff(r.laneX, r.mesh.position.z);
         }
         r.mesh.position.x = r.laneX;
       } else {
@@ -235,7 +239,7 @@ export class RemoteRacerManager {
   getLiveRank(playerZ) {
     let rank = 1;
     for (const r of this.racers.values()) {
-      if (r.z > playerZ) rank++;
+      if (r.mesh.position.z > playerZ) rank++;
     }
     return rank;
   }

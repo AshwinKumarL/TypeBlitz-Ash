@@ -84,7 +84,7 @@ export class TypingEngine {
     this.passages = null;
     this.nextPassage = null;
     this.currentSentenceIndex = 0;
-    this.currentSentence = customText || makePassage({ difficulty: 'solo', targetWords: 55 });
+    this.currentSentence = customText || makePassage({ difficulty: 'easy', targetWords: 55 });
     this.charIndex = 0;
     this.sentencesCompleted = 0;
     this.totalWords = this._countWords(this.currentSentence);
@@ -229,7 +229,7 @@ export class TypingEngine {
         } else if (!this.passages && !this.isRaceMode) {
           // Continuous multi-sentence mode
           this.cumulativeWordsTyped += this.totalWords;
-          this.currentSentence = this.nextPassage ? this.nextPassage() : makePassage({ difficulty: 'solo', targetWords: 55 });
+          this.currentSentence = this.nextPassage ? this.nextPassage() : makePassage({ difficulty: 'easy', targetWords: 55 });
           this.totalWords = this._countWords(this.currentSentence);
           this.charIndex = 0;
           this.wordsTyped = 0;

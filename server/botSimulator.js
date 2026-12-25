@@ -1,5 +1,4 @@
-export { updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
-import { adaptiveBotTarget, racePositionForProgress } from '../shared/adaptiveBotPace.js';
+import { stepHumanChase } from '../shared/adaptiveBotPace.js';
 import {
   CAR_SUMMARY_LIST,
   FINISH_LINE_Z,
@@ -75,28 +74,19 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
 }
 
 /**
- * Advance a bot using the leader's recent validated typing pace. Position and
- * finish are derived from passage characters, as they are for human racers.
+ * Steps a simulated racer forward by dt seconds.
  */
-export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passageLength) {
-  if (!Number.isFinite(dt) || dt <= 0 || !Number.isSafeInteger(passageLength) || passageLength <= 0) return;
-  if (racer.finished) { racer.speed = 0; racer.isBoosting = false; racer.isStumbling = false; return; }
-  racer.typedProgress ??= racer.charIndex || 0;
-  racer.typingRate ??= 0;
-  racer.skillMultiplier ??= randFloat(0.88, 1.12);
-  const wave = Math.sin(elapsedSec * (racer.variationFreq || 0.8) + (racer.variationPhase || 0));
-
+export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman) {
+  if (!Number.isFinite(dt) || dt <= 0 || !referenceHuman) return;
+  const wave = Math.sin(elapsedSec * racer.variationFreq + racer.variationPhase) * racer.variationAmp;
   if (racer.isStumbling) {
     racer.stumbleTimeRemaining -= dt;
     if (racer.stumbleTimeRemaining <= 0) racer.isStumbling = false;
-  } else {
-    racer.mistakeCooldown = (racer.mistakeCooldown ?? 12) - dt;
-    if (racer.mistakeCooldown <= 0 && elapsedSec > 3) {
-      racer.isStumbling = true;
-      racer.stumbleTimeRemaining = randFloat(1.3, 2.0);
-      racer.mistakeCooldown = randFloat(10, 21);
-      racer.isBoosting = false;
-    }
+  } else if ((racer.mistakeCooldown -= dt) <= 0 && elapsedSec > 3) {
+    racer.isStumbling = true;
+    racer.stumbleTimeRemaining = randFloat(1.3, 2);
+    racer.mistakeCooldown = randFloat(10, 21);
+    racer.isBoosting = false;
   }
   if (racer.isBoosting) {
     racer.boostTimeRemaining -= dt;
@@ -104,35 +94,15 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passag
       racer.isBoosting = false;
       racer.boostCooldown = randFloat(9, 18);
     }
-  } else {
-    racer.boostCooldown = (racer.boostCooldown ?? 12) - dt;
-    if (!racer.isStumbling && racer.boostCooldown <= 0 && elapsedSec > 3) {
-      racer.isBoosting = true;
-      racer.boostTimeRemaining = randFloat(2, 3.2);
-    }
+  } else if (!racer.isStumbling && (racer.boostCooldown -= dt) <= 0 && elapsedSec > 3 && referenceHuman.speed > 1) {
+    racer.isBoosting = true;
+    racer.boostTimeRemaining = randFloat(2, 3.2);
   }
-
-  const pace = Math.max(0, referenceHuman?.typingPace || 0);
-  const humanChars = referenceHuman?.charIndex || 0;
-  // A small, varying desired lead keeps opponents close without locking
-  // them to the player. Catch-up is bounded by the human's current pace.
-  let target = adaptiveBotTarget({ pace, leaderProgress: humanChars, botProgress: racer.typedProgress,
-    leadOffset: racer.leadOffset || 0, wave, skillMultiplier: racer.skillMultiplier });
-  if (racer.isStumbling) target *= 0.72;
-  if (racer.isBoosting && !racer.isStumbling) target *= 1.18;
-  target = Math.min(28, target);
-  const rate = racer.typingRate;
-  racer.typingRate = target > rate
-    ? Math.min(target, rate + Math.max(1.5, rate * 1.5) * dt)
-    : Math.max(target, rate - Math.max(2, rate * 2) * dt);
-  racer.typedProgress = Math.min(passageLength, racer.typedProgress + racer.typingRate * dt);
-  racer.charIndex = Math.floor(racer.typedProgress);
-  racer.z = racePositionForProgress(racer.typedProgress, passageLength, FINISH_LINE_Z);
-  racer.speed = Math.min(65, racer.typingRate * FINISH_LINE_Z / passageLength);
-  racer.wpm = Math.round(racer.typingRate * 12);
-  if (racer.charIndex >= passageLength) {
-    racer.finished = true;
-    racer.finishTime = elapsedSec;
-    racer.speed = 0;
-  }
+  racer.motionZ = racer.z;
+  stepHumanChase(racer, {
+    humanZ: referenceHuman.z, humanSpeed: referenceHuman.speed,
+    wave, boost: racer.isBoosting, stumble: racer.isStumbling
+  }, dt);
+  racer.z = racer.motionZ;
+  racer.wpm = Math.max(0, Math.round(racer.speed * 3.6 * 0.76));
 }

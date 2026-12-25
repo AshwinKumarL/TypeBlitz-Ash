@@ -1,5 +1,5 @@
-import { updateHumanTypingPace, racePositionForProgress } from '../shared/adaptiveBotPace.js';
 import * as THREE from 'three';
+import { stepVelocity } from '../shared/vehicleMotion.js';
 import { disposeObjectResources } from './dispose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FORD_ANGLIA_GLB_BASE64 } from './fordAngliaModelData.js';
@@ -169,6 +169,7 @@ export class VehicleController {
     this.laneX = PLAYER_LANE_X;
     this.position = new THREE.Vector3(this.laneX, 0, 0);
     this.speed = 0; // m/s forward
+    this.longitudinalAcceleration = 0;
     this.targetSpeed = 0; // m/s target derived from WPM
 
     // Vehicle physics tuning
@@ -208,17 +209,16 @@ export class VehicleController {
   applyBoost(durationSec = 3.2, speedBonusKmh = 35) {
     this.boostTimeRemaining = durationSec;
     this.boostBonusSpeed = speedBonusKmh / 3.6;
-    // Sudden forward kick
-    this.speed = Math.min(this.maxSpeed + 8.0, this.speed + 4.5);
+    // The boosted target is approached through the normal acceleration curve.
   }
 
   // Speed penalty applied on typing error (immediate stumble & speed drop)
   applyMistakePenalty(penaltyKmh = 14) {
     const penaltyMs = penaltyKmh / 3.6;
     this.speed = Math.max(0, this.speed - penaltyMs);
+    this.longitudinalAcceleration = Math.min(0, this.longitudinalAcceleration || 0);
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
-    this.brakeRemaining = 0.45;
     this.suspensionPitch = -0.025;
   }
 
@@ -233,12 +233,11 @@ export class VehicleController {
     this.position.set(this.laneX, 0, 0);
     this.speed = 0;
     this.targetSpeed = 0;
+    this.longitudinalAcceleration = 0;
     this.wheelSpin = 0;
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
     this.suspensionPitch = 0;
-    this.brakeRemaining = 0;
-    this.racePace = { charIndex: 0 };
     this._syncMesh();
   }
 
@@ -250,52 +249,21 @@ export class VehicleController {
     this.targetSpeed = Math.min(this.maxSpeed, effectiveKmh / 3.6);
   }
 
-  // Race motion follows typed progress with acceleration and braking in world units.
-  stepRace(dt, charIndex, length, finishZ, paused = false) {
-    if (!Number.isFinite(dt) || dt <= 0 || length <= 0) return;
-    this.racePace ??= { charIndex: 0 };
-    this.racePace.charIndex = charIndex;
-    updateHumanTypingPace(this.racePace, dt);
-    const target = racePositionForProgress(charIndex, length, finishZ);
-    const gap = target - this.position.z;
-    const braking = (this.brakeRemaining || 0) > 0;
-    this.brakeRemaining = Math.max(0, (this.brakeRemaining || 0) - dt);
-    const paceSpeed = (this.racePace.typingPace || 0) * finishZ / length;
-    const idle = this.racePace.typingPace <= 0;
-    const goal = paused || braking || idle ? 0 : Math.max(0, Math.min(this.maxSpeed, paceSpeed + gap * 2));
-    const accel = goal > this.speed ? 14 : (braking ? 26 : 18);
-    this.speed += Math.max(-accel * dt, Math.min(accel * dt, goal - this.speed));
-    const next = this.position.z + this.speed * dt;
-    // Momentum carries the car while braking between keystrokes.
-    this.position.z = Math.min(finishZ, next);
-    if (this.position.z >= finishZ) this.speed = 0;
-    this.wheelSpin += this.speed * dt / this.wheelRadius;
-    this.suspensionPitch *= Math.exp(-8 * dt);
-    this._syncMesh();
-  }
-
   // Delta-time physics step
   step(dt, targetSpeedOverride = null) {
-    let target = (targetSpeedOverride !== null) ? targetSpeedOverride : this.targetSpeed;
-    if (this.brakeRemaining > 0) {
-      this.brakeRemaining = Math.max(0, this.brakeRemaining - dt);
-      target = 0;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    let target = Math.max(0, targetSpeedOverride ?? this.targetSpeed);
+    const boosting = this.boostTimeRemaining > 0 && targetSpeedOverride === null && target > 0;
+    if (boosting) {
+      this.boostTimeRemaining = Math.max(0, this.boostTimeRemaining - dt);
+      target = Math.min(this.maxSpeed + 8, target + (this.boostBonusSpeed || 9));
+    } else if (target === 0) {
+      this.boostTimeRemaining = 0;
     }
-
-    if (this.boostTimeRemaining > 0 && !(this.brakeRemaining > 0)) {
-      this.boostTimeRemaining -= dt;
-      target = Math.min(this.maxSpeed + 8.0, target + (this.boostBonusSpeed || 9.0));
-      // Fast surge acceleration
-      this.speed = Math.min(target, this.speed + (this.acceleration * 2.2) * dt);
-    } else {
-      if (this.speed < target) {
-        // Accelerate smoothly towards target speed
-        this.speed = Math.min(target, this.speed + this.acceleration * dt);
-      } else if (this.speed > target) {
-        // Decelerate naturally due to friction and drag
-        this.speed = Math.max(target, this.speed - this.deceleration * dt);
-      }
-    }
+    const advance = stepVelocity(this, target, dt, {
+      acceleration: this.acceleration * (boosting ? 1.4 : 0.85),
+      braking: this.deceleration * 1.2, jerk: 60
+    });
 
     // Clean complete stop when target is 0 and speed is near zero
     if (target === 0 && this.speed < 0.05) {
@@ -303,7 +271,7 @@ export class VehicleController {
     }
 
     // Move strictly forward along +Z axis
-    this.position.z += this.speed * dt;
+    this.position.z += advance;
     this.position.x = this.laneX; // Guaranteed locked to assigned lane
     this.position.y = 0; // Flat on ground
 

@@ -338,3 +338,23 @@
   box-shadow: 0 0 9px #ef4444, 0 0 22px rgba(239, 68, 68, .75) !important;
   text-shadow: 0 0 6px #fecaca;
 }
+
+/* A brief, localized warning leaves the road and other HUD elements steady. */
+#typing-box.race-typing-error .race-cursor-error {
+  color: #fff1f2 !important;
+  text-shadow: 0 0 5px #fff, 0 0 12px #fb7185 !important;
+  box-shadow: 0 0 8px #f43f5e, 0 0 20px rgba(244, 63, 94, .65) !important;
+}
+#typing-box.race-typing-error .race-typing-inner > div:first-child {
+  text-shadow: 0 0 5px rgba(251, 113, 133, .65), 0 0 14px rgba(244, 63, 94, .4);
+}
+
+/* Keep the mistaken cursor letter red until the correct key is entered. */
+#typing-box .race-cursor-error,
+#hud-root[data-text-contrast] #typing-box .race-cursor-error {
+  color: #ff454f !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  text-shadow: 0 0 2px #56050b, 0 0 7px #ff263d, 0 0 15px rgba(255, 38, 61, .8) !important;
+}

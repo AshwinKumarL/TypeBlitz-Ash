@@ -14,34 +14,7 @@ const SENTENCES = {
     'The mechanic opened the door.',
     'A warm breeze crossed the field.'
   ],
-  medium: [
-    'Mara eased off the throttle as the road curved toward the harbor.',
-    'The crew checked the tire pressure before the final practice lap.',
-    'Beyond the bridge, the highway split into two clearly marked lanes.',
-    'A quiet signal from the marshal sent the drivers onto the circuit.',
-    'The headlights swept across the stone walls of the tunnel.',
-    'By the time the storm cleared, the team had changed its route.',
-    'The navigator folded the map and pointed toward the coastal pass.',
-    'Each careful turn brought the convoy closer to the finish.',
-    'The station clock stopped just as the last car arrived.',
-    'A narrow service road led around the flooded intersection.',
-    'The engineer watched the temperature rise during the long climb.',
-    'Their first attempt ended early, but the second lap was clean.'
-  ],
-  hard: [
-    'The telemetry suggested a gradual loss of traction at the hairpin.',
-    'Despite the crosswind, the navigator maintained a steady correction.',
-    'At 04:30, the dispatcher requested confirmation from all three crews.',
-    'The prototype carried a redundant cooling system beneath its chassis.',
-    'A discrepancy in the timing data delayed the provisional standings.',
-    'The eastern checkpoint, temporarily offline, reopened after inspection.',
-    'Precise acceleration through the chicane demanded exceptional control.',
-    'The crew compared two routes before choosing the longer descent.',
-    'A flickering indicator warned of intermittent electrical interference.',
-    'The final calibration improved stability without sacrificing responsiveness.',
-    'When the visibility deteriorated, the marshal suspended qualifying.',
-    'The engineer recorded the differential settings for a later review.'
-  ]
+
 };
 function shuffled(items, random) {
   const copy = [...items];
@@ -51,19 +24,16 @@ function shuffled(items, random) {
   }
   return copy;
 }
-export function makePassage({ difficulty = 'balanced', targetWords = 85, random = Math.random } = {}) {
-  const levels = difficulty === 'balanced' ? ['easy', 'medium', 'medium', 'hard']
-    : difficulty === 'solo' ? ['easy', 'medium', 'hard'] : [difficulty];
-  if (!levels.every(level => SENTENCES[level])) throw new Error('Unknown difficulty');
-  const pools = Object.fromEntries(Object.entries(SENTENCES).map(([key, list]) => [key, shuffled(list, random)]));
+export function makePassage({ difficulty = 'easy', targetWords = 85, random = Math.random } = {}) {
+  // Older callers may still send a difficulty. Every mode uses the easy pool.
+  let pool = shuffled(SENTENCES.easy, random);
   const selected = [];
   let words = 0;
   while (words < targetWords) {
-    const level = levels[selected.length % levels.length];
-    if (!pools[level].length) pools[level] = shuffled(SENTENCES[level], random);
-    const sentence = pools[level].pop();
+    if (!pool.length) pool = shuffled(SENTENCES.easy, random);
+    const sentence = pool.pop();
     selected.push(sentence);
-    words += sentence.split(/\s+/).length;
+    words += sentence.split(/s+/).length;
   }
   return normalizePassage(selected.join(' '));
 }
@@ -78,4 +48,11 @@ const QUICK_PASSAGES = [
 ];
 export function makeQuickMatchPassage(random = Math.random) {
   return normalizePassage(QUICK_PASSAGES[Math.min(QUICK_PASSAGES.length - 1, Math.floor(random() * QUICK_PASSAGES.length))]);
+}
+
+// A shared, sufficiently long passage keeps the public time trial running
+// for the entire minute, including at the server's maximum accepted pace.
+export function makeQuickMatchTimeTrialPassage(random = Math.random) {
+  return normalizePassage(makeQuickMatchPassage(random) + ' ' +
+    makePassage({ difficulty: 'easy', targetWords: 500, random }));
 }

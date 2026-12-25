@@ -28,6 +28,7 @@ assert.strictEqual(bots.length, 3, 'There should be 3 competitor bots');
 const testBot = bots[0];
 
 // Give bot high speed and boost
+testBot.motionZ = 100;
 testBot.speed = 22.0; // ~79.2 km/h
 testBot.isBoosting = true;
 testBot.boostTimeRemaining = 3.0;
@@ -45,7 +46,9 @@ const mockSpeedEffects = {
 botManager.update(0.02, 5.0, true, 100, 20.0, 50, mockSpeedEffects);
 
 assert(testBot.isStumbling, 'Bot should enter stumbling state on mistake');
-assert(testBot.speed < 22.0, 'Bot speed should drop on mistake penalty');
+assert(testBot.speed > 20, 'Bot retains momentum at the start of braking');
+for (let i = 0; i < 20; i++) botManager.update(0.02, 5.02 + i * 0.02, true, 100 + i * 0.4, 20, 50, mockSpeedEffects);
+assert(testBot.speed < 22.0, 'Bot slows gradually during a mistake');
 assert.strictEqual(testBot.isBoosting, false, 'Bot boost must be cancelled immediately on mistake');
 assert.strictEqual(smokeSpawned, true, 'Bot should trigger brake smoke puff on mistake');
 assert.strictEqual(testBot.mesh.position.x, testBot.laneX, 'Bot stays centered in its lane during braking');
@@ -60,17 +63,20 @@ smoothCar.reset();
 let index = 0;
 for (let i=0;i<180;i++) {
   index = Math.floor(i / 60 * 8);
-  smoothCar.stepRace(1/60,index,400,1250);
+  smoothCar.updateTargetSpeed(60, 100);
+  smoothCar.step(1/60);
 }
 const cruising = smoothCar.speed;
 assert(cruising > 5, 'Race car accelerates with typing');
 smoothCar.applyMistakePenalty();
+assert(smoothCar.speed < cruising, 'A typo immediately reduces speed');
 const brakingStart = smoothCar.speed;
-for (let i=0;i<12;i++) smoothCar.stepRace(1/60,index,400,1250);
-assert(smoothCar.speed < brakingStart, 'A typo brakes even when the pace estimate is high');
+for (let i=0;i<12;i++) { smoothCar.updateTargetSpeed(60, 100); smoothCar.step(1/60); }
+assert(smoothCar.speed >= brakingStart && smoothCar.speed <= cruising, 'Speed recovers gradually after a typo');
 let lastZ = smoothCar.position.z;
-for (let i=0;i<180;i++) {
-  smoothCar.stepRace(1/60,index,400,1250);
+for (let i=0;i<600;i++) {
+  smoothCar.updateTargetSpeed(0, 100);
+  smoothCar.step(1/60);
   assert(smoothCar.position.z >= lastZ, 'Braking never moves the car backwards');
   lastZ = smoothCar.position.z;
 }

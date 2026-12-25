@@ -262,8 +262,10 @@ export class VehicleController {
     this.brakeRemaining = Math.max(0, (this.brakeRemaining || 0) - dt);
     const paceSpeed = (this.racePace.typingPace || 0) * finishZ / length;
     const idle = this.racePace.typingPace <= 0;
-    const goal = paused || braking || idle ? 0 : Math.max(0, Math.min(this.maxSpeed, paceSpeed + gap * 2));
-    const accel = goal > this.speed ? 14 : (braking ? 26 : 18);
+    const cruiseGoal = Math.max(0, Math.min(this.maxSpeed, paceSpeed + gap * 2));
+    const brakeGoal = Math.min(this.speed, Math.max(0, Math.min(this.maxSpeed, paceSpeed * 0.68)));
+    const goal = paused || idle ? 0 : (braking ? brakeGoal : cruiseGoal);
+    const accel = goal > this.speed ? 14 : (braking ? 12 : 18);
     this.speed += Math.max(-accel * dt, Math.min(accel * dt, goal - this.speed));
     const next = this.position.z + this.speed * dt;
     // Momentum carries the car while braking between keystrokes.
@@ -279,7 +281,7 @@ export class VehicleController {
     let target = (targetSpeedOverride !== null) ? targetSpeedOverride : this.targetSpeed;
     if (this.brakeRemaining > 0) {
       this.brakeRemaining = Math.max(0, this.brakeRemaining - dt);
-      target = 0;
+      target = Math.min(this.speed, target * 0.68);
     }
 
     if (this.boostTimeRemaining > 0 && !(this.brakeRemaining > 0)) {

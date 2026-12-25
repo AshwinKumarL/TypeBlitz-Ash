@@ -1,5 +1,5 @@
 export { updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
-import { adaptiveBotTarget, racePositionForProgress } from '../shared/adaptiveBotPace.js';
+import { adaptiveBotTarget, racePositionForProgress, stepBotTypingRate } from '../shared/adaptiveBotPace.js';
 import {
   CAR_SUMMARY_LIST,
   FINISH_LINE_Z,
@@ -83,8 +83,10 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passag
   if (racer.finished) { racer.speed = 0; racer.isBoosting = false; racer.isStumbling = false; return; }
   racer.typedProgress ??= racer.charIndex || 0;
   racer.typingRate ??= 0;
-  racer.skillMultiplier ??= randFloat(0.88, 1.12);
-  const wave = Math.sin(elapsedSec * (racer.variationFreq || 0.8) + (racer.variationPhase || 0));
+  racer.skillMultiplier ??= randFloat(0.84, 0.96);
+  const primaryWave = Math.sin(elapsedSec * (racer.variationFreq || 0.8) + (racer.variationPhase || 0));
+  const secondaryWave = 0.35 * Math.sin(elapsedSec * ((racer.variationFreq || 0.8) * 2.13) + (racer.variationPhase || 0) * 1.7);
+  const wave = Math.max(-1, Math.min(1, primaryWave * 0.75 + secondaryWave));
 
   if (racer.isStumbling) {
     racer.stumbleTimeRemaining -= dt;
@@ -95,6 +97,7 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passag
       racer.isStumbling = true;
       racer.stumbleTimeRemaining = randFloat(1.3, 2.0);
       racer.mistakeCooldown = randFloat(10, 21);
+      racer.typingRate = Math.max(0, (racer.typingRate || 0) * randFloat(0.58, 0.72));
       racer.isBoosting = false;
     }
   }
@@ -114,17 +117,20 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passag
 
   const pace = Math.max(0, referenceHuman?.typingPace || 0);
   const humanChars = referenceHuman?.charIndex || 0;
-  // A small, varying desired lead keeps opponents close without locking
-  // them to the player. Catch-up is bounded by the human's current pace.
-  let target = adaptiveBotTarget({ pace, leaderProgress: humanChars, botProgress: racer.typedProgress,
-    leadOffset: racer.leadOffset || 0, wave, skillMultiplier: racer.skillMultiplier });
-  if (racer.isStumbling) target *= 0.72;
+  // Smooth tanh-saturated pacing keeps opponents close without slingshot snapping.
+  let target = adaptiveBotTarget({
+    pace,
+    leaderProgress: humanChars,
+    botProgress: racer.typedProgress,
+    leadOffset: racer.leadOffset || 0,
+    wave,
+    skillMultiplier: racer.skillMultiplier,
+    passageLength,
+  });
+  if (racer.isStumbling) target *= 0.68;
   if (racer.isBoosting && !racer.isStumbling) target *= 1.18;
   target = Math.min(28, target);
-  const rate = racer.typingRate;
-  racer.typingRate = target > rate
-    ? Math.min(target, rate + Math.max(1.5, rate * 1.5) * dt)
-    : Math.max(target, rate - Math.max(2, rate * 2) * dt);
+  racer.typingRate = stepBotTypingRate(racer.typingRate, target, dt);
   racer.typedProgress = Math.min(passageLength, racer.typedProgress + racer.typingRate * dt);
   racer.charIndex = Math.floor(racer.typedProgress);
   racer.z = racePositionForProgress(racer.typedProgress, passageLength, FINISH_LINE_Z);

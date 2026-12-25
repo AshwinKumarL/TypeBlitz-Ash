@@ -50,8 +50,8 @@ export class CarPreviewShowcase {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
 
     this.environmentTarget = createCarReflectionEnvironment(this.renderer);
     this.scene.environment = this.environmentTarget.texture;
@@ -98,23 +98,23 @@ export class CarPreviewShowcase {
 
   _setupLightsAndPedestal() {
     // Clean 3-point studio + dual rim lighting for crisp low-poly facet definition
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0b1224, 0.72);
+    const hemi = new THREE.HemisphereLight(0xf0f7ff, 0x243447, 1.15);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
+    const keyLight = new THREE.DirectionalLight(0xfffaf2, 2.35);
     keyLight.position.set(4.5, 7.5, 5.5);
     this.scene.add(keyLight);
 
-    const coolRim = new THREE.DirectionalLight(0x80c7ee, 0.75);
+    const coolRim = new THREE.DirectionalLight(0x93d5fa, 1.15);
     coolRim.position.set(-5.0, 3.2, -4.0);
     this.scene.add(coolRim);
 
-    // Paint-reactive accent & warm opposite rim light
-    this.accentLight = new THREE.PointLight(0x38bdf8, 16, 14);
+    // Paint-reactive accent & subtle warm opposite rim light
+    this.accentLight = new THREE.PointLight(0x38bdf8, 18, 14);
     this.accentLight.position.set(-3.6, 2.0, 2.4);
     this.scene.add(this.accentLight);
 
-    const warmRim = new THREE.PointLight(0xfb923c, 18, 16);
+    const warmRim = new THREE.PointLight(0xffcf99, 14, 16);
     warmRim.position.set(4.2, 2.2, -3.2);
     this.scene.add(warmRim);
 
@@ -122,8 +122,8 @@ export class CarPreviewShowcase {
     target.position.set(0, 0.28, 0);
     this.scene.add(target);
     const overheadSpots = [
-      { color: 0xeaf6ff, intensity: 48, position: [-2.2, 7, 2.8], angle: 0.5 },
-      { color: 0x91dcff, intensity: 34, position: [2.8, 6.4, -1.8], angle: 0.44 },
+      { color: 0xfffaf2, intensity: 42, position: [-2.2, 7, 2.8], angle: 0.5 },
+      { color: 0xccebff, intensity: 30, position: [2.8, 6.4, -1.8], angle: 0.44 },
     ];
     for (const { color, intensity, position, angle } of overheadSpots) {
       const spot = new THREE.SpotLight(color, intensity, 18, angle, 0.72, 1.4);
@@ -556,22 +556,22 @@ export async function renderCarThumbnails(carDefs, width = 300, height = 170) {
 
   renderer.setSize(width, height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, width / height, 0.2, 40);
   camera.position.set(4.1, 1.95, 4.7);
   camera.lookAt(0, 0.55, 0);
 
-  const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e1b4b, 1.25);
+  const hemi = new THREE.HemisphereLight(0xf0f7ff, 0x2d3b55, 1.35);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.7);
+  const keyLight = new THREE.DirectionalLight(0xfffaf2, 2.35);
   keyLight.position.set(5, 8, 6);
   scene.add(keyLight);
 
-  const rimCyan = new THREE.DirectionalLight(0x38bdf8, 0.75);
+  const rimCyan = new THREE.DirectionalLight(0x38bdf8, 1.05);
   rimCyan.position.set(-5, 3, -4);
   scene.add(rimCyan);
 
@@ -606,13 +606,13 @@ export async function renderCarThumbnails(carDefs, width = 300, height = 170) {
         camera.position.copy(center).addScaledVector(direction, distance);
         camera.lookAt(center);
       }
-      hemi.intensity = 2.1;
-      keyLight.intensity = 2.5;
+      hemi.intensity = 1.95;
+      keyLight.intensity = 2.65;
     } else {
       camera.position.set(4.1, 1.95, 4.7);
       camera.lookAt(0, 0.55, 0);
-      hemi.intensity = 1.25;
-      keyLight.intensity = 1.7;
+      hemi.intensity = 1.35;
+      keyLight.intensity = 2.35;
     }
     renderer.render(scene, camera);
     if (def.nativePaint) {

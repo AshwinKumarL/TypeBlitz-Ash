@@ -1,10 +1,78 @@
+export const DEFAULT_BOT_BASE_CPS = 2.6; // ~31 WPM independent cruise pace (slow enough to beat if typing decently, beats idle/very slow players)
+
 // Shared feedback controller. All progress and pace values use the same units.
-export function adaptiveBotTarget({ pace, leaderProgress, botProgress, leadOffset = 0, wave = 0, skillMultiplier = 1 }) {
-  pace = Math.max(0, pace || 0);
-  const desiredLead = pace * (leadOffset * 0.7 + wave * 0.35);
-  const gap = leaderProgress + desiredLead - botProgress;
-  const correction = Math.max(-pace * 0.45, Math.min(pace * 0.65, gap * 0.8));
-  return Math.max(0, pace * skillMultiplier + correction);
+export function adaptiveBotTarget({
+  pace,
+  leaderProgress,
+  botProgress,
+  leadOffset = 0,
+  wave = 0,
+  skillMultiplier = 0.92,
+  passageLength = 0,
+  basePace = DEFAULT_BOT_BASE_CPS,
+}) {
+  const humanPace = Math.max(0, pace || 0);
+  const clampedSkill = Math.max(0.75, Math.min(0.98, skillMultiplier));
+  const floorCruise = Math.max(0, basePace || DEFAULT_BOT_BASE_CPS) * (0.9 + clampedSkill * 0.1);
+  // Active players (>= ~30 WPM): bots closely shadow the driver and ease slightly
+  // on the final stretch so the driver wins exciting close races.
+  // Idle or very slow players: bots stay on their steady ~31 WPM cruise and win.
+  const isPlayerStruggling = humanPace < 2.5;
+  const effectivePace = isPlayerStruggling
+    ? floorCruise
+    : Math.max(floorCruise, humanPace * clampedSkill);
+
+  const progressRatio = passageLength > 0
+    ? Math.max(0, Math.min(1, leaderProgress / passageLength))
+    : 0.5;
+
+  // Calm launch so bots never blast off the starting line ahead of the driver.
+  const launchScale = progressRatio < 0.08
+    ? 0.55 + (progressRatio / 0.08) * 0.45
+    : 1.0;
+
+  // Final-stretch courtesy ease ONLY when the player is actively racing well.
+  const finishScale = (!isPlayerStruggling && progressRatio > 0.72)
+    ? 1.0 - ((progressRatio - 0.72) / 0.28) * 0.14
+    : 1.0;
+
+  const phaseScale = launchScale * finishScale;
+
+  let correction = 0;
+  if (!isPlayerStruggling) {
+    // Keep bots close behind / door-to-door with the player using smooth tanh saturation
+    const desiredLead = effectivePace * (Math.min(0.2, leadOffset * 0.5) - 0.45 + wave * 0.55);
+    const gap = leaderProgress + desiredLead - botProgress;
+    const gapScale = Math.max(6, effectivePace * 1.8);
+    const normGap = gap / gapScale;
+    correction = effectivePace * (normGap >= 0
+      ? 0.44 * Math.tanh(normGap * 1.15)
+      : 0.42 * Math.tanh(normGap * 1.15));
+  } else {
+    // Gentle independent throttle wave when player is stopped or very slow
+    correction = floorCruise * (wave * 0.10);
+  }
+
+  // Never stop when idle; gently ease off when far ahead of an active driver
+  const minFloor = isPlayerStruggling ? floorCruise * 0.85 : floorCruise * 0.45;
+  return Math.max(minFloor, effectivePace * phaseScale + correction);
+}
+
+/**
+ * Smoothly approach target typing rate with realistic throttle/braking feel.
+ * Asymmetric response gives crisp braking when the player pauses and organic
+ * acceleration during surges.
+ */
+export function stepBotTypingRate(currentRate, targetRate, dt) {
+  const rate = Math.max(0, currentRate || 0);
+  const target = Math.max(0, targetRate || 0);
+  if (!Number.isFinite(dt) || dt <= 0) return rate;
+
+  const tau = target > rate ? 0.42 : 0.28;
+  const alpha = 1 - Math.exp(-dt / tau);
+  const next = rate + (target - rate) * alpha;
+  // Cleanly settle to zero instead of lingering at microscopic epsilon speeds
+  return (target === 0 && next < 0.02) ? 0 : next;
 }
 
 // Online cars share one authoritative road coordinate derived from validated

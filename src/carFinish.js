@@ -2,7 +2,7 @@ import { MeshPhysicalMaterial, MeshStandardMaterial, PMREMGenerator } from 'thre
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const CAR_REFLECTION_INTENSITY = 0.48;
+export const CAR_REFLECTION_INTENSITY = 0.85;
 const paintMaterialName = /^Paint\d*$/;
 const polishedNormals = new WeakMap();
 
@@ -20,22 +20,33 @@ export function polishCarSurface(mesh) {
   mesh.geometry = geometry;
 }
 
-export function cloneCarMaterial(source) {
-  if (!source.isMeshStandardMaterial || source.isMeshPhysicalMaterial || !paintMaterialName.test(source.name)) {
-    return source.clone();
+export function cloneCarMaterial(source, nameOverride = undefined) {
+  const targetName = nameOverride ?? source.name;
+  if (!source.isMeshStandardMaterial || source.isMeshPhysicalMaterial || !paintMaterialName.test(targetName)) {
+    const cloned = source.clone();
+    if (nameOverride !== undefined) cloned.name = nameOverride;
+    return cloned;
   }
   const paint = new MeshPhysicalMaterial();
   // Copy the existing paint maps and render settings without reading physical-only fields.
   MeshStandardMaterial.prototype.copy.call(paint, source);
+  paint.name = targetName;
   paint.defines.PHYSICAL = '';
   return paint;
 }
 
 export function createCarReflectionEnvironment(renderer) {
   const room = new RoomEnvironment();
+  // Slightly darker neutral walls boost contrast against the emissive softbox panels.
+  room.traverse((obj) => {
+    if (obj.isMesh && obj.material?.isMeshStandardMaterial) {
+      obj.material.color.setHex(0xa8b4c4);
+    }
+  });
   const generator = new PMREMGenerator(renderer);
   try {
-    const target = generator.fromScene(room, 0.04);
+    // Lower blur keeps crisp specular studio reflections across low-poly car facets.
+    const target = generator.fromScene(room, 0.015);
     // The renderer owns this texture. Replacing a car must not dispose it.
     target.texture.userData.isShared = true;
     return target;
@@ -49,17 +60,24 @@ export function applyCarFinish(material, reflectionMap) {
   if (!material?.isMeshStandardMaterial) return;
 
   if (paintMaterialName.test(material.name)) {
-    material.roughness = 0.27;
-    material.metalness = 0.36;
-    material.clearcoat = 0.88;
-    material.clearcoatRoughness = 0.19;
-  } else if (material.name === 'Glass') {
-    material.roughness = 0.15;
+    // Keep metalness moderate so diffuse paint chroma stays vibrant, with a crisp clearcoat pop.
+    material.roughness = 0.24;
     material.metalness = 0.16;
-    material.envMapIntensity = 0.36;
+    material.clearcoat = 0.9;
+    material.clearcoatRoughness = 0.08;
+    material.envMapIntensity = 0.95;
+  } else if (material.name === 'Glass') {
+    material.roughness = 0.1;
+    material.metalness = 0.2;
+    material.envMapIntensity = 0.72;
   } else if (material.name === 'Rim') {
-    material.roughness = 0.26;
-    material.metalness = 0.75;
+    material.roughness = 0.22;
+    material.metalness = 0.82;
+    material.envMapIntensity = 1.0;
+  } else if (material.name === 'Tyre') {
+    material.envMapIntensity = 0.45;
+  } else if (material.name === 'Trim') {
+    material.envMapIntensity = 0.6;
   } else if (material.name === 'Headlight') {
     material.emissive.setHex(0xdcecff);
     material.emissiveIntensity = 0.26;

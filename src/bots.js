@@ -1,4 +1,4 @@
-import { adaptiveBotTarget, racePositionForProgress } from '../shared/adaptiveBotPace.js';
+import { adaptiveBotTarget, racePositionForProgress, stepBotTypingRate } from '../shared/adaptiveBotPace.js';
 import * as THREE from 'three';
 import {
   createLamborghiniMesh,
@@ -15,11 +15,11 @@ export class BotManager {
     this.scene = scene;
     this.bots = [];
 
-    // Competitor Bot Cars:
+    // Competitor Bot Cars (4 equal 4.8m lanes centered around roadCenterX = +2.4):
     // Lane 0: x = -4.8 (Mercedes-Benz AMG GT, Sleek Metallic Silver)
     // Lane 1: x =  0.0 (Player: Ford Anglia / Apex GT)
     // Lane 2: x = +4.8 (Lamborghini Aventador, Vibrant Yellow)
-    // Lane 3: x = +9.2 (Porsche 911 Turbo, Racing Red)
+    // Lane 3: x = +9.6 (Porsche 911 Turbo, Racing Red)
     const botConfigs = [
       {
         id: 1,
@@ -76,7 +76,7 @@ export class BotManager {
         name: '911 GT3 RS',
         modelName: 'Porsche',
         laneIndex: 3,
-        x: LANE_CENTERS[3], // +9.2
+        x: LANE_CENTERS[3], // +9.6
         meshFactory: () => createPorscheMesh(0xdc2626, 0x1f2937),
         baseSpeed: 13.6,      // ~49 km/h (~37 WPM equivalent)
         minFloorSpeed: 10.6,  // ~38 km/h (~29 WPM floor)
@@ -319,9 +319,10 @@ export class BotManager {
             bot.stumbleTimeRemaining = THREE.MathUtils.randFloat(1.3, 2.1);
             bot.mistakeCooldown = THREE.MathUtils.randFloat(10.0, 22.0);
 
-            // Immediate speed penalty: drop ~14-18 km/h (3.8 - 5.0 m/s)
-            const penalty = THREE.MathUtils.randFloat(3.8, 5.0);
-            bot.speed = Math.max(0, bot.speed - penalty);
+            // Immediate penalty applied to typingRate so the slowdown persists cleanly
+            const penaltyFactor = THREE.MathUtils.randFloat(0.58, 0.72);
+            bot.typingRate = Math.max(0, (bot.typingRate || 0) * penaltyFactor);
+            bot.speed = Math.max(0, bot.speed - THREE.MathUtils.randFloat(3.8, 5.0));
 
             // Mistake immediately cancels boost
             if (bot.isBoosting) {
@@ -380,21 +381,22 @@ export class BotManager {
         // Follow this player's validated passage progress in character units.
         bot.typedProgress ??= 0;
         bot.typingRate ??= 0;
-        const waveUnit = wave / Math.max(1, bot.variationAmp);
+        const primaryWave = Math.sin(raceTimeSec * bot.variationFreq + bot.variationPhase);
+        const secondaryWave = 0.35 * Math.sin(raceTimeSec * (bot.variationFreq * 2.13) + bot.variationPhase * 1.7);
+        const waveUnit = Math.max(-1, Math.min(1, primaryWave * 0.75 + secondaryWave));
         let target = adaptiveBotTarget({
           pace: playerPace?.typingPace || 0,
           leaderProgress: playerPace?.charIndex || 0,
           botProgress: bot.typedProgress,
-          leadOffset: bot.leadOffset, wave: waveUnit,
-          skillMultiplier: bot.skillMultiplier ??= THREE.MathUtils.randFloat(0.88, 1.12)
+          leadOffset: bot.leadOffset,
+          wave: waveUnit,
+          skillMultiplier: bot.skillMultiplier ??= THREE.MathUtils.randFloat(0.84, 0.96),
+          passageLength,
         });
-        if (bot.isStumbling) target *= 0.72;
+        if (bot.isStumbling) target *= 0.68;
         if (bot.isBoosting && !bot.isStumbling) target *= 1.18;
         target = Math.min(28, target);
-        const rate = bot.typingRate;
-        bot.typingRate = target > rate
-          ? Math.min(target, rate + Math.max(1.5, rate * 1.5) * dt)
-          : Math.max(target, rate - Math.max(2, rate * 2) * dt);
+        bot.typingRate = stepBotTypingRate(bot.typingRate, target, dt);
         if (passageLength > 0) {
           bot.typedProgress = Math.min(passageLength, bot.typedProgress + bot.typingRate * dt);
           bot.mesh.position.z = racePositionForProgress(bot.typedProgress, passageLength, FINISH_LINE_Z);

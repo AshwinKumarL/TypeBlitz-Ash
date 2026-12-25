@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CAR_MODELS_BASE64 } from './carBase64.js';
 import { createProceduralCarMesh } from './car.js';
-import { applyCarFinish, cloneCarMaterial, polishCarSurface } from './carFinish.js';
+import { CAR_REFLECTION_INTENSITY, applyCarFinish, cloneCarMaterial, polishCarSurface } from './carFinish.js';
 
 export const CAR_CATALOG = [
   {
@@ -189,12 +189,25 @@ export function getCarMesh(carDef, customPaintHex = null, reflectionMap = null) 
             const factor = shade ? source.color.g / 0.0508765 : 1;
             material.color.setHex(chosenPaint).multiplyScalar(factor);
           }
+          if (carDef.key === 'quadra-turbo-r' && material.isMeshStandardMaterial && (primary || name === 'paint2')) {
+            // quadra-turbo-r ships with very rough/metallic paint factors (0.73-0.90 / 0.40-0.76).
+            material.roughness = primary ? 0.24 : 0.3;
+            material.metalness = primary ? 0.16 : 0.35;
+            material.envMapIntensity = primary ? 0.95 : 0.85;
+            if (material.isMeshPhysicalMaterial && primary) {
+              material.clearcoat = 0.85;
+              material.clearcoatRoughness = 0.09;
+            }
+            if (reflectionMap && !material.envMap) {
+              material.envMap = reflectionMap;
+              material.envMapIntensity *= CAR_REFLECTION_INTENSITY;
+            }
+          }
           return material;
         }
         if (carDef.fixedAppearance) return source.clone();
-        let material = source.clone();
-        if (carDef.imported && /^Paint(?:[._]?\d+)?$/i.test(material.name)) material.name = 'Paint';
-        material = cloneCarMaterial(material);
+        const isImportedPaint = carDef.imported && /^Paint(?:[._]?\d+)?$/i.test(source.name);
+        const material = cloneCarMaterial(source, isImportedPaint ? 'Paint' : source.name);
         if (carDef.imported && /glass/i.test(material.name) && material.color) {
           material.color.setHex(0x26394b);
           material.map = null;
@@ -233,9 +246,9 @@ export function getCarMesh(carDef, customPaintHex = null, reflectionMap = null) 
 /**
  * Async car mesh loader ensuring the GLB template is parsed.
  */
-export async function loadCarMesh(carDef, customPaintHex = null) {
+export async function loadCarMesh(carDef, customPaintHex = null, reflectionMap = null) {
   await preloadModelKey(carDef.key);
-  return getCarMesh(carDef, customPaintHex);
+  return getCarMesh(carDef, customPaintHex, reflectionMap);
 }
 
 /**

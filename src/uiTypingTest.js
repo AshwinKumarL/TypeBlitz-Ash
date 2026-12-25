@@ -59,8 +59,11 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
       .ttd-test-lights i:nth-child(1), .ttd-test-lights i:nth-child(2) { background:var(--orange); box-shadow:0 0 8px rgba(251,146,60,.7); }
       .ttd-copy-deck { min-height:142px; padding:25px 22px; overflow:hidden; background:#070d1e; border:1px solid #1e3352; font:clamp(18px,2vw,22px)/1.7 ${MONO}; letter-spacing:.2px; }
       .ttd-copy-deck .typed { color:var(--green); }
-      .ttd-copy-deck .current { color:#07101e; background:var(--gold); box-shadow:0 0 14px rgba(250,204,21,.45); }
-      .ttd-copy-deck .current.is-typo { color:#fff; background:#b91c1c; box-shadow:0 0 15px #ef4444; }
+      .ttd-copy-deck .current { display:inline-block; color:#07101e; background:var(--gold); box-shadow:0 0 14px rgba(250,204,21,.45); }
+      @keyframes ttd-typo-shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px)} 50%{transform:translateX(4px)} 75%{transform:translateX(-2px)} }
+      .ttd-copy-deck .current.is-typo { color:#fff; background:#b91c1c; box-shadow:0 0 15px #ef4444; animation:ttd-typo-shake 220ms cubic-bezier(.36,.07,.19,.97); }
+      .ttd-typo-badge { padding:2px 8px; border-radius:999px; color:#fff1f2; background:rgba(153,27,27,.94); border:1px solid #fca5a5; font:700 11px/1.2 ${MONO}; letter-spacing:.06em; }
+      .ttd-typo-badge[hidden] { display:none; }
       .ttd-copy-deck .remaining { color:var(--muted); }
       .ttd-workspace-foot { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-top:20px; }
       .ttd-start-btn { padding:15px 26px; color:#07101e; background:var(--orange); border:0; clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%); font:900 12px ${ORBITRON}; letter-spacing:1px; cursor:pointer; }
@@ -103,10 +106,12 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
 
   let selectedDuration = 60;
   let running = false;
+  let typoTimer = null;
   const durationButtons = [];
   const typed = el('span', { className: 'typed' });
   const current = el('span', { className: 'current' });
   const remaining = el('span', { className: 'remaining' });
+  const typoBadge = el('span', { className: 'ttd-typo-badge', hidden: true });
   const wpmValue = el('span', { className: 'ttd-live-value', textContent: '0' });
   const accuracyValue = el('span', { className: 'ttd-live-value', textContent: '100%' });
   const timeValue = el('span', { className: 'ttd-live-value', textContent: timeLabel(selectedDuration) });
@@ -141,6 +146,7 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
   const workspace = el('section', { className: 'ttd-test-workspace' }, [
     el('div', { className: 'ttd-workspace-head' }, [
       el('span', { textContent: 'SESSION WORKSPACE / LIVE SPLIT' }),
+      typoBadge,
       el('span', { className: 'ttd-test-lights' }, [el('i'), el('i'), el('i')]),
     ]),
     el('div', { className: 'ttd-copy-deck' }, [typed, current, remaining]),
@@ -209,10 +215,28 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
       restartButton.style.opacity = running ? '1' : '0.45';
     },
     restart() { onRestart && onRestart(); },
-    showTypo() { current.classList.add('is-typo'); },
-    clearTypo() { current.classList.remove('is-typo'); },
-    updateSentence(sentence = '', charIndex = 0) {
+    showTypo(_expected, typedKey) {
+      clearTimeout(typoTimer);
       current.classList.remove('is-typo');
+      void current.offsetWidth;
+      current.classList.add('is-typo');
+      const label = typedKey === ' ' ? 'SPACE' : typedKey === '\t' ? 'TAB' : (typedKey === '\n' || typedKey === '\r') ? 'ENTER' : (typedKey ? String(typedKey) : '');
+      typoBadge.textContent = label ? `✗ ${label}` : '✗';
+      typoBadge.hidden = false;
+      typoTimer = setTimeout(() => {
+        current.classList.remove('is-typo');
+        typoBadge.hidden = true;
+      }, 900);
+    },
+    clearTypo() {
+      clearTimeout(typoTimer);
+      current.classList.remove('is-typo');
+      typoBadge.hidden = true;
+    },
+    updateSentence(sentence = '', charIndex = 0) {
+      clearTimeout(typoTimer);
+      current.classList.remove('is-typo');
+      typoBadge.hidden = true;
       typed.textContent = sentence.slice(0, charIndex);
       current.textContent = sentence[charIndex] || ' ';
       remaining.textContent = sentence.slice(charIndex + 1);

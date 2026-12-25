@@ -94,8 +94,9 @@ export class Game {
     this.chaseCamera = new StraightChaseCamera(this.camera, this.car);
     this.menuAngle = 0;
 
-    // 6. Dynamic Speed Effects (Wind Streaks)
+    // 6. Dynamic Speed Effects (Wind Streaks + pre-warmed Nitro shaders)
     this.speedEffects = new SpeedEffects(this.scene);
+    this.speedEffects.warmup(this.renderer, this.camera);
 
     // 7. Audio System (Engine Hum, Mechanical Key Clicks, Typo Sounds, Fanfare)
     this.audio = new AudioManager();
@@ -466,8 +467,8 @@ export class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
 
     // Selective Bloom Post-Processing (light bloom for emissive windows & lamps, disabled on low quality)
     this._initPostProcessing();
@@ -488,12 +489,12 @@ export class Game {
       const renderPass = new RenderPass(this.scene, this.camera);
       this.composer.addPass(renderPass);
 
-      // Light selective bloom: threshold at 0.85 so only bright emissive windows/lamps glow
+      // Light selective bloom: threshold at 1.05 so only bright emissive windows/lamps glow
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
-        0.42,  // light glow strength
+        0.36,  // light glow strength
         0.28,  // radius
-        0.85   // selective threshold
+        1.05   // selective threshold
       );
       this.composer.addPass(bloomPass);
 
@@ -540,7 +541,7 @@ export class Game {
       this._startTypingTestTimer(nowMs);
       this.wpmCalc.recordKeystroke(false, nowMs);
       this.audio.playKeyError();
-      this.ui.flashTypo();
+      this.ui.flashTypo(expected, typed);
 
       // Racing modes penalize errors; the timed test keeps errors visual and non-blocking.
       if (this.mode !== 'TYPING_TEST') {
@@ -770,8 +771,8 @@ export class Game {
       this.ui.hideFinish();
 
       this.currentMapId = msg.mapId || 'alpine';
-      // Online races finish at the end of the shared passage.
-      this.world.setEndlessMode(true);
+      // Online races finish at FINISH_LINE_Z alongside the shared passage.
+      this.world.setEndlessMode(false);
       this.ui.setEndlessHUD(false);
       this.world.setMap(this.currentMapId);
       if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);

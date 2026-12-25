@@ -62,6 +62,7 @@ export class UIController {
     this.typedSpan = null;
     this.cursorSpan = null;
     this.remainingSpan = null;
+    this.typoIndicatorEl = null;
     this.typingTestTrackEl = null;
     this.typingTestCarMotionEl = null;
     this.typingTestCarEl = null;
@@ -469,7 +470,14 @@ export class UIController {
       },
     });
 
+    this.typoIndicatorEl = el('div', {
+      id: 'race-typo-indicator',
+      className: 'race-typo-indicator',
+      hidden: true,
+    });
+
     typingRibbonWrapper.appendChild(this.typingContainerEl);
+    typingRibbonWrapper.appendChild(this.typoIndicatorEl);
     typingRibbonWrapper.appendChild(this.zoneBannerEl);
     typingRibbonWrapper.appendChild(this.typingTestTrackEl);
     typingRibbonWrapper.appendChild(typingTestControls);
@@ -1499,6 +1507,10 @@ export class UIController {
     }
 
     this.cursorSpan.classList.remove('race-cursor-error');
+    clearTimeout(this._typoIndicatorTimeout);
+    if (this.typoIndicatorEl) {
+      this.typoIndicatorEl.hidden = true;
+    }
     this.typingTestPage?.clearTypo?.();
     const typedPart = sentence.slice(0, charIndex);
     const cursorChar = charIndex < sentence.length ? sentence[charIndex] : '';
@@ -1563,13 +1575,36 @@ export class UIController {
     }, durationSec * 1000);
   }
 
-  flashTypo() {
+  _formatWrongKeyLabel(typed) {
+    if (typed === ' ') return 'SPACE';
+    if (typed === '\t') return 'TAB';
+    if (typed === '\n' || typed === '\r') return 'ENTER';
+    return typed ? String(typed) : '';
+  }
+
+  flashTypo(expected, typed) {
     if (!this.typingContainerEl) return;
     clearTimeout(this._typoTimeout);
-    this.cursorSpan?.classList.add('race-cursor-error');
-    this.typingTestPage?.showTypo?.();
+    clearTimeout(this._typoIndicatorTimeout);
+    if (this.cursorSpan) {
+      this.cursorSpan.classList.remove('race-cursor-error');
+      void this.cursorSpan.offsetWidth;
+      this.cursorSpan.classList.add('race-cursor-error');
+    }
+    if (this.typoIndicatorEl) {
+      const label = this._formatWrongKeyLabel(typed);
+      this.typoIndicatorEl.textContent = label ? `✗ ${label}` : '✗';
+      this.typoIndicatorEl.hidden = false;
+    }
+    this.typingTestPage?.showTypo?.(expected, typed);
     this.typingContainerEl.classList.add('race-typing-error');
-    this._typoTimeout = setTimeout(() => this.typingContainerEl.classList.remove('race-typing-error'), 120);
+    this._typoTimeout = setTimeout(() => this.typingContainerEl?.classList.remove('race-typing-error'), 140);
+    this._typoIndicatorTimeout = setTimeout(() => {
+      this.cursorSpan?.classList.remove('race-cursor-error');
+      if (this.typoIndicatorEl) {
+        this.typoIndicatorEl.hidden = true;
+      }
+    }, 900);
   }
 
   // -------------------------------------------------------------------------

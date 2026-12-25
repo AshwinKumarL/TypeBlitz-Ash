@@ -398,3 +398,13 @@
   box-shadow: none !important;
   text-shadow: 0 0 2px #56050b, 0 0 7px #ff263d, 0 0 15px rgba(255, 38, 61, .8) !important;
 }
+
+/* The active letter carries the warning; the viewport provides the shake. */
+#hud-root #typing-box .race-typing-inner > div:first-child > div > span.race-cursor-error {
+  color: #ff454f !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  text-shadow: 0 0 2px #56050b, 0 0 7px #ff263d, 0 0 15px rgba(255, 38, 61, .8) !important;
+  animation: none !important;
+}

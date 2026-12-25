@@ -219,7 +219,6 @@ export class VehicleController {
     this.longitudinalAcceleration = Math.min(0, this.longitudinalAcceleration || 0);
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
-    this.brakeRemaining = 0.45;
     this.suspensionPitch = -0.025;
   }
 
@@ -239,7 +238,6 @@ export class VehicleController {
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
     this.suspensionPitch = 0;
-    this.brakeRemaining = 0;
     this._syncMesh();
   }
 
@@ -255,11 +253,7 @@ export class VehicleController {
   step(dt, targetSpeedOverride = null) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     let target = Math.max(0, targetSpeedOverride ?? this.targetSpeed);
-    if (this.brakeRemaining > 0) {
-      this.brakeRemaining = Math.max(0, this.brakeRemaining - dt);
-      target = Math.min(this.speed, target * 0.68);
-    }
-    const boosting = !(this.brakeRemaining > 0) && this.boostTimeRemaining > 0 && targetSpeedOverride === null && target > 0;
+    const boosting = this.boostTimeRemaining > 0 && targetSpeedOverride === null && target > 0;
     if (boosting) {
       this.boostTimeRemaining = Math.max(0, this.boostTimeRemaining - dt);
       target = Math.min(this.maxSpeed + 8, target + (this.boostBonusSpeed || 9));

@@ -47,6 +47,11 @@ const NIGHT_CITY_MODEL_PATHS = {
   cloudA: '/models/nightcity/night_cloud_a.glb',
   cloudB: '/models/nightcity/night_cloud_b.glb',
   moon: '/models/nightcity/moon.glb',
+  neonTowerAmber: '/models/neon_city/neon_tower_amber.glb',
+  neonTowerCyan: '/models/neon_city/neon_tower_cyan.glb',
+  neonTowerMagenta: '/models/neon_city/neon_tower_magenta.glb',
+  lightPylonCyan: '/models/neon_city/light_pylon_cyan.glb',
+  lightPylonMagenta: '/models/neon_city/light_pylon_magenta.glb',
 };
 
 const modelPackCache = {
@@ -138,12 +143,20 @@ function preloadModelPack(packKey, pathsMap, sharedMaterials) {
 // ---------------------------------------------------------------------------
 // STRAIGHT ROAD CONSTANTS & 4-LANE HIGHWAY GEOMETRY
 // ---------------------------------------------------------------------------
-export const ROAD_WIDTH = 20.0;
-export const ROAD_HALF_WIDTH = ROAD_WIDTH / 2; // 10.0m
+export const LANE_WIDTH = 4.8;
+export const LANE_CENTERS = [-4.8, 0.0, 4.8, 9.6]; // 4 equal 4.8m lanes (Player in Lane 1 at x = 0.0)
+export const LANE_DIVIDERS = [-2.4, 2.4, 7.2];     // Exact midpoints between adjacent lanes
+export const ROAD_INNER_LEFT = -7.2;               // Left edge of Lane 0
+export const ROAD_INNER_RIGHT = 12.0;              // Right edge of Lane 3
+export const ROAD_SHOULDER_WIDTH = 1.4;
+export const ROAD_WIDTH = 22.0;                    // 19.2m drivable + 2 x 1.4m paved shoulders
+export const ROAD_HALF_WIDTH = ROAD_WIDTH / 2;     // 11.0m
+export const ROAD_CENTER_X = 2.4;                  // Exact midpoint of [-8.6, +13.4]
+export const ROAD_LEFT_X = ROAD_CENTER_X - ROAD_HALF_WIDTH;   // -8.6m
+export const ROAD_RIGHT_X = ROAD_CENTER_X + ROAD_HALF_WIDTH;  // +13.4m
 export const CHUNK_LENGTH = 100.0;
 export const NUM_CHUNKS = 18;
 export const FINISH_LINE_Z = 1250.0;
-export const LANE_CENTERS = [-4.8, 0.0, 4.8, 9.2];
 
 // ---------------------------------------------------------------------------
 // 3 PLAYABLE MAP THEMES & PRESETS
@@ -162,13 +175,13 @@ export const MAP_PRESETS = {
     fogColor: 0xd8e8f6,
     fogNear: 130,
     fogFar: 950,
-    hemiSky: 0xdbeafe,
+    hemiSky: 0xe4f1ff,
     hemiGround: 0x6b7f58,
-    hemiIntensity: 0.90,
-    sunColor: 0xfff7e6,
-    sunIntensity: 1.05,
-    rimColor: 0xe0f2fe,
-    rimIntensity: 0.38,
+    hemiIntensity: 1.25,
+    sunColor: 0xfff8eb,
+    sunIntensity: 2.35,
+    rimColor: 0xdcf0ff,
+    rimIntensity: 0.78,
     groundColor: 0x5a8f52,
     asphaltColor: 0x2b313c,
     asphaltRoughness: 0.72,
@@ -191,13 +204,13 @@ export const MAP_PRESETS = {
     fogColor: 0x1e3a32,
     fogNear: 48,
     fogFar: 440,
-    hemiSky: 0x86c5b0,
-    hemiGround: 0x132e20,
-    hemiIntensity: 0.80,
-    sunColor: 0xcbe7dc,
-    sunIntensity: 0.82,
-    rimColor: 0x99e2b4,
-    rimIntensity: 0.34,
+    hemiSky: 0xaad6c8,
+    hemiGround: 0x224030,
+    hemiIntensity: 1.15,
+    sunColor: 0xe6f2ee,
+    sunIntensity: 1.85,
+    rimColor: 0xb6ecd0,
+    rimIntensity: 0.72,
     groundColor: 0x173624,
     asphaltColor: 0x161d1a,
     asphaltRoughness: 0.22,
@@ -212,32 +225,33 @@ export const MAP_PRESETS = {
   nightcity: {
     id: 'nightcity',
     name: 'Night City',
-    subtitle: 'Realistic Urban Expressway',
+    subtitle: 'Illuminated Urban Expressway',
     badge: 'Night City Vibe',
     icon: '🌆',
-    skyTop: '#060a14',
-    skyMid1: '#0d1526',
-    skyMid2: '#162238',
-    skyBottom: '#1f2e47',
-    fogColor: 0x0f1726,
-    fogNear: 90,
-    fogFar: 680,
-    hemiSky: 0x64748b,
-    hemiGround: 0x1e293b,
-    hemiIntensity: 0.65,
-    sunColor: 0x93c5fd,
-    sunIntensity: 0.72,
-    rimColor: 0xfde68a,
-    rimIntensity: 0.35,
-    groundColor: 0x0e131b,
-    asphaltColor: 0x181c24,
-    asphaltRoughness: 0.62,
-    asphaltMetalness: 0.14,
-    whiteLineColor: 0xf1f5f9,
-    shoulderColor: 0x1e2430,
+    skyTop: '#040814',
+    skyMid1: '#0b1630',
+    skyMid2: '#15274d',
+    skyBottom: '#263a66',
+    fogColor: 0x101c34,
+    fogNear: 110,
+    fogFar: 780,
+    hemiSky: 0x7cb8ff,
+    hemiGround: 0x3b2c22,
+    hemiIntensity: 1.05,
+    sunColor: 0xc2daff,
+    sunIntensity: 1.65,
+    rimColor: 0xfcd34d,
+    rimIntensity: 1.05,
+    groundColor: 0x0b1120,
+    asphaltColor: 0x19202e,
+    asphaltRoughness: 0.30,
+    asphaltMetalness: 0.36,
+    whiteLineColor: 0xf8fafc,
+    edgeLineColor: 0xfacc15,
+    shoulderColor: 0x202736,
     hasGuardrails: true,
     guardrailType: 'jersey',
-    neonGlow: false,
+    neonGlow: true,
   },
 };
 
@@ -254,16 +268,24 @@ export class StraightWorld {
     const winFlag = typeof window !== 'undefined' && Boolean(window.__USE_PROCEDURAL_NIGHT_CITY);
     this.useProceduralNightCity = Boolean(options.useProceduralNightCity || lsFlag || winFlag);
 
-    // Shared Road Materials
+    // Shared Road Materials (with procedural grained asphalt & subtle tire wear tracks)
+    this.asphaltTexture = this._createAsphaltTexture();
     this.matAsphalt = new THREE.MeshStandardMaterial({
-      color: 0x1f242c,
-      roughness: 0.78,
-      metalness: 0.15,
-      flatShading: true,
+      color: 0x2b313c,
+      map: this.asphaltTexture || null,
+      roughness: 0.76,
+      metalness: 0.12,
     });
 
     this.matWhiteLine = new THREE.MeshBasicMaterial({
       color: 0xffffff,
+      polygonOffset: true,
+      polygonOffsetFactor: -3.0,
+      polygonOffsetUnits: -6.0,
+    });
+
+    this.matEdgeLine = new THREE.MeshBasicMaterial({
+      color: MAP_PRESETS[this.currentMapId]?.edgeLineColor || MAP_PRESETS[this.currentMapId]?.whiteLineColor || 0xffffff,
       polygonOffset: true,
       polygonOffsetFactor: -3.0,
       polygonOffsetUnits: -6.0,
@@ -283,6 +305,7 @@ export class StraightWorld {
 
     // 2. Sunlight & Ambient Lighting
     this._setupLighting();
+    this._setupNightCityLights();
 
     // 3. Continuous Flat Ground Terrain
     this._setupGround();
@@ -297,8 +320,9 @@ export class StraightWorld {
     this._lastCloudUpdateTime = null;
     this._buildBackground();
 
-    // 5. Straight Road Chunks & Scenery Pool
+    // 5. Straight Road Chunks & Scenery Pool + Starting Grid Boxes
     this._setupChunks();
+    this._setupStartingGrid();
 
     // 6. Finish Line Arch / Gantry
     this.finishLineGroup = new THREE.Group();
@@ -444,28 +468,152 @@ export class StraightWorld {
     });
   }
 
-  _createFinishSignTexture(label = 'FINISH  •  1250m') {
+  _createAsphaltTexture() {
     if (typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas');
     canvas.width = 512;
-    canvas.height = 128;
+    canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#0f3f26';
-    ctx.fillRect(0, 0, 512, 128);
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(8, 8, 496, 112);
+    ctx.fillStyle = '#d4d8df';
+    ctx.fillRect(0, 0, 512, 512);
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = `700 52px ${getComputedStyle(document.documentElement).getPropertyValue('--font-display').trim()}`;
+    // Subtle procedural asphalt aggregate grain
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 6500; i++) {
+      const x = Math.floor(rand() * 512);
+      const y = Math.floor(rand() * 512);
+      const v = Math.floor(175 + rand() * 55);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, rand() > 0.7 ? 2 : 1, rand() > 0.7 ? 2 : 1);
+    }
+
+    // Subtle longitudinal tire-wear grooves centered inside each of the 4 lanes
+    LANE_CENTERS.forEach((laneX) => {
+      const u = ((laneX - ROAD_LEFT_X) / ROAD_WIDTH) * 512;
+      [-16, 16].forEach((offset) => {
+        const grad = ctx.createLinearGradient(u + offset - 10, 0, u + offset + 10, 0);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(0.5, 'rgba(40,48,60,0.16)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(u + offset - 10, 0, 20, 512);
+      });
+    });
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 6);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.isShared = true;
+    return tex;
+  }
+
+  _createFinishBannerTexture(label = 'FINISH') {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+
+    // Deep charcoal banner core
+    ctx.fillStyle = '#0c0f16';
+    ctx.fillRect(0, 0, 1024, 256);
+
+    // Top & Bottom Black-and-White Checkered Strips
+    const sq = 32;
+    const cols = Math.ceil(1024 / sq);
+    for (let c = 0; c < cols; c++) {
+      // Top checkered row
+      ctx.fillStyle = c % 2 === 0 ? '#f8fafc' : '#0a0d12';
+      ctx.fillRect(c * sq, 0, sq, sq);
+      ctx.fillStyle = c % 2 === 0 ? '#0a0d12' : '#f8fafc';
+      ctx.fillRect(c * sq, sq, sq, sq * 0.55);
+
+      // Bottom checkered row
+      ctx.fillStyle = c % 2 === 0 ? '#0a0d12' : '#f8fafc';
+      ctx.fillRect(c * sq, 256 - sq, sq, sq);
+      ctx.fillStyle = c % 2 === 0 ? '#f8fafc' : '#0a0d12';
+      ctx.fillRect(c * sq, 256 - sq * 1.55, sq, sq * 0.55);
+    }
+
+    // Left & Right Checkered Flag Blocks
+    const flagCols = 4;
+    const flagRows = 4;
+    const fsq = 26;
+    [28, 1024 - 28 - flagCols * fsq].forEach((startX) => {
+      for (let r = 0; r < flagRows; r++) {
+        for (let c = 0; c < flagCols; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#f8fafc' : '#0a0d12';
+          ctx.fillRect(startX + c * fsq, 76 + r * fsq, fsq, fsq);
+        }
+      }
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(startX, 76, flagCols * fsq, flagRows * fsq);
+    });
+
+    // Crisp White FINISH Title & Subtle Checkpoint Caption
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, 256, 66);
+    ctx.font = '900 104px "Orbitron", "Arial Black", sans-serif';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#000000';
+    ctx.strokeText(label, 512, 120);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, 512, 120);
+
+    ctx.font = '700 22px "Arial", sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText('CHECKPOINT  •  1250M', 512, 184);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
+  }
+
+  _createBillboardTexture(title = 'TYPEBLITZ', subtitle = 'EXPRESSWAY', accentHex = '#38bdf8') {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#0b1222';
+    ctx.fillRect(0, 0, 512, 192);
+
+    const grad = ctx.createLinearGradient(0, 0, 512, 192);
+    grad.addColorStop(0, `${accentHex}33`);
+    grad.addColorStop(1, '#090d1a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(6, 6, 500, 180);
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, 500, 180);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 62px "Orbitron", "Arial Black", sans-serif';
+    ctx.fillText(title, 256, 82);
+
+    ctx.fillStyle = accentHex;
+    ctx.font = '700 28px "Arial", sans-serif';
+    ctx.fillText(subtitle, 256, 138);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _createFinishSignTexture(label = 'FINISH  •  1250m') {
+    return this._createFinishBannerTexture(label.includes('FINISH') ? 'FINISH' : label);
   }
 
   _cloneCachedModel(pack, key, scale = 1.0, { castShadow = true, receiveShadow = true } = {}) {
@@ -929,6 +1077,31 @@ export class StraightWorld {
     this.rimLight.target = this.sunTarget;
   }
 
+  _setupNightCityLights() {
+    this.cityLightRig = new THREE.Group();
+    // Moving real streetlight pool rig illuminating cars, barriers & wet asphalt
+    this.cityLightLeft = new THREE.PointLight(0xffb85c, 0.0, 52, 1.5);
+    this.cityLightLeft.position.set(ROAD_LEFT_X + 2.5, 9.5, 18);
+    this.cityLightRight = new THREE.PointLight(0x7dd3fc, 0.0, 52, 1.5);
+    this.cityLightRight.position.set(ROAD_RIGHT_X - 2.5, 9.5, 42);
+    this.cityLightAhead = new THREE.PointLight(0xf472b6, 0.0, 62, 1.6);
+    this.cityLightAhead.position.set(ROAD_CENTER_X, 11.0, 72);
+    this.cityLightRig.add(this.cityLightLeft, this.cityLightRight, this.cityLightAhead);
+    // Keep visible = true with intensity = 0 outside nightcity so switching maps
+    // never changes NUM_POINT_LIGHTS or triggers a scene shader recompile.
+    this.cityLightRig.visible = true;
+    this.scene.add(this.cityLightRig);
+    this._applyNightCityLightIntensity();
+  }
+
+  _applyNightCityLightIntensity() {
+    if (!this.cityLightRig) return;
+    const active = this.currentMapId === 'nightcity';
+    if (this.cityLightLeft) this.cityLightLeft.intensity = active ? 34.0 : 0.0;
+    if (this.cityLightRight) this.cityLightRight.intensity = active ? 30.0 : 0.0;
+    if (this.cityLightAhead) this.cityLightAhead.intensity = active ? 24.0 : 0.0;
+  }
+
   _applyLighting() {
     const preset = MAP_PRESETS[this.currentMapId] || MAP_PRESETS.alpine;
     if (this.hemiLight) {
@@ -944,6 +1117,7 @@ export class StraightWorld {
       this.rimLight.color.setHex(preset.rimColor || 0xe0f2fe);
       this.rimLight.intensity = preset.rimIntensity || 0.35;
     }
+    this._applyNightCityLightIntensity();
   }
 
   // -------------------------------------------------------------------------
@@ -1544,6 +1718,7 @@ export class StraightWorld {
     this.sharedMaterials = new Set([
       this.matAsphalt,
       this.matWhiteLine,
+      this.matEdgeLine,
       this.matShoulder,
       this.matTrunk,
       this.matBirchTrunk,
@@ -1611,48 +1786,76 @@ export class StraightWorld {
     }
   }
 
+  _setupStartingGrid() {
+    this.startingGridGroup = new THREE.Group();
+    const boxW = LANE_WIDTH - 1.1;
+    const boxLen = 4.6;
+    const barThick = 0.22;
+    const gridMat = this.matWhiteLine;
+
+    LANE_CENTERS.forEach((cx) => {
+      // Front starting line bar
+      const front = this._makeSharedMesh(this.geoUnitPlane, gridMat, { castShadow: false, receiveShadow: false });
+      front.rotation.x = -Math.PI / 2;
+      front.scale.set(boxW, barThick, 1);
+      front.position.set(cx, 0.034, 2.8);
+      this.startingGridGroup.add(front);
+
+      // Left & right grid bracket legs
+      [-boxW / 2 + barThick / 2, boxW / 2 - barThick / 2].forEach((ox) => {
+        const leg = this._makeSharedMesh(this.geoUnitPlane, gridMat, { castShadow: false, receiveShadow: false });
+        leg.rotation.x = -Math.PI / 2;
+        leg.scale.set(barThick, boxLen * 0.45, 1);
+        leg.position.set(cx + ox, 0.034, 2.8 - boxLen * 0.225);
+        this.startingGridGroup.add(leg);
+      });
+    });
+
+    this.scene.add(this.startingGridGroup);
+  }
+
   _createChunkMesh() {
     const group = new THREE.Group();
 
-    // 1. Asphalt Road Surface (20m wide highway, flush at y = 0.02)
+    // 1. Asphalt Road Surface (22.0m wide highway centered at ROAD_CENTER_X = +2.4, flush at y = 0.02)
     const roadGeo = new THREE.PlaneGeometry(ROAD_WIDTH, CHUNK_LENGTH);
     const roadMesh = new THREE.Mesh(roadGeo, this.matAsphalt);
     roadMesh.rotation.x = -Math.PI / 2;
-    roadMesh.position.set(0, 0.02, CHUNK_LENGTH / 2);
+    roadMesh.position.set(ROAD_CENTER_X, 0.02, CHUNK_LENGTH / 2);
     roadMesh.receiveShadow = true;
     group.add(roadMesh);
 
-    // 2. Road Shoulders (1.2m wide along both edges outside road boundaries)
-    const shoulderWidth = 1.2;
-    const shoulderGeo = new THREE.PlaneGeometry(shoulderWidth, CHUNK_LENGTH);
-    [-ROAD_HALF_WIDTH - shoulderWidth / 2, ROAD_HALF_WIDTH + shoulderWidth / 2].forEach(x => {
+    // 2. Paved Road Shoulders (1.4m outside both road edges)
+    const shoulderGeo = new THREE.PlaneGeometry(ROAD_SHOULDER_WIDTH, CHUNK_LENGTH);
+    [ROAD_LEFT_X - ROAD_SHOULDER_WIDTH / 2, ROAD_RIGHT_X + ROAD_SHOULDER_WIDTH / 2].forEach((x) => {
       const sMesh = new THREE.Mesh(shoulderGeo, this.matShoulder);
       sMesh.rotation.x = -Math.PI / 2;
-      sMesh.position.set(x, 0.024, CHUNK_LENGTH / 2);
+      sMesh.position.set(x, 0.023, CHUNK_LENGTH / 2);
+      sMesh.receiveShadow = true;
       group.add(sMesh);
     });
 
-    // 3. Solid Outer Boundary Lines
+    // 3. Solid Outer Lane Boundary Lines (exact edges of Lanes 0 and 3)
+    // White on Alpine/Forest, yellow on Night City (controlled via this.matEdgeLine)
     const edgeLineGeo = new THREE.PlaneGeometry(0.24, CHUNK_LENGTH);
-    [-ROAD_HALF_WIDTH + 0.3, ROAD_HALF_WIDTH - 0.3].forEach(x => {
-      const edgeLine = new THREE.Mesh(edgeLineGeo, this.matWhiteLine);
+    [ROAD_INNER_LEFT, ROAD_INNER_RIGHT].forEach((x) => {
+      const edgeLine = new THREE.Mesh(edgeLineGeo, this.matEdgeLine);
       edgeLine.rotation.x = -Math.PI / 2;
       edgeLine.position.set(x, 0.032, CHUNK_LENGTH / 2);
       group.add(edgeLine);
     });
 
-    // 4. Dashed Dividers Separating the 4 Lanes
-    const laneDividers = [-2.4, 2.4, 7.0];
-    const dashLength = 4.0;
-    const dashSpacing = 8.0;
+    // 4. Crisp Dashed Dividers Separating All 4 Equal 4.8m Lanes ([-2.4, +2.4, +7.2])
+    const dashLength = 4.2;
+    const dashSpacing = 9.0;
     const numDashes = Math.floor(CHUNK_LENGTH / dashSpacing);
-    const dashGeo = new THREE.PlaneGeometry(0.2, dashLength);
+    const dashGeo = new THREE.PlaneGeometry(0.22, dashLength);
 
-    laneDividers.forEach(divX => {
+    LANE_DIVIDERS.forEach((divX) => {
       for (let d = 0; d < numDashes; d++) {
         const dashMesh = new THREE.Mesh(dashGeo, this.matWhiteLine);
         dashMesh.rotation.x = -Math.PI / 2;
-        dashMesh.position.set(divX, 0.032, d * dashSpacing + dashLength / 2 + 2.0);
+        dashMesh.position.set(divX, 0.032, d * dashSpacing + dashLength / 2 + 1.5);
         group.add(dashMesh);
       }
     });
@@ -1698,8 +1901,11 @@ export class StraightWorld {
       return x - Math.floor(x);
     };
 
+    // Helper: pick left or right world X cleanly outside the 22m road [-8.6, +13.4]
+    const sideOffsetX = (side, dist) => (side < 0 ? ROAD_LEFT_X - dist : ROAD_RIGHT_X + dist);
+
     // A. Continuous Highway Steel W-Beam Guardrails & Reflector Posts
-    [-ROAD_HALF_WIDTH - 0.65, ROAD_HALF_WIDTH + 0.65].forEach((xPos) => {
+    [ROAD_LEFT_X - 0.65, ROAD_RIGHT_X + 0.65].forEach((xPos) => {
       const rail = this._makeSharedMesh(this.geoUnitBox, this.matGuardrailSteel);
       rail.scale.set(0.14, 0.24, CHUNK_LENGTH);
       rail.position.set(xPos, 0.56, CHUNK_LENGTH / 2);
@@ -1712,10 +1918,11 @@ export class StraightWorld {
         scenery.add(post);
 
         if (Math.round(zPos) % 20 === 5) {
-          const refMat = xPos > 0 ? this.matReflector : this.matAmber;
+          const isRight = xPos > ROAD_CENTER_X;
+          const refMat = isRight ? this.matReflector : this.matAmber;
           const refMesh = this._makeSharedMesh(this.geoUnitBox, refMat, { castShadow: false, receiveShadow: false });
           refMesh.scale.set(0.16, 0.12, 0.08);
-          refMesh.position.set(xPos + (xPos > 0 ? -0.04 : 0.04), 0.72, zPos);
+          refMesh.position.set(xPos + (isRight ? -0.04 : 0.04), 0.72, zPos);
           scenery.add(refMesh);
         }
       }
@@ -1732,21 +1939,21 @@ export class StraightWorld {
       let x;
       let scale;
       if (band === 0) {
-        // Near roadside grove band (13m - 29m)
-        x = side * (ROAD_HALF_WIDTH + 3.0 + pseudoRand(t * 5 + 3) * 16.0);
+        // Near roadside grove band
+        x = sideOffsetX(side, 3.0 + pseudoRand(t * 5 + 3) * 16.0);
         scale = 0.85 + pseudoRand(t * 5 + 4) * 0.65;
       } else if (band === 1) {
-        // Midground woodland band (30m - 68m)
-        x = side * (ROAD_HALF_WIDTH + 20.0 + pseudoRand(t * 5 + 3) * 38.0);
+        // Midground woodland band
+        x = sideOffsetX(side, 20.0 + pseudoRand(t * 5 + 3) * 38.0);
         scale = 1.15 + pseudoRand(t * 5 + 4) * 0.85;
       } else {
-        // Deep valley treeline band (70m - 135m)
-        x = side * (ROAD_HALF_WIDTH + 60.0 + pseudoRand(t * 5 + 3) * 65.0);
+        // Deep valley treeline band
+        x = sideOffsetX(side, 60.0 + pseudoRand(t * 5 + 3) * 65.0);
         scale = 1.55 + pseudoRand(t * 5 + 4) * 1.1;
       }
 
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x - ROAD_CENTER_X) < 26) continue;
 
       const roll = pseudoRand(t * 5 + 9);
       let tree;
@@ -1774,12 +1981,12 @@ export class StraightWorld {
     // C. 16 Meadow Shrubs & Berry Bushes along Roadside Clearings
     for (let s = 0; s < 16; s++) {
       const side = s % 2 === 0 ? -1 : 1;
-      const x = side * (ROAD_HALF_WIDTH + 2.4 + pseudoRand(s * 6 + 120) * 22.0);
+      const x = sideOffsetX(side, 2.4 + pseudoRand(s * 6 + 120) * 22.0);
       const z = pseudoRand(s * 6 + 121) * CHUNK_LENGTH;
       const bushScale = 0.6 + pseudoRand(s * 6 + 122) * 0.75;
 
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x - ROAD_CENTER_X) < 26) continue;
 
       let bushGroup = this._cloneTreeModel('bush', bushScale * 1.45);
       if (!bushGroup) {
@@ -1804,12 +2011,12 @@ export class StraightWorld {
     // D. 8 Clustered Granite Boulders
     for (let r = 0; r < 8; r++) {
       const side = pseudoRand(r * 4 + 50) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 3.2 + pseudoRand(r * 4 + 51) * 28.0);
+      const x = sideOffsetX(side, 3.2 + pseudoRand(r * 4 + 51) * 28.0);
       const z = pseudoRand(r * 4 + 52) * CHUNK_LENGTH;
       const rockScale = 0.65 + pseudoRand(r * 4 + 53) * 1.15;
 
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x - ROAD_CENTER_X) < 26) continue;
 
       const rock = this._makeSharedMesh(this.geoUnitDodeca0, this.matRock);
       rock.scale.set(rockScale * 1.15, rockScale * 0.85, rockScale);
@@ -1854,16 +2061,19 @@ export class StraightWorld {
       return x - Math.floor(x);
     };
 
+    // Helper: pick left or right world X cleanly outside the 22m road [-8.6, +13.4]
+    const sideOffsetX = (side, dist) => (side < 0 ? ROAD_LEFT_X - dist : ROAD_RIGHT_X + dist);
+
     // A. Rustic Timber Guardrails & Milepost Markers Along Both Shoulders
-    const railX = ROAD_HALF_WIDTH + 0.58;
     const hasGlbGuardrail = Boolean(this.redwoodModels && this.redwoodModels.guardrail);
 
-    [-railX, railX].forEach(sideX => {
+    [ROAD_LEFT_X - 0.58, ROAD_RIGHT_X + 0.58].forEach((sideX) => {
+      const isRight = sideX > ROAD_CENTER_X;
       if (hasGlbGuardrail) {
         // 24 segments of 4.20m tiled cleanly across 100m chunk
         for (let i = 0; i < 24; i++) {
           const seg = this._cloneRedwoodModel('guardrail', 1.0, { castShadow: true, receiveShadow: true });
-          seg.rotation.y = sideX > 0 ? -Math.PI / 2 : Math.PI / 2;
+          seg.rotation.y = isRight ? -Math.PI / 2 : Math.PI / 2;
           seg.position.set(sideX, 0, i * (CHUNK_LENGTH / 24) + (CHUNK_LENGTH / 48));
           scenery.add(seg);
         }
@@ -1882,14 +2092,14 @@ export class StraightWorld {
       }
 
       // Mileposts every 50m
-      [25, 75].forEach(mz => {
+      [25, 75].forEach((mz) => {
         const absZ = chunkGroup.position.z + mz;
         if (Math.abs(absZ - FINISH_LINE_Z) < 22) return;
 
         if (this.redwoodModels && this.redwoodModels.milepost) {
           const mp = this._cloneRedwoodModel('milepost', 1.15);
-          mp.position.set(sideX + (sideX > 0 ? 0.55 : -0.55), 0, mz);
-          mp.rotation.y = sideX > 0 ? -Math.PI / 2 : Math.PI / 2;
+          mp.position.set(sideX + (isRight ? 0.55 : -0.55), 0, mz);
+          mp.rotation.y = isRight ? -Math.PI / 2 : Math.PI / 2;
           scenery.add(mp);
         } else {
           const cap = this._makeSharedMesh(this.geoUnitBox, this.matAmber, { castShadow: false, receiveShadow: false });
@@ -1909,21 +2119,18 @@ export class StraightWorld {
       let scale;
 
       if (band === 0) {
-        // Dense roadside redwood corridor (12m - 29m)
-        x = side * (ROAD_HALF_WIDTH + 2.0 + pseudoRand(t * 5 + 1) * 17.0);
+        x = sideOffsetX(side, 2.6 + pseudoRand(t * 5 + 1) * 17.0);
         scale = 0.95 + pseudoRand(t * 7) * 0.7;
       } else if (band === 1) {
-        // Deepening mid-canopy woods (30m - 68m)
-        x = side * (ROAD_HALF_WIDTH + 20.0 + pseudoRand(t * 5 + 1) * 38.0);
+        x = sideOffsetX(side, 20.0 + pseudoRand(t * 5 + 1) * 38.0);
         scale = 1.25 + pseudoRand(t * 7) * 0.85;
       } else {
-        // Outer towering forest wall (70m - 130m)
-        x = side * (ROAD_HALF_WIDTH + 60.0 + pseudoRand(t * 5 + 1) * 60.0);
+        x = sideOffsetX(side, 60.0 + pseudoRand(t * 5 + 1) * 60.0);
         scale = 1.65 + pseudoRand(t * 7) * 1.0;
       }
 
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x - ROAD_CENTER_X) < 26) continue;
 
       const roll = pseudoRand(t * 5 + 3);
       let tree;
@@ -1949,10 +2156,10 @@ export class StraightWorld {
     // C. Lush Rainy Undergrowth: 28 Fern Clusters + 12 Shrubs
     for (let f = 0; f < 28; f++) {
       const side = f % 2 === 0 ? -1 : 1;
-      const x = side * (ROAD_HALF_WIDTH + 1.4 + pseudoRand(f * 3 + 101) * 30.0);
+      const x = sideOffsetX(side, 1.8 + pseudoRand(f * 3 + 101) * 30.0);
       const z = pseudoRand(f * 3 + 102) * CHUNK_LENGTH;
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 26 && Math.abs(x) < 24) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 26 && Math.abs(x - ROAD_CENTER_X) < 24) continue;
 
       const fernScale = 0.75 + pseudoRand(f * 3 + 103) * 0.85;
       const fern = this._cloneRedwoodModel('fern', fernScale) || this._createLowPolyFern(fernScale);
@@ -1963,10 +2170,10 @@ export class StraightWorld {
 
     for (let b = 0; b < 12; b++) {
       const side = b % 2 === 0 ? -1 : 1;
-      const x = side * (ROAD_HALF_WIDTH + 2.0 + pseudoRand(b * 4 + 160) * 26.0);
+      const x = sideOffsetX(side, 2.2 + pseudoRand(b * 4 + 160) * 26.0);
       const z = pseudoRand(b * 4 + 161) * CHUNK_LENGTH;
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 26 && Math.abs(x) < 24) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 26 && Math.abs(x - ROAD_CENTER_X) < 24) continue;
 
       const bushScale = 0.75 + pseudoRand(b * 4 + 162) * 0.8;
       const bush = this._cloneTreeModel('bush', bushScale * 1.5) || this._createLowPolyFern(bushScale);
@@ -1978,10 +2185,10 @@ export class StraightWorld {
     // D. Fallen Mossy Logs (6 Logs Per Chunk)
     for (let l = 0; l < 6; l++) {
       const side = pseudoRand(l * 4 + 200) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 3.2 + pseudoRand(l * 4 + 201) * 24.0);
+      const x = sideOffsetX(side, 3.2 + pseudoRand(l * 4 + 201) * 24.0);
       const z = pseudoRand(l * 4 + 202) * CHUNK_LENGTH;
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 28 && Math.abs(x) < 24) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 28 && Math.abs(x - ROAD_CENTER_X) < 24) continue;
 
       if (this.redwoodModels && this.redwoodModels.fallenLog) {
         const logScale = 1.1 + pseudoRand(l * 4 + 203) * 0.75;
@@ -2004,10 +2211,10 @@ export class StraightWorld {
     // E. 10 Moss-Covered River Boulders
     for (let r = 0; r < 10; r++) {
       const side = pseudoRand(r * 4 + 300) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_HALF_WIDTH + 2.4 + pseudoRand(r * 4 + 301) * 28.0);
+      const x = sideOffsetX(side, 2.6 + pseudoRand(r * 4 + 301) * 28.0);
       const z = pseudoRand(r * 4 + 302) * CHUNK_LENGTH;
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 28 && Math.abs(x) < 24) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 28 && Math.abs(x - ROAD_CENTER_X) < 24) continue;
 
       const rockScale = 0.8 + pseudoRand(r * 4 + 303) * 1.15;
       if (this.redwoodModels && this.redwoodModels.mossyBoulder) {
@@ -2049,20 +2256,26 @@ export class StraightWorld {
   }
 
   // -------------------------------------------------------------------------
-  // Map 3 Scenery: Realistic Night City (Instanced GLBs + Procedural Fallback)
+  // Map 3 Scenery: Realistic Night City (Instanced GLBs + Neon Landmarks + Billboards)
   // -------------------------------------------------------------------------
   _populateSceneryCity(scenery, chunkGroup, zIndex) {
-    // Realistic yellow outer edge road paint on both sides
-    [-ROAD_HALF_WIDTH + 0.35, ROAD_HALF_WIDTH - 0.35].forEach((edgeX) => {
-      const edgeLine = this._makeSharedMesh(this.geoUnitPlane, this.matYellowEdgeLine, {
-        castShadow: false,
-        receiveShadow: false,
+    // Lane cat's-eye reflectors along dividers & edges (yellow outer edge paint is handled by this.matEdgeLine)
+    const reflectorMatCyan = this.matNeonCyan;
+    const reflectorMatAmber = this.matAmber;
+    for (let zPos = 6.0; zPos < CHUNK_LENGTH; zPos += 12.0) {
+      LANE_DIVIDERS.forEach((divX) => {
+        const pip = this._makeSharedMesh(this.geoUnitBox, reflectorMatCyan, { castShadow: false, receiveShadow: false });
+        pip.scale.set(0.14, 0.04, 0.28);
+        pip.position.set(divX, 0.04, zPos);
+        scenery.add(pip);
       });
-      edgeLine.rotation.x = -Math.PI / 2;
-      edgeLine.scale.set(0.22, CHUNK_LENGTH, 1);
-      edgeLine.position.set(edgeX, 0.032, CHUNK_LENGTH / 2);
-      scenery.add(edgeLine);
-    });
+      [ROAD_INNER_LEFT, ROAD_INNER_RIGHT].forEach((edgeX) => {
+        const pip = this._makeSharedMesh(this.geoUnitBox, reflectorMatAmber, { castShadow: false, receiveShadow: false });
+        pip.scale.set(0.14, 0.04, 0.28);
+        pip.position.set(edgeX, 0.04, zPos);
+        scenery.add(pip);
+      });
+    }
 
     const hasRealisticGlbs = Boolean(
       !this.useProceduralNightCity
@@ -2083,22 +2296,37 @@ export class StraightWorld {
       const x = Math.sin(seed + n * 71.9) * 10000;
       return x - Math.floor(x);
     };
+    const sideOffsetX = (side, dist) => (side < 0 ? ROAD_LEFT_X - dist : ROAD_RIGHT_X + dist);
 
     const unitScale = new THREE.Vector3(1, 1, 1);
 
-    // A. Instanced Jersey Barriers (Yellow on Left, White on Right)
-    const barrierX = ROAD_HALF_WIDTH + 0.55;
+    // A. Instanced Jersey Barriers (Yellow on Left, White on Right) + Glowing Accent Delineators
+    const leftBarrierX = ROAD_LEFT_X - 0.55;
+    const rightBarrierX = ROAD_RIGHT_X + 0.55;
     const yellowTransforms = [];
     const whiteTransforms = [];
     for (let i = 0; i < 25; i++) {
       const bz = i * 4.0 + 2.0;
-      yellowTransforms.push({ pos: new THREE.Vector3(-barrierX, 0, bz), rotY: Math.PI / 2, scale: unitScale });
-      whiteTransforms.push({ pos: new THREE.Vector3(barrierX, 0, bz), rotY: -Math.PI / 2, scale: unitScale });
+      yellowTransforms.push({ pos: new THREE.Vector3(leftBarrierX, 0, bz), rotY: Math.PI / 2, scale: unitScale });
+      whiteTransforms.push({ pos: new THREE.Vector3(rightBarrierX, 0, bz), rotY: -Math.PI / 2, scale: unitScale });
     }
     this._addInstancedGroup(scenery, this.cityModels.barrierYellow, yellowTransforms, { castShadow: false, receiveShadow: true });
     this._addInstancedGroup(scenery, this.cityModels.barrierWhite, whiteTransforms, { castShadow: false, receiveShadow: true });
 
-    // B. Instanced Lamp Posts Every 20m + Cantilever Streetlamps Every 33m + Fake Additive Light Pools
+    // Glowing barrier top delineators every 10m
+    for (let zPos = 5.0; zPos < CHUNK_LENGTH; zPos += 10.0) {
+      const lCap = this._makeSharedMesh(this.geoUnitBox, this.matAmber, { castShadow: false, receiveShadow: false });
+      lCap.scale.set(0.14, 0.14, 0.6);
+      lCap.position.set(leftBarrierX, 0.92, zPos);
+      scenery.add(lCap);
+
+      const rCap = this._makeSharedMesh(this.geoUnitBox, this.matNeonCyan, { castShadow: false, receiveShadow: false });
+      rCap.scale.set(0.14, 0.14, 0.6);
+      rCap.position.set(rightBarrierX, 0.92, zPos);
+      scenery.add(rCap);
+    }
+
+    // B. Instanced Lamp Posts Every 20m + Cantilever Streetlamps Every 33m + Rich Additive Light Pools
     const lampPostTransforms = [];
     const streetlampTransforms = [];
     const lightPoolMatrices = [];
@@ -2108,12 +2336,13 @@ export class StraightWorld {
       const absZ = chunkGroup.position.z + zPos;
       if (Math.abs(absZ - FINISH_LINE_Z) < 18) continue;
 
-      [-ROAD_HALF_WIDTH - 1.15, ROAD_HALF_WIDTH + 1.15].forEach((lx) => {
-        lampPostTransforms.push({ pos: new THREE.Vector3(lx, 0, zPos), rotY: lx > 0 ? Math.PI : 0, scale: unitScale });
+      [ROAD_LEFT_X - 1.15, ROAD_RIGHT_X + 1.15].forEach((lx) => {
+        const isRight = lx > ROAD_CENTER_X;
+        lampPostTransforms.push({ pos: new THREE.Vector3(lx, 0, zPos), rotY: isRight ? Math.PI : 0, scale: unitScale });
 
-        poolDummy.position.set(lx > 0 ? ROAD_HALF_WIDTH - 1.4 : -ROAD_HALF_WIDTH + 1.4, 0.025, zPos);
+        poolDummy.position.set(isRight ? ROAD_RIGHT_X - 1.8 : ROAD_LEFT_X + 1.8, 0.025, zPos);
         poolDummy.rotation.set(-Math.PI / 2, 0, 0);
-        poolDummy.scale.set(9.5, 9.5, 1);
+        poolDummy.scale.set(13.0, 13.0, 1);
         poolDummy.updateMatrix();
         lightPoolMatrices.push(poolDummy.matrix.clone());
       });
@@ -2123,12 +2352,13 @@ export class StraightWorld {
       const absZ = chunkGroup.position.z + zPos;
       if (Math.abs(absZ - FINISH_LINE_Z) < 22) return;
 
-      [-ROAD_HALF_WIDTH - 1.35, ROAD_HALF_WIDTH + 1.35].forEach((lampX) => {
-        streetlampTransforms.push({ pos: new THREE.Vector3(lampX, 0, zPos), rotY: lampX > 0 ? Math.PI : 0, scale: unitScale });
+      [ROAD_LEFT_X - 1.35, ROAD_RIGHT_X + 1.35].forEach((lampX) => {
+        const isRight = lampX > ROAD_CENTER_X;
+        streetlampTransforms.push({ pos: new THREE.Vector3(lampX, 0, zPos), rotY: isRight ? Math.PI : 0, scale: unitScale });
 
-        poolDummy.position.set(lampX > 0 ? ROAD_HALF_WIDTH - 3.6 : -ROAD_HALF_WIDTH + 3.6, 0.028, zPos);
+        poolDummy.position.set(isRight ? ROAD_RIGHT_X - 4.2 : ROAD_LEFT_X + 4.2, 0.028, zPos);
         poolDummy.rotation.set(-Math.PI / 2, 0, 0);
-        poolDummy.scale.set(13.0, 13.0, 1);
+        poolDummy.scale.set(16.5, 16.5, 1);
         poolDummy.updateMatrix();
         lightPoolMatrices.push(poolDummy.matrix.clone());
       });
@@ -2136,6 +2366,24 @@ export class StraightWorld {
 
     this._addInstancedGroup(scenery, this.cityModels.lampPost, lampPostTransforms, { castShadow: true, receiveShadow: false });
     this._addInstancedGroup(scenery, this.cityModels.streetlamp, streetlampTransforms, { castShadow: true, receiveShadow: false });
+
+    // Light pylons accenting expressway corridor
+    if (this.cityModels.lightPylonCyan || this.cityModels.lightPylonMagenta) {
+      const pylonCyanT = [];
+      const pylonMagT = [];
+      [25.0, 75.0].forEach((pz) => {
+        const absZ = chunkGroup.position.z + pz;
+        if (Math.abs(absZ - FINISH_LINE_Z) < 20) return;
+        pylonCyanT.push({ pos: new THREE.Vector3(ROAD_LEFT_X - 3.2, 0, pz), rotY: 0, scale: new THREE.Vector3(1.1, 1.1, 1.1) });
+        pylonMagT.push({ pos: new THREE.Vector3(ROAD_RIGHT_X + 3.2, 0, pz), rotY: Math.PI, scale: new THREE.Vector3(1.1, 1.1, 1.1) });
+      });
+      if (this.cityModels.lightPylonCyan && pylonCyanT.length > 0) {
+        this._addInstancedGroup(scenery, this.cityModels.lightPylonCyan, pylonCyanT, { castShadow: false, receiveShadow: false });
+      }
+      if (this.cityModels.lightPylonMagenta && pylonMagT.length > 0) {
+        this._addInstancedGroup(scenery, this.cityModels.lightPylonMagenta, pylonMagT, { castShadow: false, receiveShadow: false });
+      }
+    }
 
     if (lightPoolMatrices.length > 0) {
       const poolInst = new THREE.InstancedMesh(this.geoUnitPlane, this.matLightPool, lightPoolMatrices.length);
@@ -2146,25 +2394,28 @@ export class StraightWorld {
       scenery.add(poolInst);
     }
 
-    // C. 10 Buildings per Chunk (tower_apartment, tower_office, tower_skyscraper) via InstancedMesh
+    // C. 12 Mixed Realistic + Neon Accent Buildings per Chunk via InstancedMesh
     const towerBuckets = {
       towerApartment: [],
       towerOffice: [],
       towerSkyscraper: [],
+      neonTowerAmber: [],
+      neonTowerCyan: [],
+      neonTowerMagenta: [],
     };
-    const towerTypes = ['towerApartment', 'towerOffice', 'towerSkyscraper'];
+    const towerTypes = Object.keys(towerBuckets).filter((k) => Boolean(this.cityModels[k]));
 
-    for (let m = 0; m < 10; m++) {
+    for (let m = 0; m < 12; m++) {
       const side = pseudoRand(m * 4 + 10) > 0.5 ? 1 : -1;
       const distBand = pseudoRand(m * 4 + 11);
-      const x = side * (ROAD_HALF_WIDTH + 11.5 + distBand * 48.0);
-      const z = ((m % 5) * 20.0 + pseudoRand(m * 4 + 12) * 15.0) % CHUNK_LENGTH;
+      const x = sideOffsetX(side, 12.5 + distBand * 50.0);
+      const z = ((m % 6) * 16.5 + pseudoRand(m * 4 + 12) * 13.0) % CHUNK_LENGTH;
 
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x - ROAD_CENTER_X) < 28) continue;
 
       const tKey = towerTypes[Math.floor(pseudoRand(m * 4 + 13) * towerTypes.length)];
-      const s = 0.9 + pseudoRand(m * 4 + 14) * 0.4; // 0.9 - 1.3
+      const s = 0.92 + pseudoRand(m * 4 + 14) * 0.45;
       const rotY = pseudoRand(m * 4 + 15) * Math.PI * 2;
       towerBuckets[tKey].push({
         pos: new THREE.Vector3(x, 0, z),
@@ -2182,14 +2433,58 @@ export class StraightWorld {
       }
     });
 
-    // D. Overhead Highway Gantry Every 4th Chunk (stretched along X to clear 20m road + ±10.55m barriers)
+    // D. Illuminated Roadside Digital Billboards (1 per chunk on alternating sides)
+    if (zIndex % 2 === 0) {
+      const bDefs = [
+        { title: 'TYPEBLITZ', sub: 'NIGHT EXPRESSWAY', color: '#38bdf8' },
+        { title: 'NITRO ZONE', sub: 'STAY IN LANE', color: '#f472b6' },
+        { title: 'MIDNIGHT GP', sub: 'FINISH • 1250M', color: '#fbbf24' },
+        { title: 'VELOCITY', sub: '4-LANE CIRCUIT', color: '#34d399' },
+      ];
+      const def = bDefs[Math.abs(zIndex) % bDefs.length];
+      const side = (zIndex / 2) % 2 === 0 ? -1 : 1;
+      const bx = sideOffsetX(side, 7.5);
+      const bz = 36.0;
+      const absZ = chunkGroup.position.z + bz;
+      if (Math.abs(absZ - FINISH_LINE_Z) > 35) {
+        const bbGroup = new THREE.Group();
+        const pole = this._makeSharedMesh(this.geoUnitCylinder6, this.matCyberPole, { castShadow: true, receiveShadow: false });
+        pole.scale.set(0.32, 6.2, 0.32);
+        pole.position.set(0, 3.1, 0);
+        bbGroup.add(pole);
+
+        const tex = this._createBillboardTexture(def.title, def.sub, def.color);
+        const faceMat = tex
+          ? new THREE.MeshStandardMaterial({
+              map: tex,
+              emissive: 0xffffff,
+              emissiveMap: tex,
+              emissiveIntensity: 0.72,
+              roughness: 0.35,
+            })
+          : this.matCyberBarrier;
+        const board = new THREE.Mesh(new THREE.BoxGeometry(8.6, 3.2, 0.35), [
+          this.matCyberBarrier, this.matCyberBarrier,
+          this.matCyberBarrier, this.matCyberBarrier,
+          faceMat, faceMat,
+        ]);
+        board.position.set(0, 7.6, 0);
+        board.rotation.y = side < 0 ? 0.32 : -0.32;
+        bbGroup.add(board);
+
+        bbGroup.position.set(bx, 0, bz);
+        scenery.add(bbGroup);
+      }
+    }
+
+    // E. Overhead Highway Gantry Every 4th Chunk (centered at ROAD_CENTER_X, spanning 22m road)
     if (zIndex % 4 === 0 && this.cityModels.gantry) {
       const gantryZ = 50.0;
       const absZ = chunkGroup.position.z + gantryZ;
       if (Math.abs(absZ - FINISH_LINE_Z) > 35) {
         const gantry = this._cloneCityModel('gantry', 1.0, { castShadow: true, receiveShadow: true });
-        gantry.scale.set(23.6 / 16.5, 1.15, 1.15);
-        gantry.position.set(0, 0, gantryZ);
+        gantry.scale.set((ROAD_WIDTH + 4.2) / 16.5, 1.15, 1.15);
+        gantry.position.set(ROAD_CENTER_X, 0, gantryZ);
         scenery.add(gantry);
       }
     }
@@ -2202,8 +2497,9 @@ export class StraightWorld {
       return x - Math.floor(x);
     };
 
-    const barrierX = ROAD_HALF_WIDTH + 0.55;
-    [-barrierX, barrierX].forEach((sideX, sIdx) => {
+    const sideOffsetX = (side, dist) => (side < 0 ? ROAD_LEFT_X - dist : ROAD_RIGHT_X + dist);
+
+    [ROAD_LEFT_X - 0.55, ROAD_RIGHT_X + 0.55].forEach((sideX, sIdx) => {
       const isLeft = sIdx === 0;
       const bBase = this._makeSharedMesh(this.geoUnitBox, this.matCyberBarrier, { castShadow: false, receiveShadow: true });
       bBase.scale.set(0.28, 0.75, CHUNK_LENGTH);
@@ -2228,14 +2524,14 @@ export class StraightWorld {
       const absZ = chunkGroup.position.z + zPos;
       if (Math.abs(absZ - FINISH_LINE_Z) < 22) return;
 
-      [-ROAD_HALF_WIDTH - 1.4, ROAD_HALF_WIDTH + 1.4].forEach((lampX, lIdx) => {
+      [ROAD_LEFT_X - 1.4, ROAD_RIGHT_X + 1.4].forEach((lampX, lIdx) => {
         const lamp = new THREE.Group();
         const mast = this._makeSharedMesh(this.geoUnitCylinder6, this.matCyberPole, { castShadow: true, receiveShadow: false });
         mast.scale.set(0.14, 7.2, 0.14);
         mast.position.set(0, 3.6, 0);
         lamp.add(mast);
 
-        const armDir = lampX > 0 ? -1 : 1;
+        const armDir = lampX > ROAD_CENTER_X ? -1 : 1;
         const arm = this._makeSharedMesh(this.geoUnitBox, this.matCyberPole, { castShadow: false, receiveShadow: false });
         arm.scale.set(3.6, 0.12, 0.12);
         arm.position.set(armDir * 1.8, 7.2, 0);
@@ -2256,12 +2552,12 @@ export class StraightWorld {
       const side = m % 2 === 0 ? -1 : 1;
       const isInnerSkyline = m >= 4;
       const x = isInnerSkyline
-        ? side * (46.0 + pseudoRand(m * 4 + 1) * 58.0)
-        : side * (ROAD_HALF_WIDTH + 13.0 + pseudoRand(m * 4 + 1) * 20.0);
+        ? sideOffsetX(side, 38.0 + pseudoRand(m * 4 + 1) * 58.0)
+        : sideOffsetX(side, 13.0 + pseudoRand(m * 4 + 1) * 20.0);
       const z = ((m % 5) * 20.0 + pseudoRand(m * 4 + 2) * 16.0) % CHUNK_LENGTH;
 
       const absZ = chunkGroup.position.z + z;
-      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x) < 26) continue;
+      if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x - ROAD_CENTER_X) < 28) continue;
 
       const bH = isInnerSkyline ? 42 + pseudoRand(m * 4 + 3) * 52 : 20 + pseudoRand(m * 4 + 3) * 30;
       const bW = isInnerSkyline ? 18 + pseudoRand(m * 4 + 4) * 16 : 12 + pseudoRand(m * 4 + 4) * 10;
@@ -2288,7 +2584,7 @@ export class StraightWorld {
       const absZ = chunkGroup.position.z + gantryZ;
       if (Math.abs(absZ - FINISH_LINE_Z) > 35) {
         const overheadGantry = this._createCyberGantry();
-        overheadGantry.position.set(0, 0, gantryZ);
+        overheadGantry.position.set(ROAD_CENTER_X, 0, gantryZ);
         scenery.add(overheadGantry);
       }
     }
@@ -2300,52 +2596,70 @@ export class StraightWorld {
   _createLowPolyPineTree(scale = 1.0) {
     const group = new THREE.Group();
 
-    const trunkH = 1.8 * scale;
+    const trunkH = 2.4 * scale;
     const trunkR = 0.22 * scale;
+    // Root buttress flare for grounded silhouette
+    const root = this._makeSharedMesh(this.geoUnitCylinder8, this.matTrunk, { castShadow: false, receiveShadow: true });
+    root.scale.set(trunkR * 1.45, 0.55 * scale, trunkR * 1.45);
+    root.position.set(0, 0.27 * scale, 0);
+    group.add(root);
+
     const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
     trunk.scale.set(trunkR, trunkH, trunkR);
     trunk.position.set(0, trunkH / 2, 0);
     group.add(trunk);
 
+    // 5 irregular rotated foliage whorls (dark underside -> sunlit crown)
     const tiers = [
-      { r: 1.8 * scale, h: 2.4 * scale, y: trunkH * 0.65, mat: this.matFoliage1 },
-      { r: 1.4 * scale, h: 2.0 * scale, y: trunkH * 0.65 + 1.4 * scale, mat: this.matFoliage2 },
-      { r: 0.9 * scale, h: 1.7 * scale, y: trunkH * 0.65 + 2.7 * scale, mat: this.matFoliage1 },
+      { r: 1.95 * scale, h: 1.7 * scale, y: trunkH * 0.52, rx: 0.04, rz: -0.03, ry: 0.1, mat: this.matSpruceDark },
+      { r: 1.65 * scale, h: 1.65 * scale, y: trunkH * 0.52 + 0.95 * scale, rx: -0.04, rz: 0.03, ry: 0.65, mat: this.matFoliage1 },
+      { r: 1.32 * scale, h: 1.55 * scale, y: trunkH * 0.52 + 1.85 * scale, rx: 0.03, rz: 0.04, ry: 1.25, mat: this.matFoliage2 },
+      { r: 0.96 * scale, h: 1.45 * scale, y: trunkH * 0.52 + 2.72 * scale, rx: -0.03, rz: -0.02, ry: 1.9, mat: this.matFoliage1 },
+      { r: 0.58 * scale, h: 1.35 * scale, y: trunkH * 0.52 + 3.55 * scale, rx: 0.02, rz: 0.02, ry: 2.5, mat: this.matMeadowCanopy1 },
     ];
 
-    tiers.forEach(t => {
-      const cone = this._makeSharedMesh(this.geoUnitCone6, t.mat);
-      cone.scale.set(t.r, t.h, t.r);
+    tiers.forEach((t) => {
+      const cone = this._makeSharedMesh(this.geoUnitCone7, t.mat);
+      cone.scale.set(t.r, t.h, t.r * 0.94);
       cone.position.set(0, t.y + t.h / 2, 0);
+      cone.rotation.set(t.rx, t.ry, t.rz);
       group.add(cone);
     });
 
     return group;
   }
 
-  // Tall Slender Alpine Spruce / Cypress Spire (5 compact tiers)
+  // Tall Slender Alpine Spruce / Cypress Spire (7 organic staggered whorls)
   _createTallSpruceTree(scale = 1.0) {
     const group = new THREE.Group();
 
-    const trunkH = 2.6 * scale;
-    const trunkR = 0.19 * scale;
+    const trunkH = 3.2 * scale;
+    const trunkR = 0.2 * scale;
+    const root = this._makeSharedMesh(this.geoUnitCylinder8, this.matTrunk, { castShadow: false, receiveShadow: true });
+    root.scale.set(trunkR * 1.5, 0.6 * scale, trunkR * 1.5);
+    root.position.set(0, 0.3 * scale, 0);
+    group.add(root);
+
     const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
     trunk.scale.set(trunkR, trunkH, trunkR);
     trunk.position.set(0, trunkH / 2, 0);
     group.add(trunk);
 
     const tiers = [
-      { r: 1.35 * scale, h: 2.3 * scale, y: trunkH * 0.55, mat: this.matSpruceDark },
-      { r: 1.15 * scale, h: 2.2 * scale, y: trunkH * 0.55 + 1.5 * scale, mat: this.matCypressGreen },
-      { r: 0.92 * scale, h: 2.0 * scale, y: trunkH * 0.55 + 2.9 * scale, mat: this.matSpruceDark },
-      { r: 0.68 * scale, h: 1.9 * scale, y: trunkH * 0.55 + 4.2 * scale, mat: this.matCypressGreen },
-      { r: 0.42 * scale, h: 1.6 * scale, y: trunkH * 0.55 + 5.4 * scale, mat: this.matSpruceDark },
+      { r: 1.55 * scale, h: 1.8 * scale, y: trunkH * 0.45, ry: 0.0, mat: this.matSpruceDark },
+      { r: 1.36 * scale, h: 1.75 * scale, y: trunkH * 0.45 + 1.05 * scale, ry: 0.5, mat: this.matCypressGreen },
+      { r: 1.18 * scale, h: 1.7 * scale, y: trunkH * 0.45 + 2.05 * scale, ry: 1.1, mat: this.matSpruceDark },
+      { r: 0.98 * scale, h: 1.6 * scale, y: trunkH * 0.45 + 3.0 * scale, ry: 1.7, mat: this.matFoliage1 },
+      { r: 0.78 * scale, h: 1.5 * scale, y: trunkH * 0.45 + 3.9 * scale, ry: 2.3, mat: this.matCypressGreen },
+      { r: 0.56 * scale, h: 1.4 * scale, y: trunkH * 0.45 + 4.75 * scale, ry: 2.9, mat: this.matFoliage2 },
+      { r: 0.34 * scale, h: 1.25 * scale, y: trunkH * 0.45 + 5.55 * scale, ry: 3.4, mat: this.matMeadowCanopy1 },
     ];
 
-    tiers.forEach(t => {
-      const cone = this._makeSharedMesh(this.geoUnitCone7, t.mat);
-      cone.scale.set(t.r, t.h, t.r);
-      cone.position.set(0, t.y + t.h / 2, 0);
+    tiers.forEach((t, i) => {
+      const cone = this._makeSharedMesh(this.geoUnitCone8, t.mat);
+      cone.scale.set(t.r, t.h, t.r * 0.92);
+      cone.position.set((i % 2 === 0 ? 0.06 : -0.06) * scale, t.y + t.h / 2, 0);
+      cone.rotation.set((i % 2 === 0 ? 0.03 : -0.03), t.ry, (i % 3 === 0 ? 0.03 : -0.02));
       group.add(cone);
     });
 
@@ -2520,31 +2834,39 @@ export class StraightWorld {
     routeBadge.position.set(signW * 0.34, gantryH - 0.85, 0);
     group.add(routeBadge);
 
-    group.position.set(0, 0, zPos);
+    group.position.set(ROAD_CENTER_X, 0, zPos);
     return group;
   }
 
   _createForestPineTree(scale = 1.0) {
     const group = new THREE.Group();
 
-    const trunkH = 2.4 * scale;
+    const trunkH = 3.2 * scale;
     const trunkR = 0.28 * scale;
-    const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matTrunk, { castShadow: true, receiveShadow: false });
+    const root = this._makeSharedMesh(this.geoUnitCylinder8, this.matCedarTrunk, { castShadow: false, receiveShadow: true });
+    root.scale.set(trunkR * 1.6, 0.7 * scale, trunkR * 1.6);
+    root.position.set(0, 0.35 * scale, 0);
+    group.add(root);
+
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder6, this.matCedarTrunk, { castShadow: true, receiveShadow: false });
     trunk.scale.set(trunkR, trunkH, trunkR);
     trunk.position.set(0, trunkH / 2, 0);
     group.add(trunk);
 
     const tiers = [
-      { r: 2.2 * scale, h: 3.0 * scale, y: trunkH * 0.6, mat: this.matFoliageForest1 },
-      { r: 1.7 * scale, h: 2.5 * scale, y: trunkH * 0.6 + 1.8 * scale, mat: this.matFoliageForest2 },
-      { r: 1.2 * scale, h: 2.1 * scale, y: trunkH * 0.6 + 3.4 * scale, mat: this.matFoliageForest1 },
-      { r: 0.7 * scale, h: 1.8 * scale, y: trunkH * 0.6 + 4.8 * scale, mat: this.matFoliageForest2 },
+      { r: 2.35 * scale, h: 2.2 * scale, y: trunkH * 0.55, ry: 0.2, mat: this.matFoliageForest1 },
+      { r: 2.0 * scale, h: 2.1 * scale, y: trunkH * 0.55 + 1.2 * scale, ry: 0.9, mat: this.matFoliageForest2 },
+      { r: 1.62 * scale, h: 2.0 * scale, y: trunkH * 0.55 + 2.35 * scale, ry: 1.5, mat: this.matMossCanopy },
+      { r: 1.24 * scale, h: 1.85 * scale, y: trunkH * 0.55 + 3.45 * scale, ry: 2.1, mat: this.matFoliageForest1 },
+      { r: 0.85 * scale, h: 1.7 * scale, y: trunkH * 0.55 + 4.5 * scale, ry: 2.7, mat: this.matFoliageForest2 },
+      { r: 0.48 * scale, h: 1.45 * scale, y: trunkH * 0.55 + 5.45 * scale, ry: 3.3, mat: this.matMossCanopy },
     ];
 
-    tiers.forEach(t => {
-      const cone = this._makeSharedMesh(this.geoUnitCone7, t.mat);
-      cone.scale.set(t.r, t.h, t.r);
-      cone.position.set(0, t.y + t.h / 2, 0);
+    tiers.forEach((t, i) => {
+      const cone = this._makeSharedMesh(this.geoUnitCone8, t.mat);
+      cone.scale.set(t.r, t.h, t.r * 0.93);
+      cone.position.set((i % 2 === 0 ? 0.08 : -0.08) * scale, t.y + t.h / 2, 0);
+      cone.rotation.set(0.03 * (i % 2 === 0 ? 1 : -1), t.ry, 0.03 * (i % 2 === 0 ? -1 : 1));
       group.add(cone);
     });
 
@@ -2554,24 +2876,33 @@ export class StraightWorld {
   _createGiantRedwood(scale = 2.0) {
     const group = new THREE.Group();
 
-    const trunkH = 14.0 * scale;
-    const trunkR = 0.95 * scale;
-    const trunk = this._makeSharedMesh(this.geoUnitCylinder8, this.matTrunk, { castShadow: true, receiveShadow: false });
+    const trunkH = 15.5 * scale;
+    const trunkR = 1.0 * scale;
+    // Flared old-growth redwood buttress roots
+    const buttress = this._makeSharedMesh(this.geoUnitCylinder8, this.matCedarTrunk, { castShadow: true, receiveShadow: true });
+    buttress.scale.set(trunkR * 1.65, 2.2 * scale, trunkR * 1.65);
+    buttress.position.set(0, 1.1 * scale, 0);
+    group.add(buttress);
+
+    const trunk = this._makeSharedMesh(this.geoUnitCylinder8, this.matCedarTrunk, { castShadow: true, receiveShadow: false });
     trunk.scale.set(trunkR, trunkH, trunkR);
     trunk.position.set(0, trunkH / 2, 0);
     group.add(trunk);
 
     const tiers = [
-      { r: 4.8 * scale, h: 5.5 * scale, y: trunkH * 0.65, mat: this.matFoliageForest1 },
-      { r: 3.9 * scale, h: 4.8 * scale, y: trunkH * 0.65 + 3.2 * scale, mat: this.matFoliageForest2 },
-      { r: 2.8 * scale, h: 4.2 * scale, y: trunkH * 0.65 + 6.0 * scale, mat: this.matFoliageForest1 },
-      { r: 1.6 * scale, h: 3.5 * scale, y: trunkH * 0.65 + 8.5 * scale, mat: this.matFoliageForest2 },
+      { r: 4.9 * scale, h: 3.8 * scale, y: trunkH * 0.56, ry: 0.0, mat: this.matFoliageForest1 },
+      { r: 4.25 * scale, h: 3.6 * scale, y: trunkH * 0.56 + 2.2 * scale, ry: 0.7, mat: this.matFoliageForest2 },
+      { r: 3.55 * scale, h: 3.4 * scale, y: trunkH * 0.56 + 4.3 * scale, ry: 1.4, mat: this.matMossCanopy },
+      { r: 2.85 * scale, h: 3.2 * scale, y: trunkH * 0.56 + 6.3 * scale, ry: 2.1, mat: this.matFoliageForest1 },
+      { r: 2.15 * scale, h: 3.0 * scale, y: trunkH * 0.56 + 8.1 * scale, ry: 2.8, mat: this.matFoliageForest2 },
+      { r: 1.4 * scale, h: 2.6 * scale, y: trunkH * 0.56 + 9.7 * scale, ry: 3.5, mat: this.matMossCanopy },
     ];
 
-    tiers.forEach(t => {
+    tiers.forEach((t, i) => {
       const cone = this._makeSharedMesh(this.geoUnitCone8, t.mat);
-      cone.scale.set(t.r, t.h, t.r);
-      cone.position.set(0, t.y + t.h / 2, 0);
+      cone.scale.set(t.r, t.h, t.r * 0.92);
+      cone.position.set((i % 2 === 0 ? 0.14 : -0.14) * scale, t.y + t.h / 2, 0);
+      cone.rotation.set(0.025 * (i % 2 === 0 ? 1 : -1), t.ry, 0.02);
       group.add(cone);
     });
 
@@ -2655,211 +2986,155 @@ export class StraightWorld {
     }
   }
 
-  // A. Alpine Finish Line
+  _addFinishCheckpointElements(gantry, { bannerY = 6.9, showPillars = true } = {}) {
+    // 1. Crisp 3-row Black & White Checkered Ground Finish Line (y = 0.038 > road 0.02 & lines 0.032!)
+    const checkMatWhite = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      polygonOffset: true,
+      polygonOffsetFactor: -4.0,
+      polygonOffsetUnits: -8.0,
+    });
+    const checkMatDark = new THREE.MeshBasicMaterial({
+      color: 0x090b10,
+      polygonOffset: true,
+      polygonOffsetFactor: -4.0,
+      polygonOffsetUnits: -8.0,
+    });
+    const drivableW = ROAD_INNER_RIGHT - ROAD_INNER_LEFT; // 19.2m
+    const tileCols = 24;
+    const tileW = drivableW / tileCols;
+    const tileRows = 3;
+    const tileDepth = 0.9;
+    const tileGeo = new THREE.PlaneGeometry(tileW, tileDepth);
+
+    for (let r = 0; r < tileRows; r++) {
+      const zOffset = (r - 1) * tileDepth;
+      for (let c = 0; c < tileCols; c++) {
+        const xOffset = ROAD_INNER_LEFT + (c + 0.5) * tileW;
+        const isWhite = (r + c) % 2 === 0;
+        const tile = new THREE.Mesh(tileGeo, isWhite ? checkMatWhite : checkMatDark);
+        tile.rotation.x = -Math.PI / 2;
+        tile.position.set(xOffset, 0.038, zOffset);
+        gantry.add(tile);
+      }
+    }
+
+    // 2. Twin Black & White Checkered Checkpoint Pillars Flanking the Highway
+    const leftPillarX = ROAD_LEFT_X - 0.85;
+    const rightPillarX = ROAD_RIGHT_X + 0.85;
+    const pillarH = bannerY + 1.8;
+    if (showPillars) {
+      [leftPillarX, rightPillarX].forEach((px) => {
+        const numBlocks = 8;
+        const blockH = pillarH / numBlocks;
+        const blockGeo = new THREE.BoxGeometry(0.68, blockH, 0.68);
+        for (let b = 0; b < numBlocks; b++) {
+          const block = new THREE.Mesh(blockGeo, b % 2 === 0 ? checkMatDark : checkMatWhite);
+          block.position.set(px, blockH * (b + 0.5), 0);
+          block.castShadow = true;
+          gantry.add(block);
+        }
+        const beacon = new THREE.Mesh(
+          new THREE.SphereGeometry(0.32, 10, 10),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        beacon.position.set(px, pillarH + 0.35, 0);
+        gantry.add(beacon);
+      });
+    }
+
+    // 3. Double-Sided Black & White Checkered "FINISH" Banner Across All 4 Lanes
+    const bannerW = ROAD_WIDTH - 1.2;
+    const bannerH = 2.8;
+    const bannerTex = this._createFinishBannerTexture('FINISH');
+    const bannerFaceMat = bannerTex
+      ? new THREE.MeshStandardMaterial({
+          map: bannerTex,
+          roughness: 0.36,
+          metalness: 0.08,
+          emissive: 0xffffff,
+          emissiveMap: bannerTex,
+          emissiveIntensity: 0.55,
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x0b0f17 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.55 });
+    const banner = new THREE.Mesh(
+      new THREE.BoxGeometry(bannerW, bannerH, 0.36),
+      [frameMat, frameMat, frameMat, frameMat, bannerFaceMat, bannerFaceMat]
+    );
+    banner.position.set(ROAD_CENTER_X, bannerY, 0);
+    banner.castShadow = true;
+    gantry.add(banner);
+  }
+
+  // A. Alpine Finish Checkpoint (Steel Truss + Black & White Banner)
   _buildAlpineFinishLine() {
     const gantry = new THREE.Group();
     gantry.position.set(0, 0, FINISH_LINE_Z);
 
-    // Checkered Stripe
-    const checkMatWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const checkMatDark = new THREE.MeshBasicMaterial({ color: 0x111116 });
-    const tileCols = 20;
-    const tileW = ROAD_WIDTH / tileCols;
-    const tileGeo = new THREE.PlaneGeometry(tileW, 1.0);
-
-    for (let r = 0; r < 2; r++) {
-      const zOffset = (r === 0 ? -0.5 : 0.5);
-      for (let c = 0; c < tileCols; c++) {
-        const xOffset = -ROAD_HALF_WIDTH + (c + 0.5) * tileW;
-        const isWhite = (r + c) % 2 === 0;
-        const tile = new THREE.Mesh(tileGeo, isWhite ? checkMatWhite : checkMatDark);
-        tile.rotation.x = -Math.PI / 2;
-        tile.position.set(xOffset, 0.012, zOffset);
-        gantry.add(tile);
-      }
-    }
-
-    // Steel Lattice Truss Arch
     const trussMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75, roughness: 0.4 });
-    const towerX = 11.8;
-    const archH = 8.2;
+    const archH = 8.7;
+    const span = ROAD_WIDTH + 2.4;
 
-    [-towerX, towerX].forEach(x => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, archH, 6), trussMat);
-      post.position.set(x, archH / 2, 0);
-      post.castShadow = true;
-      gantry.add(post);
-
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-      beacon.position.set(x, archH + 0.3, 0);
-      gantry.add(beacon);
-    });
-
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(towerX * 2 + 1.0, 0.5, 0.8), trussMat);
-    bridge.position.set(0, archH, 0);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(span, 0.55, 0.85), trussMat);
+    bridge.position.set(ROAD_CENTER_X, archH, 0);
     gantry.add(bridge);
 
-    // Neon "FINISH" Signboard
-    const signBox = new THREE.Mesh(new THREE.BoxGeometry(11.0, 2.2, 0.4), new THREE.MeshStandardMaterial({ color: 0x090d16 }));
-    signBox.position.set(0, 6.4, 0);
-    gantry.add(signBox);
-
-    const signTextMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    const signBorder = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.18, 0.45), signTextMat);
-    signBorder.position.set(0, 7.3, 0);
-    gantry.add(signBorder);
-
+    this._addFinishCheckpointElements(gantry, { bannerY: 6.9, showPillars: true });
     this.finishLineGroup.add(gantry);
   }
 
-  // B. Forest Timber Finish Lodge Arch
+  // B. Forest Timber Finish Checkpoint (Log Arch + Black & White Banner)
   _buildForestFinishLine() {
     const gantry = new THREE.Group();
     gantry.position.set(0, 0, FINISH_LINE_Z);
 
-    // Natural Soil Checkered Finish Stripe
-    const checkMatWood = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    const checkMatDark = new THREE.MeshBasicMaterial({ color: 0x1f1610 });
-    const tileCols = 20;
-    const tileW = ROAD_WIDTH / tileCols;
-    const tileGeo = new THREE.PlaneGeometry(tileW, 1.0);
-
-    for (let r = 0; r < 2; r++) {
-      const zOffset = (r === 0 ? -0.5 : 0.5);
-      for (let c = 0; c < tileCols; c++) {
-        const xOffset = -ROAD_HALF_WIDTH + (c + 0.5) * tileW;
-        const isLight = (r + c) % 2 === 0;
-        const tile = new THREE.Mesh(tileGeo, isLight ? checkMatWood : checkMatDark);
-        tile.rotation.x = -Math.PI / 2;
-        tile.position.set(xOffset, 0.012, zOffset);
-        gantry.add(tile);
-      }
-    }
-
-    // Heavy Timber Log Arch (GLB log_arch_finish or procedural fallback)
     if (this.redwoodModels && this.redwoodModels.logArchFinish) {
-      const arch = this._cloneRedwoodModel('logArchFinish', 1.56, { castShadow: true, receiveShadow: true });
-      arch.position.set(0, 0, 0);
+      const arch = this._cloneRedwoodModel('logArchFinish', 1.65, { castShadow: true, receiveShadow: true });
+      arch.position.set(ROAD_CENTER_X, 0, 0);
       gantry.add(arch);
     } else {
       const logMat = this.matTrunk;
-      const towerX = 11.5;
       const archH = 9.0;
+      const leftX = ROAD_LEFT_X - 0.9;
+      const rightX = ROAD_RIGHT_X + 0.9;
 
-      [-towerX, towerX].forEach(x => {
+      [leftX, rightX].forEach((x) => {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, archH, 8), logMat);
         post.position.set(x, archH / 2, 0);
         post.castShadow = true;
         gantry.add(post);
       });
 
-      const crossBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, towerX * 2 + 2.0, 8), logMat);
+      const crossBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, (rightX - leftX) + 2.4, 8), logMat);
       crossBeam.rotation.z = Math.PI / 2;
-      crossBeam.position.set(0, archH, 0);
+      crossBeam.position.set(ROAD_CENTER_X, archH, 0);
       crossBeam.castShadow = true;
       gantry.add(crossBeam);
-
-      // Carved Timber Finish Sign
-      const signBoard = new THREE.Mesh(new THREE.BoxGeometry(12.0, 2.4, 0.35), this.matLog);
-      signBoard.position.set(0, 6.8, 0);
-      gantry.add(signBoard);
-
-      const signBanner = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.25, 0.4), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-      signBanner.position.set(0, 7.8, 0);
-      gantry.add(signBanner);
     }
 
+    this._addFinishCheckpointElements(gantry, { bannerY: 6.8, showPillars: true });
     this.finishLineGroup.add(gantry);
   }
 
-  // C. Realistic Night City Finish Gantry (highway_gantry.glb + "FINISH • 1250m" SignPanel)
+  // C. Night City Finish Checkpoint (Highway Gantry + Black & White Banner)
   _buildCityFinishLine() {
     const gantry = new THREE.Group();
     gantry.position.set(0, 0, FINISH_LINE_Z);
 
-    // Realistic White/Dark Checkered Finish Stripe
-    const checkMatWhite = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-    const checkMatDark = new THREE.MeshBasicMaterial({ color: 0x111827 });
-    const tileCols = 20;
-    const tileW = ROAD_WIDTH / tileCols;
-    const tileGeo = new THREE.PlaneGeometry(tileW, 1.2);
-
-    for (let r = 0; r < 2; r++) {
-      const zOffset = (r === 0 ? -0.6 : 0.6);
-      for (let c = 0; c < tileCols; c++) {
-        const xOffset = -ROAD_HALF_WIDTH + (c + 0.5) * tileW;
-        const isWhite = (r + c) % 2 === 0;
-        const tile = new THREE.Mesh(tileGeo, isWhite ? checkMatWhite : checkMatDark);
-        tile.rotation.x = -Math.PI / 2;
-        tile.position.set(xOffset, 0.015, zOffset);
-        gantry.add(tile);
-      }
-    }
-
     if (!this.useProceduralNightCity && this.cityModels && this.cityModels.gantry) {
       const finishGantry = this._cloneCityModel('gantry', 1.0, { castShadow: true, receiveShadow: true });
-      finishGantry.scale.set(23.6 / 16.5, 1.15, 1.15);
-      const signTex = this._createFinishSignTexture('FINISH  •  1250m');
-      if (signTex) {
-        finishGantry.traverse((obj) => {
-          if (!obj.isMesh || !obj.material) return;
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          const replaced = mats.map((m) => {
-            if (m && m.name && m.name.includes('SignPanel')) {
-              return new THREE.MeshStandardMaterial({
-                map: signTex,
-                roughness: 0.5,
-                metalness: 0.05,
-                emissive: 0xffffff,
-                emissiveMap: signTex,
-                emissiveIntensity: 0.45,
-              });
-            }
-            return m;
-          });
-          obj.material = Array.isArray(obj.material) ? replaced : replaced[0];
-        });
-      }
+      finishGantry.scale.set((ROAD_WIDTH + 4.4) / 16.5, 1.2, 1.15);
+      finishGantry.position.set(ROAD_CENTER_X, 0, 0);
       gantry.add(finishGantry);
-      this.finishLineGroup.add(gantry);
-      return;
+    } else {
+      const archH = 9.2;
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 2.8, 0.65, 0.8), this.matCyberBarrier);
+      bridge.position.set(ROAD_CENTER_X, archH, 0);
+      gantry.add(bridge);
     }
 
-    // Procedural fallback when useProceduralNightCity is enabled
-    const towerX = 12.0;
-    const archH = 9.2;
-
-    [-towerX, towerX].forEach((x, idx) => {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.8, archH, 0.8), this.matCyberBarrier);
-      post.position.set(x, archH / 2, 0);
-      post.castShadow = true;
-      gantry.add(post);
-
-      // Glowing Neon Accent Strips along Posts
-      const postNeon = new THREE.Mesh(new THREE.BoxGeometry(0.15, archH, 0.85), idx === 0 ? this.matNeonCyan : this.matNeonMagenta);
-      postNeon.position.set(x, archH / 2, 0);
-      gantry.add(postNeon);
-
-      // Top Pulsing Strobe Beacon
-      const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), idx === 0 ? this.matNeonCyan : this.matNeonMagenta);
-      strobe.position.set(x, archH + 0.5, 0);
-      gantry.add(strobe);
-    });
-
-    // Massive Overhead LED Marquee Arch
-    const marquee = new THREE.Mesh(new THREE.BoxGeometry(towerX * 2, 2.6, 0.6), this.matCyberBarrier);
-    marquee.position.set(0, 7.2, 0);
-    gantry.add(marquee);
-
-    // Glowing Neon Cyan & Magenta Border Lines
-    const topStrip = new THREE.Mesh(new THREE.BoxGeometry(towerX * 1.95, 0.22, 0.68), this.matNeonCyan);
-    topStrip.position.set(0, 8.35, 0);
-    gantry.add(topStrip);
-
-    const bottomStrip = new THREE.Mesh(new THREE.BoxGeometry(towerX * 1.95, 0.22, 0.68), this.matNeonMagenta);
-    bottomStrip.position.set(0, 6.05, 0);
-    gantry.add(bottomStrip);
-
+    this._addFinishCheckpointElements(gantry, { bannerY: 7.0, showPillars: true });
     this.finishLineGroup.add(gantry);
   }
 
@@ -2890,6 +3165,7 @@ export class StraightWorld {
       this.matAsphalt.metalness = preset.asphaltMetalness ?? 0.12;
     }
     if (this.matWhiteLine) this.matWhiteLine.color.setHex(preset.whiteLineColor);
+    if (this.matEdgeLine) this.matEdgeLine.color.setHex(preset.edgeLineColor ?? preset.whiteLineColor);
     if (this.matShoulder) this.matShoulder.color.setHex(preset.shoulderColor);
 
     // 5. Background (Alpine Mountains vs Forest Ridges vs Cyber Skyline)
@@ -2987,6 +3263,7 @@ export class StraightWorld {
       asphaltRoughness: this.matAsphalt ? this.matAsphalt.roughness : (fromPreset.asphaltRoughness ?? 0.72),
       asphaltMetalness: this.matAsphalt ? this.matAsphalt.metalness : (fromPreset.asphaltMetalness ?? 0.12),
       whiteLineColor: this.matWhiteLine ? this.matWhiteLine.color.clone() : new THREE.Color(fromPreset.whiteLineColor),
+      edgeLineColor: this.matEdgeLine ? this.matEdgeLine.color.clone() : new THREE.Color(fromPreset.edgeLineColor ?? fromPreset.whiteLineColor),
       shoulderColor: this.matShoulder ? this.matShoulder.color.clone() : new THREE.Color(fromPreset.shoulderColor),
     };
 
@@ -3010,6 +3287,7 @@ export class StraightWorld {
       asphaltRoughness: toPreset.asphaltRoughness ?? 0.72,
       asphaltMetalness: toPreset.asphaltMetalness ?? 0.12,
       whiteLineColor: new THREE.Color(toPreset.whiteLineColor),
+      edgeLineColor: new THREE.Color(toPreset.edgeLineColor ?? toPreset.whiteLineColor),
       shoulderColor: new THREE.Color(toPreset.shoulderColor),
     };
 
@@ -3072,6 +3350,7 @@ export class StraightWorld {
       if (this.moonMesh) {
         this.moonMesh.visible = tr.toId === 'nightcity' && !this.useProceduralNightCity;
       }
+      this._applyNightCityLightIntensity();
     }
 
     // 4. Smoothly blend lighting
@@ -3101,6 +3380,9 @@ export class StraightWorld {
     if (this.matWhiteLine) {
       this.matWhiteLine.color.lerpColors(tr.from.whiteLineColor, tr.to.whiteLineColor, t);
     }
+    if (this.matEdgeLine) {
+      this.matEdgeLine.color.lerpColors(tr.from.edgeLineColor, tr.to.edgeLineColor, t);
+    }
     if (this.matShoulder) {
       this.matShoulder.color.lerpColors(tr.from.shoulderColor, tr.to.shoulderColor, t);
     }
@@ -3120,6 +3402,9 @@ export class StraightWorld {
     this.sunTarget.position.z = carZ + 30;
     if (this.rimLight) {
       this.rimLight.position.z = carZ + 65;
+    }
+    if (this.cityLightRig && this.cityLightRig.visible) {
+      this.cityLightRig.position.z = carZ;
     }
 
     this.backgroundGroup.position.z = carZ * 0.35;

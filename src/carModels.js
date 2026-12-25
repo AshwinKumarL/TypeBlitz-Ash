@@ -145,8 +145,8 @@ export function createLamborghiniMesh(color = 0xffb800, accentColor = 0x111111) 
 
   const matMain = new THREE.MeshStandardMaterial({
     color: color,
-    roughness: 0.2,
-    metalness: 0.5,
+    roughness: 0.24,
+    metalness: 0.18,
     flatShading: true,
   });
   const matAccent = new THREE.MeshStandardMaterial({
@@ -158,7 +158,7 @@ export function createLamborghiniMesh(color = 0xffb800, accentColor = 0x111111) 
   const matGlass = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     roughness: 0.1,
-    metalness: 0.8,
+    metalness: 0.2,
     transparent: true,
     opacity: 0.85,
     flatShading: true,
@@ -310,8 +310,8 @@ export function createMercedesMesh(color = 0xd1d5db, accentColor = 0x1a1a1a) {
 
   const matMain = new THREE.MeshStandardMaterial({
     color: color,
-    roughness: 0.18,
-    metalness: 0.75, // metallic silver
+    roughness: 0.22,
+    metalness: 0.35, // metallic silver without crushing diffuse brightness
     flatShading: true,
   });
   const matAccent = new THREE.MeshStandardMaterial({
@@ -329,7 +329,7 @@ export function createMercedesMesh(color = 0xd1d5db, accentColor = 0x1a1a1a) {
   const matGlass = new THREE.MeshStandardMaterial({
     color: 0x334155,
     roughness: 0.1,
-    metalness: 0.5,
+    metalness: 0.2,
     transparent: true,
     opacity: 0.8,
     flatShading: true,
@@ -468,8 +468,8 @@ export function createPorscheMesh(color = 0xdc2626, accentColor = 0x1f2937) {
 
   const matMain = new THREE.MeshStandardMaterial({
     color: color,
-    roughness: 0.25,
-    metalness: 0.45,
+    roughness: 0.24,
+    metalness: 0.18,
     flatShading: true,
   });
   const matAccent = new THREE.MeshStandardMaterial({
@@ -481,7 +481,7 @@ export function createPorscheMesh(color = 0xdc2626, accentColor = 0x1f2937) {
   const matGlass = new THREE.MeshStandardMaterial({
     color: 0x223344,
     roughness: 0.1,
-    metalness: 0.6,
+    metalness: 0.2,
     transparent: true,
     opacity: 0.8,
     flatShading: true,
@@ -617,8 +617,8 @@ export function createFerrariMesh(color = 0xe11d48, accentColor = 0x0f172a) {
 
   const matMain = new THREE.MeshStandardMaterial({
     color: color, // Rosso Corsa
-    roughness: 0.18,
-    metalness: 0.45,
+    roughness: 0.22,
+    metalness: 0.18,
     flatShading: true,
   });
   const matAccent = new THREE.MeshStandardMaterial({
@@ -630,7 +630,7 @@ export function createFerrariMesh(color = 0xe11d48, accentColor = 0x0f172a) {
   const matGlass = new THREE.MeshStandardMaterial({
     color: 0x182230,
     roughness: 0.1,
-    metalness: 0.7,
+    metalness: 0.2,
     transparent: true,
     opacity: 0.8,
     flatShading: true,
@@ -790,8 +790,8 @@ export function createPlayerSupercarMesh(bodyColor = 0xe11d48, accentColor = 0x0
 
   const matBody = new THREE.MeshStandardMaterial({
     color: bodyColor,
-    roughness: 0.28,
-    metalness: 0.55,
+    roughness: 0.24,
+    metalness: 0.18,
     flatShading: true,
   });
 
@@ -805,7 +805,7 @@ export function createPlayerSupercarMesh(bodyColor = 0xe11d48, accentColor = 0x0
   const matGlass = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     roughness: 0.08,
-    metalness: 0.85,
+    metalness: 0.2,
     transparent: true,
     opacity: 0.82,
   });

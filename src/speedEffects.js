@@ -230,13 +230,43 @@ export class SpeedEffects {
       this.flamePipes.push({ group: pipeGroup, core: coreMesh, outer: outerMesh });
     });
 
-    // Dynamic Nitro Flash Road Light
+    // Dynamic Nitro Flash Road Light — ALWAYS attached directly to scene with
+    // visible = true and intensity = 0 when idle so activating Turbo NEVER changes
+    // Three.js's active NUM_POINT_LIGHTS and NEVER triggers a scene shader recompile!
+    this.nitroLightZOffset = -2.5;
     this.nitroLight = new THREE.PointLight(0xff4500, 0, 18);
-    this.nitroLight.position.set(0, 0.6, -2.5);
-    this.flameGroup.add(this.nitroLight);
+    this.nitroLight.position.set(0, 0.6, this.nitroLightZOffset);
+    this.nitroLight.visible = true;
+    this.scene.add(this.nitroLight);
 
     this.flameGroup.visible = false;
     this.scene.add(this.flameGroup);
+  }
+
+  /**
+   * Pre-compile all effect shaders once during startup so the first Turbo
+   * activation has zero WebGL compilation stall.
+   */
+  warmup(renderer, camera) {
+    if (!renderer || typeof renderer.compile !== 'function' || !camera) return;
+    const prevFlame = this.flameGroup ? this.flameGroup.visible : false;
+    const prevLines = this.lines ? this.lines.visible : false;
+    const firstSpark = this.sparksPool[0]?.mesh;
+    const prevSpark = firstSpark ? firstSpark.visible : false;
+    const firstSmoke = this.smokePool[0]?.mesh;
+    const prevSmoke = firstSmoke ? firstSmoke.visible : false;
+
+    if (this.flameGroup) this.flameGroup.visible = true;
+    if (this.lines) this.lines.visible = true;
+    if (firstSpark) firstSpark.visible = true;
+    if (firstSmoke) firstSmoke.visible = true;
+
+    renderer.compile(this.scene, camera);
+
+    if (this.flameGroup) this.flameGroup.visible = prevFlame;
+    if (this.lines) this.lines.visible = prevLines;
+    if (firstSpark) firstSpark.visible = prevSpark;
+    if (firstSmoke) firstSmoke.visible = prevSmoke;
   }
 
   // -------------------------------------------------------------------------
@@ -360,7 +390,8 @@ export class SpeedEffects {
 
     if (this.nitroLight) {
       const zMin = Math.min(...offsets.map(o => o.z));
-      this.nitroLight.position.set(0, 0.6, zMin - 0.5);
+      this.nitroLightZOffset = zMin - 0.5;
+      this.nitroLight.position.set(0, 0.6, this.nitroLightZOffset);
     }
   }
 
@@ -510,6 +541,7 @@ export class SpeedEffects {
       });
 
       const baseIntensity = this.boostLevel === 3 ? 8.5 : (this.boostLevel === 2 ? 5.5 : 3.5);
+      this.nitroLight.position.set(carPositionX, 0.6, carPositionZ + this.nitroLightZOffset);
       this.nitroLight.intensity = baseIntensity + Math.random() * 3.0;
     } else {
       this.isBoostActive = false;
@@ -542,6 +574,7 @@ export class SpeedEffects {
     this.isBoostActive = false;
     this.boostTimeRemaining = 0;
     if (this.flameGroup) this.flameGroup.visible = false;
+    if (this.nitroLight) this.nitroLight.intensity = 0;
 
     this.smokePool.forEach(p => {
       p.alive = false;
@@ -565,6 +598,9 @@ export class SpeedEffects {
     }
     if (this.flameGroup) {
       this.scene.remove(this.flameGroup);
+    }
+    if (this.nitroLight) {
+      this.scene.remove(this.nitroLight);
     }
     if (this.sparksContainer) {
       this.scene.remove(this.sparksContainer);

@@ -5,7 +5,8 @@ import { IMPORTED_CARS } from './importedCars.js';
  * used by both the Node.js matchmaking server and the browser Three.js client.
  */
 
-export const LANE_CENTERS = [-4.8, 0.0, 4.8, 9.2];
+export const LANE_WIDTH = 4.8;
+export const LANE_CENTERS = [-4.8, 0.0, 4.8, 9.6];
 export const FINISH_LINE_Z = 1250.0;
 export const MATCH_SIZE = 4;
 export const QUEUE_WAIT_SECONDS = 8;

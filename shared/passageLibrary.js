@@ -15,32 +15,32 @@ const SENTENCES = {
     'A warm breeze crossed the field.'
   ],
   medium: [
-    'Mara eased off the throttle as the road curved toward the harbor.',
-    'The crew checked the tire pressure before the final practice lap.',
-    'Beyond the bridge, the highway split into two clearly marked lanes.',
-    'A quiet signal from the marshal sent the drivers onto the circuit.',
-    'The headlights swept across the stone walls of the tunnel.',
-    'By the time the storm cleared, the team had changed its route.',
-    'The navigator folded the map and pointed toward the coastal pass.',
-    'Each careful turn brought the convoy closer to the finish.',
-    'The station clock stopped just as the last car arrived.',
-    'A narrow service road led around the flooded intersection.',
-    'The engineer watched the temperature rise during the long climb.',
-    'Their first attempt ended early, but the second lap was clean.'
+    'The car slowed down as the road curved toward the bay.',
+    'The crew checked the tires before the next practice lap.',
+    'Past the bridge, the road split into two wide lanes.',
+    'A green flag from the crew sent the cars on track.',
+    'The bright headlights lit up the walls of the tunnel.',
+    'When the storm cleared, the team took the safe route.',
+    'The driver opened the map and pointed to the coast.',
+    'Each clean turn brought the cars closer to the end.',
+    'The station clock stopped just as the last car rolled in.',
+    'A small side road led around the quiet town square.',
+    'The engine stayed cool during the long climb uphill.',
+    'Their first run ended early, but the next lap was fast.'
   ],
   hard: [
-    'The telemetry suggested a gradual loss of traction at the hairpin.',
-    'Despite the crosswind, the navigator maintained a steady correction.',
-    'At 04:30, the dispatcher requested confirmation from all three crews.',
-    'The prototype carried a redundant cooling system beneath its chassis.',
-    'A discrepancy in the timing data delayed the provisional standings.',
-    'The eastern checkpoint, temporarily offline, reopened after inspection.',
-    'Precise acceleration through the chicane demanded exceptional control.',
-    'The crew compared two routes before choosing the longer descent.',
-    'A flickering indicator warned of intermittent electrical interference.',
-    'The final calibration improved stability without sacrificing responsiveness.',
-    'When the visibility deteriorated, the marshal suspended qualifying.',
-    'The engineer recorded the differential settings for a later review.'
+    'The tires lost a bit of grip near the sharp bend.',
+    'Even in strong wind, the driver kept the car straight.',
+    'Early in the morning, the crew called all the cars back.',
+    'The race car had a spare fan hidden under the hood.',
+    'A delay in the lap timer pushed back the final score.',
+    'The east gate was closed briefly and opened after a check.',
+    'Smooth speed through the turn gave the driver a clear lead.',
+    'The team picked the flat road instead of the steep hill.',
+    'A blinking dash light warned of a weak rear brake lamp.',
+    'The new tune made the ride steady and quick off the line.',
+    'When heavy fog rolled in, the crew paused the next run.',
+    'The team saved the notes so they could race well later.'
   ]
 };
 function shuffled(items, random) {
@@ -52,8 +52,8 @@ function shuffled(items, random) {
   return copy;
 }
 export function makePassage({ difficulty = 'balanced', targetWords = 85, random = Math.random } = {}) {
-  const levels = difficulty === 'balanced' ? ['easy', 'medium', 'medium', 'hard']
-    : difficulty === 'solo' ? ['easy', 'medium', 'hard'] : [difficulty];
+  const levels = difficulty === 'balanced' ? ['easy', 'easy', 'medium']
+    : difficulty === 'solo' ? ['easy', 'easy', 'medium'] : [difficulty];
   if (!levels.every(level => SENTENCES[level])) throw new Error('Unknown difficulty');
   const pools = Object.fromEntries(Object.entries(SENTENCES).map(([key, list]) => [key, shuffled(list, random)]));
   const selected = [];

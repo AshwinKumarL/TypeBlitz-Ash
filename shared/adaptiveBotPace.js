@@ -3,7 +3,7 @@ export function adaptiveBotTarget({ pace, leaderProgress, botProgress, leadOffse
   pace = Math.max(0, pace || 0);
   const desiredLead = pace * (leadOffset * 0.7 + wave * 0.35);
   const gap = leaderProgress + desiredLead - botProgress;
-  const correction = Math.max(-pace * 0.35, Math.min(pace * 0.5, gap * 0.35));
+  const correction = Math.max(-pace * 0.45, Math.min(pace * 0.65, gap * 0.8));
   return Math.max(0, pace * skillMultiplier + correction);
 }
 
@@ -36,14 +36,17 @@ export function updateHumanTypingPace(racer, dt) {
   racer.secondsSinceTyping = index > (racer.lastPaceIndex || 0)
     ? 0 : (racer.secondsSinceTyping || 0) + dt;
   racer.lastPaceIndex = index;
-  if (racer.paceSampleSeconds >= 0.25) {
+  if (racer.paceSampleSeconds >= 0.20) {
     const sample = Math.max(0, Math.min(28, (index - (racer.paceSampleIndex || 0)) / racer.paceSampleSeconds));
-    const alpha = 1 - Math.exp(-racer.paceSampleSeconds / 0.55);
+    const alpha = 1 - Math.exp(-racer.paceSampleSeconds / 0.35);
     racer.typingPace = (racer.typingPace || 0) + alpha * (sample - (racer.typingPace || 0));
     racer.paceSampleIndex = index;
     racer.paceSampleSeconds = 0;
   }
   // Respond promptly to a player releasing the keyboard between samples.
-  if (racer.secondsSinceTyping > 0.25) racer.typingPace = (racer.typingPace || 0) * Math.exp(-dt / 0.3);
+  const idleLimit = Math.min(1.5, Math.max(0.35, 1.5 / Math.max(1, racer.typingPace || 1)));
+  if (racer.secondsSinceTyping > idleLimit * 0.6) {
+    racer.typingPace = (racer.typingPace || 0) * Math.exp(-dt / 0.20);
+  }
   if (racer.secondsSinceTyping > 1.5) racer.typingPace = 0;
 }

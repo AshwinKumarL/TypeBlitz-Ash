@@ -404,13 +404,7 @@ export class BotManager {
 
       // During the results screen, coast without advancing passage progress.
       if (!isRacing) bot.mesh.position.z += bot.speed * dt;
-      if (bot.isStumbling) {
-        // High frequency chassis wobble while recovering from missed shift
-        const wobbleX = Math.sin(raceTimeSec * 24) * 0.14;
-        bot.mesh.position.x = bot.laneX + wobbleX;
-      } else {
-        bot.mesh.position.x = bot.laneX; // strictly locked to its own highway lane
-      }
+      bot.mesh.position.x = bot.laneX;
       bot.mesh.position.y = 0;
 
       // Continuous exhaust & tire smoke trail for moving bots

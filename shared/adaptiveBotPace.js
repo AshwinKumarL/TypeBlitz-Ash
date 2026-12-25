@@ -118,3 +118,44 @@ export function updateHumanTypingPace(racer, dt) {
   }
   if (racer.secondsSinceTyping > 1.5) racer.typingPace = 0;
 }
+
+// Public Quick Match scores validated characters as distance over 60 seconds.
+export const QUICK_MATCH_SECONDS = 60;
+export const QUICK_METERS_PER_CHAR = 1250 / 360;
+export function quickMatchDistance(chars) {
+  return Math.max(0, Number(chars) || 0) * QUICK_METERS_PER_CHAR;
+}
+
+
+// Predict between snapshots and reconcile with bounded acceleration.
+export function stepRemoteMotion(state, dt) {
+  if (!Number.isFinite(dt) || dt <= 0) return;
+  state.snapshotAge = (state.snapshotAge || 0) + dt;
+  const age = state.snapshotAge;
+  const reportedSpeed = Math.max(0, state.targetSpeed || 0);
+  const predicted = state.targetZ + reportedSpeed * Math.min(age, 0.15);
+  const error = predicted - state.z;
+  const desiredSpeed = age > 0.5 ? 0 : Math.max(0, reportedSpeed + Math.max(-8, Math.min(8, error * 3)));
+  const speed = state.speed || 0;
+  state.speed = speed + Math.max(-8 * dt, Math.min(12 * dt, desiredSpeed - speed));
+  state.z += Math.max(0, state.speed) * dt;
+}
+
+
+// Bound both throttle acceleration and its rate of change.
+export function stepBotPace(state, target, dt) {
+  if (!Number.isFinite(dt) || dt <= 0) return state.typingRate || 0;
+  const rate = state.typingRate || 0;
+  const desiredAcceleration = Math.max(-3.5, Math.min(4, (target - rate) * 3));
+  const acceleration = state.typingAcceleration || 0;
+  const nextAcceleration = acceleration + Math.max(-10 * dt, Math.min(10 * dt, desiredAcceleration - acceleration));
+  const next = rate + nextAcceleration * dt;
+  if (next < 0) { state.typingAcceleration = 0; return 0; }
+  if ((target - rate) * (target - next) <= 0) {
+    state.typingAcceleration = 0;
+    return Math.max(0, target);
+  }
+  state.typingAcceleration = nextAcceleration;
+  return Math.max(0, next);
+}
+

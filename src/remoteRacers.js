@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { stepRemoteMotion } from '../shared/adaptiveBotPace.js';
+import { stepRemoteMotion } from '../shared/remoteMotion.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
 import { CAR_CATALOG, getCarMesh, isCarModelReady, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';

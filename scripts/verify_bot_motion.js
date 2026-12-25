@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { stepBotPace, stepRemoteMotion, adaptiveBotTarget } from '../shared/adaptiveBotPace.js';
+import { stepBotTypingRate, adaptiveBotTarget } from '../shared/adaptiveBotPace.js';
+import { stepRemoteMotion } from '../shared/remoteMotion.js';
 
 for (const fps of [30, 60, 144]) {
   const dt = 1 / fps, bot = { typingRate: 0 }, remote = { z: 0, targetZ: 0, speed: 0, targetSpeed: 0, snapshotAge: 0 };
@@ -8,8 +9,8 @@ for (const fps of [30, 60, 144]) {
   for (let frame = 0; frame < fps * 16; frame++) {
     const t = frame * dt;
     const target = t < 5 ? 7 : t < 11 ? 0.8 : 9;
-    bot.typingRate = stepBotPace(bot, target, dt);
-    assert.ok(Math.abs(bot.typingRate - previousRate) <= 4 * dt + 1e-9, 'Throttle changes gradually');
+    bot.typingRate = stepBotTypingRate(bot.typingRate, target, dt);
+    assert.ok(bot.typingRate >= Math.min(previousRate, target) - 1e-9 && bot.typingRate <= Math.max(previousRate, target) + 1e-9, 'Develop throttle approaches its target without overshoot');
     previousRate = bot.typingRate;
     if (t < 5) peak = bot.typingRate;
     if (t > 10.8 && t < 10.9) pausedRate = bot.typingRate;

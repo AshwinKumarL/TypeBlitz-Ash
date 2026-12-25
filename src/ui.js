@@ -42,7 +42,7 @@ function formatTime(seconds) {
 }
 
 export class UIController {
-  constructor() {
+  constructor({ carId = "race-car", paintHex = 0xdc2626 } = {}) {
     this.container = null;
 
     // HUD Elements
@@ -116,8 +116,8 @@ export class UIController {
 
     // Track / Map & Car Selection
     this.selectedMapId = 'alpine';
-    this.selectedCarId = 'race-car';
-    this.selectedPaintHex = 0xdc2626;
+    this.selectedCarId = carId;
+    this.selectedPaintHex = paintHex;
     this.mapButtons = [];
 
     this._init();

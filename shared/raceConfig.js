@@ -12,16 +12,7 @@ export const MATCH_SIZE = 4;
 export const QUEUE_WAIT_SECONDS = 8;
 export const TYPING_TEST_DURATIONS = [10, 30, 60, 120, 300];
 
-export const RANDOM_WORD_POOL = [
-  'car', 'fast', 'run', 'go', 'race', 'red', 'hot', 'win', 'top', 'blue',
-  'fly', 'road', 'key', 'gear', 'shift', 'gas', 'rev', 'fuel', 'dash', 'push',
-  'turn', 'lap', 'spin', 'track', 'tire', 'drift', 'apex', 'flow', 'line', 'move',
-  'cool', 'beat', 'lead', 'pace', 'ride', 'neon', 'gold', 'burn', 'jump', 'play',
-  'easy', 'good', 'open', 'wide', 'fine', 'best', 'quick', 'fire', 'spark', 'blaze',
-  'zoom', 'rush', 'boost', 'turbo', 'speed', 'drive', 'swift', 'clean', 'power', 'motor',
-  'grip', 'pass', 'high', 'flash', 'star', 'tap', 'roll', 'time', 'air', 'fan',
-  'bold', 'safe', 'rank', 'glow', 'beam', 'wind', 'lane', 'flag'
-];
+export const RANDOM_WORD_POOL = ['car','road','run','go','race','red','blue','sun','rain','tree','hill','snow','wind','light','gate','turn','lane','wheel','drive','fast','slow','safe','wide','open','flag','bridge','track','time','team','park','boat','lake','moon','night','day','warm','cold','hand','map'];
 
 export function generateRandomPassage(wordCount = 55) {
   const chosen = [];

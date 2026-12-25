@@ -37,7 +37,7 @@ try {
   const legacy = { ...checkpoint, version: 1, segment: 0, charIndex: 'At midnight, '.length };
   const upgraded = upgradeCheckpoint(legacy);
   assert.equal(upgraded.version, 2);
-  assert.equal(storySegment(0).text.slice(0, upgraded.charIndex), 'at midnight ');
+  assert.equal(upgraded.charIndex, 'at midnight '.length);
   assert.ok(validCheckpoint(upgraded));
   assert.equal(storySegment(100).text, storySegment(100).text);
   assert.ok(makePassage({ targetWords: 85 }).split(/\s+/).length >= 85);
@@ -55,8 +55,8 @@ try {
   store.sessions.get(session.id).started -= 61000;
   assert.equal(await store.finishRanked(userId, session.id, 'wrong'), null);
   assert.equal(session.text, rankedText());
-  assert.equal((await store.finishRanked(userId, session.id, 'at midnight')).wpm, 2.2);
-  assert.equal(await store.finishRanked(userId, session.id, 'at midnight'), null);
+  assert.equal((await store.finishRanked(userId, session.id, rankedText().slice(0, 11))).wpm, 2.2);
+  assert.equal(await store.finishRanked(userId, session.id, rankedText().slice(0, 11)), null);
   assert.equal((await store.leaderboard())[0].name, 'Alpha');
   console.log('PASS: story isolation, revision conflicts, checkpoints, passage selection, continuation and ranked validation');
 } finally {

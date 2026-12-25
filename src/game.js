@@ -1,3 +1,6 @@
+import { makeSoloPassage } from '../shared/passageLibrary.js';
+import { stepRouteMotion } from '../shared/vehicleMotion.js';
+import { chooseStartupCar } from '../shared/startupCar.js';
 import * as THREE from 'three';
 import { StoryClient, openStoryMenu, freshCheckpoint, storySegmentFor } from './storyClient.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -44,20 +47,15 @@ export class Game {
     this.localRacerId = null;
     this.latestStandings = null;
 
-    // Selected Player Car & Paint (restore saved or pick random)
-    const savedCarId = typeof localStorage !== 'undefined' ? localStorage.getItem('ttd_selected_car') : null;
-    const savedPaintRaw = typeof localStorage !== 'undefined' ? localStorage.getItem('ttd_selected_paint') : null;
-    const savedPaint = savedPaintRaw !== null ? Number(savedPaintRaw) : NaN;
-    const validSavedCar = CAR_CATALOG.find(c => c.id === savedCarId);
-    if (validSavedCar && Number.isFinite(savedPaint)) {
-      this.selectedCarId = validSavedCar.id;
-      this.selectedPaintHex = savedPaint;
-    } else {
-      const randomCar = CAR_CATALOG[Math.floor(Math.random() * CAR_CATALOG.length)] || CAR_CATALOG[0];
-      const randomPaint = PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)]?.hex ?? randomCar.defaultColor;
-      this.selectedCarId = randomCar.id;
-      this.selectedPaintHex = randomPaint;
-    }
+    // Randomize once per game load. Garage choices remain available during the session.
+    let previousStartupCar = null;
+    try {
+      previousStartupCar = localStorage.getItem('ttd_last_startup_car') || localStorage.getItem('ttd_selected_car');
+    } catch {}
+    const startupCar = chooseStartupCar(CAR_CATALOG, PAINT_PALETTE, previousStartupCar);
+    this.selectedCarId = startupCar.carId;
+    this.selectedPaintHex = startupCar.paintHex;
+    try { localStorage.setItem('ttd_last_startup_car', startupCar.carId); } catch {}
 
     // 1. Scene & Three.js Renderer
     this._initScene();
@@ -112,7 +110,7 @@ export class Game {
     this.wpmCalc = new WPMCalculator(3.5);
 
     // 9. Modern UI Controller + Hero 3D Car Turntable Showcase + Garage Showroom
-    this.ui = new UIController();
+    this.ui = new UIController({ carId: this.selectedCarId, paintHex: this.selectedPaintHex });
     const previewCanvas = this.ui.getPreviewCanvas();
     this.carPreview = previewCanvas ? new CarPreviewShowcase(previewCanvas, { staticView: true }) : null;
     if (this.carPreview) {
@@ -1100,7 +1098,8 @@ export class Game {
     this.chaseCamera.startIntro();
     this.ui.showRaceIntro(mapToUse);
 
-    this.typingEngine.reset();
+    this.typingEngine.reset(makeSoloPassage());
+    this.soloRouteMotion = {};
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
@@ -1160,12 +1159,13 @@ export class Game {
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const startMap = this._pickRandomMap();
+    const isSnowEndless = this.storyClient.storyId === 'whiteout';
+    const startMap = isSnowEndless ? (this.currentMapId = 'snowworld') : this._pickRandomMap();
     this.endlessStartMapIndex = Math.max(0, this.endlessMapOrder.indexOf(startMap));
     this.endlessLastZoneIndex = 0;
 
     this.world.setEndlessMode(true);
-    this.world.setMap(startMap);
+    if (!isSnowEndless) this.world.setMap(startMap);
     if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(startMap);
     this.ui.setSelectedMap(startMap);
 
@@ -1201,8 +1201,10 @@ export class Game {
     this.ui.setEndlessHUD(true);
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
-    if (this.storyClient.storyId === 'whiteout') {
-      void this.snowWorld.start('whiteout-express', (checkpoint.correctChars || 0) * 0.5);
+    if (isSnowEndless) {
+      void this.snowWorld.start('whiteout-express', (checkpoint.correctChars || 0) * 0.5).then(loaded => {
+        if (loaded === false) this._storyNotice('Snow World could not load. Return home and try again.');
+      });
     }
   }
 
@@ -1382,7 +1384,8 @@ export class Game {
     this.ui.showRaceIntro(mapToUse);
     this.speedEffects.reset();
 
-    this.typingEngine.reset();
+    this.typingEngine.reset(makeSoloPassage());
+    this.soloRouteMotion = {};
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
@@ -1504,7 +1507,7 @@ export class Game {
       accuracy,
       wordsTyped: progress.wordsTyped,
       totalWords: progress.totalWords,
-      distance: this.currentMapId === 'snowworld' && ['SOLO', 'ONLINE'].includes(this.mode)
+      distance: this.mode === 'SOLO' ? 1750 : this.currentMapId === 'snowworld' && this.mode === 'ONLINE'
         ? Math.min(1, progress.charIndex / (this.typingEngine.getCurrentSentence().length || 1)) * 1750 : distance,
       standings: this.mode === 'ONLINE' ? this.latestStandings : null,
       isTimedQuickMatch: this.mode === 'ONLINE' && this.timedQuickMatch,
@@ -1595,8 +1598,14 @@ export class Game {
       this.car.updateTargetSpeed(liveWpm, accuracy);
       this.car.step(dt);
 
+      if (this.mode === "SOLO") {
+        const progress = this.typingEngine.getCompletionRatio();
+        const z = stepRouteMotion(this.soloRouteMotion ??= {}, progress * FINISH_LINE_Z, dt, FINISH_LINE_Z);
+        this.car.position.z = z;
+        this.car.speed = this.soloRouteMotion.speed;
+      }
       const playerZ = this.car.position.z;
-      const speedKmh = this.car.getSpeedKmh();
+      const speedKmh = this.car.getSpeedKmh() * (this.mode === "SOLO" ? 1750 / FINISH_LINE_Z : 1);
 
       // 4. Update Opponents (Online Remote Racers vs Solo Bots; none in Endless Mode)
       let rank = 1;
@@ -1649,7 +1658,7 @@ export class Game {
       }
 
       // 6. Update Straight Road & Continuous Scenery (including Finish Line Arch)
-      if (this.snowWorld.active) this.snowWorld.update(playerZ);
+      if (this.mode === 'ENDLESS' && this.storyClient.storyId === 'whiteout') this.snowWorld.update(playerZ);
       else this.world.update(playerZ);
 
       // 7. Update Chase Camera with Dynamic FOV
@@ -1679,6 +1688,7 @@ export class Game {
         position: rank,
         distanceM: this.snowRace.active
           ? Math.min(1, progress.charIndex / (this.typingEngine.getCurrentSentence().length || 1)) * 1750
+          : this.mode === 'SOLO' ? playerZ * 1750 / FINISH_LINE_Z
           : this.mode === 'ONLINE' && this.timedQuickMatch ? quickMatchDistance(progress.charIndex) : playerZ,
         isEndless: this.mode === 'ENDLESS',
         isTimedQuickMatch: this.mode === 'ONLINE' && this.timedQuickMatch,

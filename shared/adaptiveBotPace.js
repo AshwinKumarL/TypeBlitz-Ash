@@ -121,7 +121,7 @@ export function updateHumanTypingPace(racer, dt) {
 
 // Public Quick Match scores validated characters as distance over 60 seconds.
 export const QUICK_MATCH_SECONDS = 60;
-export const QUICK_METERS_PER_CHAR = 1250 / 360;
+export const QUICK_METERS_PER_CHAR = 1750 / 300;
 export function quickMatchDistance(chars) {
   return Math.max(0, Number(chars) || 0) * QUICK_METERS_PER_CHAR;
 }

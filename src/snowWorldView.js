@@ -20,6 +20,11 @@ export class SnowWorldView {
   async start(seed, resumeDistance = 0) {
     this.stop();
     const generation = this.generation;
+    // Hide the legacy world immediately, including while Snow World loads.
+    for (const object of this.straightObjects) {
+      this.savedVisibility.set(object, object.visible);
+      object.visible = false;
+    }
     try {
       this.loading ??= FrostbornEndless.load(this.scene, {
         baseUrl: '/models/frostborn/endless', seed, atmosphere: false,
@@ -36,17 +41,15 @@ export class SnowWorldView {
       this.previousFog = this.scene.fog;
       FrostbornAlpine.prototype._addAtmosphere.call(world, world.manifest);
       for (const extra of world.extras) world.root.add(extra);
-      for (const object of this.straightObjects) {
-        this.savedVisibility.set(object, object.visible);
-        object.visible = false;
-      }
       this.active = true;
       world.root.visible = true;
       this.update(0);
+      return true;
     } catch (error) {
       if (generation === this.generation) {
-        this.stop();
         console.error('Snow World could not load', error);
+        // Keep legacy scenery hidden until leaving Snow World.
+        return false;
       }
     }
   }
@@ -71,12 +74,12 @@ export class SnowWorldView {
 
   stop() {
     this.generation++;
+    for (const [object, visible] of this.savedVisibility) object.visible = visible;
+    this.savedVisibility.clear();
     if (this.active) {
       this.active = false;
       this.world.root.visible = false;
       this.scene.fog = this.previousFog;
-      for (const [object, visible] of this.savedVisibility) object.visible = visible;
-      this.savedVisibility.clear();
       for (const extra of this.world.extras) {
         extra.removeFromParent();
         extra.geometry?.dispose();

@@ -1,3 +1,4 @@
+import { easyStorySegment } from './easyStories.js';
 import { normalizePassage } from './normalizePassage.js';
 // Version 2 uses lowercase, punctuation-free typing text.
 export const STORY_VERSION = 2;
@@ -59,7 +60,7 @@ function rawStorySegment(index) {
 }
 export function storySegment(index) {
   const segment = rawStorySegment(index);
-  return { ...segment, text: normalizePassage(segment.text) };
+  return easyStorySegment('meridian', index, normalizePassage(segment.text).length);
 }
 // Translate a saved version 1 character offset into the normalized text.
 export function upgradeCheckpoint(value) {

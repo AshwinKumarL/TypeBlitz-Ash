@@ -1,3 +1,4 @@
+import { easyStorySegment } from './easyStories.js';
 import { normalizePassage } from './normalizePassage.js';
 import { storySegment, validCheckpoint } from './meridianStory.js';
 
@@ -79,13 +80,14 @@ export function storySegmentFor(id, index) {
   if (!isStoryId(id) || !Number.isSafeInteger(index) || index < 0 || index > 1000000) throw new RangeError('Invalid story segment');
   if (id === 'meridian') return storySegment(index);
   const list = chapters[id];
-  if (index < list.length) return { title: list[index][0], text: normalizePassage(list[index][1]) };
+  if (index < list.length) return easyStorySegment(id, index, normalizePassage(list[index][1]).length);
   const n = index - list.length, route = routes[id], event = events[id];
-  return { title: 'Relay ' + (n + 1), text: normalizePassage(
+  const legacy = normalizePassage(
     'The next road led from ' + route[n % route.length] + ' toward ' + route[(n + 1) % route.length] +
     '. The drivers checked their supplies before crossing the open stretch. ' + event[n % event.length] +
     ' They sent the coordinates to the relay and followed the new bearing until another marker appeared.'
-  ) };
+  );
+  return easyStorySegment(id, index, legacy.length);
 }
 export function validStoryCheckpoint(id, value) {
   if (!isStoryId(id)) return false;

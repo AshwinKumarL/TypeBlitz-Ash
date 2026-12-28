@@ -1104,7 +1104,7 @@ export function buildHomeOverlay({
   });
   homeCarImage.onerror = () => {
     const activeCar = CAR_SUMMARY_LIST.find(c => c.id === selectedCarId) || CAR_SUMMARY_LIST[0];
-    const fallback = import.meta.env.BASE_URL + 'showroom-scenes/' + activeCar.id + '--cobalt.webp';
+    const fallback = import.meta.env.BASE_URL + 'showroom-scenes/' + activeCar.id + '--cobalt.webp?v=5';
     if (homeCarImage.getAttribute('src') !== fallback) {
       homeCarImage.src = fallback;
     } else {
@@ -1123,15 +1123,28 @@ export function buildHomeOverlay({
   heroSection.before(homeHero);
   modeIntro.remove();
   modeGrid.replaceChildren(...[
-    ['⚑', 'Quick Match', 'Jump into a competitive online race', onQuickMatch],
-    ['◎', 'Solo Practice', 'Sharpen your typing and racing skills', onPlaySolo],
-    ['∞', 'Endless', 'Keep racing and beat your best WPM', onPlayEndless],
-    ['♧', 'Room Match', 'Create a private room or join friends with a code', onRoomMatch]
-  ].map(([icon, title, description, action]) =>
+    ['01', '4P ONLINE', 'RANKED', 'QUICK MATCH', 'Race live opponents on rotating tracks', 'LIVE QUEUE · FAST MATCHMAKING', onQuickMatch],
+    ['02', 'AI FLEET', 'PRACTICE', 'SOLO PRACTICE', 'Sharpen your typing against the AI grid', 'GHOST CAR MODE · TYPING TRAINING', onPlaySolo],
+    ['03', 'ENDURANCE', 'HIGH SCORE', 'ENDLESS', 'Continuous passages with no finish line', 'NO LIMIT · SPEED RUN', onPlayEndless],
+    ['04', 'PRIVATE ROOM', 'CUSTOM', 'ROOM MATCH', 'Host a private grid or join by code', '2–4 PLAYERS · PRIVATE LOBBY', onRoomMatch]
+  ].map(([num, tagMain, tagSub, title, description, footer, action], idx) =>
     el('button', { className: 'tb-mode-tile', onclick: () => action?.() }, [
-      el('span', { className: 'tb-mode-icon', textContent: icon }),
-      el('strong', { textContent: title }), el('span', { className: 'tb-mode-description', textContent: description }),
-      el('span', { className: 'tb-mode-cta', ariaHidden: 'true' }, [document.createTextNode(title === 'Quick Match' ? 'FIND A MATCH' : title === 'Solo Practice' ? 'START PRACTICE' : title === 'Room Match' ? 'CREATE / JOIN' : 'GO ENDLESS'), el('span', { textContent: '→' })])
+      el('div', { className: 'tb-mode-art', ariaHidden: 'true' }, [
+        el('div', { className: `tb-mode-art-img tb-mode-art-${idx + 1}` }),
+      ]),
+      el('div', { className: 'tb-mode-left' }, [
+        el('div', { className: 'tb-mode-top' }, [
+          el('span', { className: 'tb-mode-checkers', ariaHidden: 'true' }),
+          el('span', { className: 'tb-mode-num', textContent: num }),
+        ]),
+        el('div', { className: 'tb-mode-tags' }, [
+          el('span', { className: 'tb-mode-tag-main', textContent: tagMain }),
+          el('span', { className: 'tb-mode-tag-sub', textContent: tagSub }),
+        ]),
+        el('strong', { textContent: title }),
+        el('span', { className: 'tb-mode-description', textContent: description }),
+        el('div', { className: 'tb-mode-footer', textContent: footer }),
+      ]),
     ])
   ));
   // 3. Player Progress & Recent Races Section (Real Data Only)
@@ -1218,7 +1231,7 @@ export function buildHomeOverlay({
       sum + (((hex >> shift) & 255) - ((activeHex >> shift) & 255)) ** 2, 0);
     const paint = PAINT_PALETTE.find(p => p.hex === activeHex) ||
       PAINT_PALETTE.reduce((best, p) => distance(p.hex) < distance(best.hex) ? p : best);
-    const imageUrl = import.meta.env.BASE_URL + 'showroom-scenes/' + activeCar.id + '--' + paint.name.toLowerCase() + '.webp';
+    const imageUrl = import.meta.env.BASE_URL + 'showroom-scenes/' + activeCar.id + '--' + paint.name.toLowerCase() + '.webp?v=5';
     homeCarImage.alt = activeCar.name + ' in ' + paint.name;
     if (homeCarImage.getAttribute('src') !== imageUrl) {
       homeCarImage.classList.remove('is-unavailable');

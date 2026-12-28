@@ -428,182 +428,523 @@ export function buildCarSelectorUI(initialCarId, initialPaintHex, onSelectCar) {
  * Builds the Quick Match Lobby overlay (no bot labels anywhere).
  */
 export function buildLobbyOverlay({ onCancel, onRetry, onStartPrivate }) {
+  if (typeof document !== 'undefined' && !document.getElementById('lobby-anim-styles')) {
+    const styleEl = document.createElement('style');
+    styleEl.id = 'lobby-anim-styles';
+    styleEl.textContent = `
+      @keyframes lobbyCountdownTick {
+        0% { transform: skewX(-10deg) scale(1.24); }
+        100% { transform: skewX(-10deg) scale(1); }
+      }
+      @keyframes lobbyPulseSquare {
+        0%, 100% { opacity: 0.45; transform: scale(0.85); }
+        50% { opacity: 1; transform: scale(1.1); }
+      }
+      .lobby-tick-pop {
+        animation: lobbyCountdownTick 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .lobby-radar-dot {
+        width: 10px;
+        height: 10px;
+        background: #ff5a1f;
+        display: inline-block;
+        animation: lobbyPulseSquare 1.0s steps(2, end) infinite;
+      }
+    `;
+    document.head.appendChild(styleEl);
+  }
+
+  const MAP_NAMES = {
+    alpine: 'ALPINE VALLEY',
+    forest: 'REDWOOD FOREST',
+    nightcity: 'NIGHT CITY',
+    snowworld: 'WHITEOUT',
+  };
+
   const overlay = el('div', {
     id: 'lobby-overlay',
     style: {
       position: 'absolute',
       inset: '0',
-      background: 'radial-gradient(ellipse at center, rgba(15, 23, 42, 0.82) 0%, rgba(2, 6, 23, 0.96) 100%)',
-      backdropFilter: 'blur(12px)',
+      background: 'transparent',
       display: 'none',
       flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
+      justifyContent: 'space-between',
       pointerEvents: 'auto',
-      gap: '20px',
       zIndex: '115',
     },
   });
 
+  // 1. Full-width Top Broadcast Banner
+  const topBanner = el('div', {
+    style: {
+      width: '100%',
+      boxSizing: 'border-box',
+      background: '#0b0f17',
+      borderBottom: '3px solid #ff5a1f',
+      padding: '12px 28px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '20px',
+      flexWrap: 'wrap',
+    },
+  });
+
+  const bannerLeft = el('div', {
+    style: { display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' },
+  });
+
   const title = el('h2', {
-    textContent: 'QUICK MATCH LOBBY',
-    style: { fontSize: '32px', fontWeight: '900', letterSpacing: '4px', margin: '0', color: 'var(--ink)' },
+    textContent: 'QUICK MATCH',
+    style: {
+      margin: '0',
+      padding: '6px 16px',
+      background: '#ff5a1f',
+      color: '#0b0f17',
+      fontFamily: FONT_ORBITRON,
+      fontSize: '18px',
+      fontWeight: '900',
+      fontStyle: 'italic',
+      letterSpacing: '2px',
+      textTransform: 'uppercase',
+      transform: 'skewX(-10deg)',
+      boxShadow: '4px 4px 0 #000000',
+    },
   });
 
-  const timerText = el('div', {
-    textContent: 'Connecting to matchmaking server...',
-    style: { fontSize: '15px', fontFamily: FONT_MONO, color: CYAN, fontWeight: '700' },
-  });
-
-  const errorBanner = el('div', {
+  const mapBadge = el('div', {
     style: {
       display: 'none',
-      padding: '10px 16px',
-      borderRadius: '10px',
-      background: 'rgba(239, 68, 68, 0.16)',
-      border: '1px solid rgba(239, 68, 68, 0.5)',
-      color: '#fca5a5',
+      padding: '6px 14px',
+      background: '#111827',
+      border: '3px solid #334155',
+      borderLeft: '6px solid #facc15',
+      fontSize: '12px',
       fontFamily: FONT_MONO,
-      fontSize: '13px',
-      textAlign: 'center',
-      maxWidth: '460px',
+      letterSpacing: '1.5px',
+      color: '#f8fafc',
+      fontWeight: '700',
+      textTransform: 'uppercase',
+      boxShadow: '4px 4px 0 #000000',
     },
   });
 
-  const slotsGrid = el('div', {
+  bannerLeft.appendChild(title);
+  bannerLeft.appendChild(mapBadge);
+
+  const timerWrap = el('div', {
     style: {
-      width: '92%',
-      maxWidth: '560px',
-      display: 'grid',
-      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-      gap: '12px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '16px',
     },
   });
+
+  const timerRow = el('div', {
+    style: { display: 'flex', alignItems: 'center', gap: '10px' },
+  });
+  const radarDot = el('span', { className: 'lobby-radar-dot' });
+  const timerLabel = el('span', {
+    textContent: 'CONNECTING TO SERVER',
+    style: {
+      fontSize: '12px',
+      fontFamily: FONT_MONO,
+      color: '#cbd5e1',
+      fontWeight: '700',
+      letterSpacing: '1.5px',
+      textTransform: 'uppercase',
+    },
+  });
+  const timerCount = el('span', {
+    textContent: '',
+    style: {
+      display: 'none',
+      padding: '4px 12px',
+      background: '#111827',
+      border: '3px solid #facc15',
+      fontSize: '20px',
+      fontFamily: FONT_MONO,
+      color: '#facc15',
+      fontWeight: '900',
+      letterSpacing: '1px',
+      transform: 'skewX(-10deg)',
+      boxShadow: '3px 3px 0 #000000',
+    },
+  });
+  timerRow.appendChild(radarDot);
+  timerRow.appendChild(timerLabel);
+  timerRow.appendChild(timerCount);
+
+  const progressTrack = el('div', {
+    style: {
+      display: 'none',
+      width: '160px',
+      height: '12px',
+      background: '#111827',
+      border: '2px solid #334155',
+      transform: 'skewX(-10deg)',
+      overflow: 'hidden',
+    },
+  });
+  const progressFill = el('div', {
+    style: {
+      width: '100%',
+      height: '100%',
+      background: '#ff5a1f',
+      transition: 'width 0.9s linear, background-color 0.2s ease',
+    },
+  });
+  progressTrack.appendChild(progressFill);
+  timerWrap.appendChild(timerRow);
+  timerWrap.appendChild(progressTrack);
+
+  topBanner.appendChild(bannerLeft);
+  topBanner.appendChild(timerWrap);
+
+  // 2. Left-Aligned Vertical Roster (keeps 3D car & road unobstructed on the right)
+  const midStage = el('div', {
+    style: {
+      flex: '1',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'flex-start',
+      padding: '16px 28px',
+      pointerEvents: 'none',
+    },
+  });
+
+  const rosterPanel = el('div', {
+    style: {
+      width: '340px',
+      maxWidth: '92vw',
+      background: '#0b0f17',
+      border: '3px solid #334155',
+      borderLeft: '6px solid #ff5a1f',
+      boxShadow: '6px 6px 0 #000000',
+      pointerEvents: 'auto',
+      display: 'flex',
+      flexDirection: 'column',
+    },
+  });
+
+  const rosterHeader = el('div', {
+    style: {
+      padding: '10px 14px',
+      background: '#111827',
+      borderBottom: '3px solid #334155',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      fontFamily: FONT_MONO,
+      fontSize: '11px',
+      fontWeight: '700',
+      letterSpacing: '1.5px',
+      color: '#f8fafc',
+      textTransform: 'uppercase',
+    },
+  });
+  rosterHeader.appendChild(el('span', { textContent: 'STARTING GRID // P1–P4' }));
+  rosterHeader.appendChild(el('span', { textContent: 'LIVE TELEMETRY', style: { color: '#ff5a1f' } }));
+  rosterPanel.appendChild(rosterHeader);
 
   const slotEls = [];
   for (let i = 0; i < 4; i++) {
     const slot = el('div', {
       style: {
-        background: 'rgba(30, 41, 59, 0.78)',
-        border: '1px solid rgba(255,255,255,0.12)',
-        borderRadius: '12px',
-        padding: '14px 16px',
+        background: '#0b0f17',
+        borderBottom: i < 3 ? '1px solid #1e293b' : 'none',
+        borderLeft: '6px solid #334155',
+        padding: '11px 14px',
         display: 'flex',
-        flexDirection: 'column',
-        gap: '4px',
+        alignItems: 'center',
+        gap: '12px',
       },
     });
-    const nameEl = el('div', { textContent: 'Connecting...', style: { fontSize: '14px', fontWeight: '700', color: 'var(--muted)' } });
-    const carEl = el('div', { textContent: 'Open Lane', style: { fontSize: '11px', fontFamily: FONT_MONO, color: 'var(--muted)' } });
-    slot.appendChild(nameEl);
-    slot.appendChild(carEl);
-    slotsGrid.appendChild(slot);
-    slotEls.push({ slot, nameEl, carEl });
+    const posBadge = el('div', {
+      textContent: `P${i + 1}`,
+      style: {
+        minWidth: '34px',
+        padding: '4px 6px',
+        background: '#1e293b',
+        color: '#f8fafc',
+        fontFamily: FONT_MONO,
+        fontSize: '12px',
+        fontWeight: '900',
+        textAlign: 'center',
+        transform: 'skewX(-10deg)',
+      },
+    });
+    const infoCol = el('div', {
+      style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '0', flex: '1' },
+    });
+    const nameEl = el('div', {
+      textContent: 'CONNECTING...',
+      style: {
+        fontSize: '13px',
+        fontWeight: '800',
+        color: '#94a3b8',
+        textTransform: 'uppercase',
+        letterSpacing: '0.5px',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+      },
+    });
+    const carEl = el('div', {
+      textContent: 'OPEN LANE',
+      style: {
+        fontSize: '11px',
+        fontFamily: FONT_MONO,
+        color: '#64748b',
+        textTransform: 'uppercase',
+      },
+    });
+    infoCol.appendChild(nameEl);
+    infoCol.appendChild(carEl);
+    slot.appendChild(posBadge);
+    slot.appendChild(infoCol);
+    rosterPanel.appendChild(slot);
+    slotEls.push({ slot, posBadge, nameEl, carEl });
   }
 
-  const btnRow = el('div', { style: { display: 'flex', gap: '12px' } });
+  midStage.appendChild(rosterPanel);
+
+  // 3. Bottom-Anchored Status Bar
+  const bottomBar = el('div', {
+    style: {
+      width: '100%',
+      boxSizing: 'border-box',
+      background: '#0b0f17',
+      borderTop: '3px solid #334155',
+      padding: '12px 28px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '16px',
+      flexWrap: 'wrap',
+    },
+  });
+
+  const bottomLeft = el('div', {
+    style: { display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' },
+  });
+
+  const roomCodeText = el('div', {
+    style: {
+      display: 'none',
+      padding: '6px 12px',
+      background: '#111827',
+      border: '3px solid #38bdf8',
+      fontFamily: FONT_MONO,
+      fontSize: '14px',
+      fontWeight: '900',
+      color: '#f8fafc',
+      letterSpacing: '1.5px',
+      userSelect: 'text',
+      boxShadow: '3px 3px 0 #000000',
+    },
+  });
+
+  const errorBanner = el('div', {
+    style: {
+      display: 'none',
+      padding: '6px 14px',
+      background: '#450a0a',
+      border: '3px solid #ef4444',
+      color: '#fecaca',
+      fontFamily: FONT_MONO,
+      fontSize: '12px',
+      fontWeight: '700',
+      textTransform: 'uppercase',
+    },
+  });
+
+  const statusHint = el('div', {
+    textContent: 'LIVE TRACK PREVIEW // AUTO-DISPATCH AT 0:00',
+    style: {
+      fontFamily: FONT_MONO,
+      fontSize: '11px',
+      color: '#94a3b8',
+      letterSpacing: '1.2px',
+      textTransform: 'uppercase',
+    },
+  });
+
+  bottomLeft.appendChild(roomCodeText);
+  bottomLeft.appendChild(errorBanner);
+  bottomLeft.appendChild(statusHint);
+
+  const btnRow = el('div', { style: { display: 'flex', gap: '12px', alignItems: 'center' } });
   const retryBtn = el('button', {
     textContent: 'RETRY',
     style: {
       display: 'none',
-      padding: '12px 28px',
-      borderRadius: '10px',
-      border: 'none',
-      background: 'linear-gradient(135deg, var(--blue), #0284c7)',
-      color: '#020617',
+      padding: '10px 22px',
+      border: '3px solid #facc15',
+      background: '#facc15',
+      color: '#0b0f17',
       fontFamily: FONT_ORBITRON,
-      fontSize: '14px',
+      fontSize: '13px',
       fontWeight: '900',
+      letterSpacing: '1px',
       cursor: 'pointer',
+      boxShadow: '4px 4px 0 #000000',
     },
     onclick: () => onRetry && onRetry(),
+  });
+  const startPrivateBtn = el('button', {
+    textContent: 'START RACE',
+    style: {
+      display: 'none',
+      padding: '10px 22px',
+      border: '3px solid #10b981',
+      background: '#10b981',
+      color: '#0b0f17',
+      fontFamily: FONT_ORBITRON,
+      fontSize: '13px',
+      fontWeight: '900',
+      letterSpacing: '1px',
+      cursor: 'pointer',
+      boxShadow: '4px 4px 0 #000000',
+    },
+    onclick: () => onStartPrivate?.(),
   });
   const cancelBtn = el('button', {
     textContent: 'CANCEL',
     style: {
-      padding: '12px 24px',
-      borderRadius: '10px',
-      border: '1px solid rgba(255,255,255,0.2)',
-      background: 'rgba(255,255,255,0.08)',
-      color: 'var(--ink)',
+      padding: '10px 22px',
+      border: '3px solid #475569',
+      background: '#1e293b',
+      color: '#f8fafc',
       fontFamily: FONT_ORBITRON,
-      fontSize: '14px',
-      fontWeight: '700',
+      fontSize: '13px',
+      fontWeight: '800',
+      letterSpacing: '1px',
       cursor: 'pointer',
+      boxShadow: '4px 4px 0 #000000',
     },
     onclick: () => onCancel && onCancel(),
-  });
-  const roomCodeText = el('div', { style: { display: 'none', fontFamily: FONT_MONO, fontSize: '18px', color: 'var(--ink)', userSelect: 'text' } });
-  const startPrivateBtn = el('button', {
-    textContent: 'START RACE',
-    style: { display: 'none', padding: '12px 24px', borderRadius: '10px', border: '1px solid var(--blue)', background: '#17394a', color: 'var(--ink)', cursor: 'pointer', fontFamily: FONT_ORBITRON },
-    onclick: () => onStartPrivate?.(),
   });
   btnRow.appendChild(startPrivateBtn);
   btnRow.appendChild(retryBtn);
   btnRow.appendChild(cancelBtn);
 
-  overlay.appendChild(title);
-  overlay.appendChild(roomCodeText);
-  overlay.appendChild(timerText);
-  overlay.appendChild(errorBanner);
-  overlay.appendChild(slotsGrid);
-  overlay.appendChild(btnRow);
+  bottomBar.appendChild(bottomLeft);
+  bottomBar.appendChild(btnRow);
+
+  overlay.appendChild(topBanner);
+  overlay.appendChild(midStage);
+  overlay.appendChild(bottomBar);
+
+  let lastCountdown = null;
 
   return {
     el: overlay,
     setConnecting: () => {
-      title.textContent = 'QUICK MATCH LOBBY';
+      lastCountdown = null;
+      title.textContent = 'QUICK MATCH';
+      mapBadge.style.display = 'none';
       roomCodeText.style.display = 'none';
       startPrivateBtn.style.display = 'none';
       errorBanner.style.display = 'none';
+      statusHint.style.display = 'block';
       retryBtn.style.display = 'none';
-      timerText.style.color = CYAN;
-      timerText.textContent = 'Connecting to matchmaking server...';
+      radarDot.style.display = 'inline-block';
+      timerLabel.style.color = '#cbd5e1';
+      timerLabel.textContent = 'CONNECTING TO SERVER';
+      timerCount.style.display = 'none';
+      progressTrack.style.display = 'none';
       slotEls.forEach(s => {
-        s.slot.style.borderColor = 'rgba(255,255,255,0.12)';
-        s.nameEl.textContent = 'Waiting for server...';
-        s.nameEl.style.color = 'var(--muted)';
-        s.carEl.textContent = 'Open Lane';
-        s.carEl.style.color = 'var(--muted)';
+        s.slot.style.borderLeftColor = '#334155';
+        s.posBadge.style.background = '#1e293b';
+        s.posBadge.style.color = '#f8fafc';
+        s.nameEl.textContent = 'WAITING FOR SERVER...';
+        s.nameEl.style.color = '#94a3b8';
+        s.carEl.textContent = 'OPEN LANE';
+        s.carEl.style.color = '#64748b';
       });
     },
     setError: (msg) => {
+      lastCountdown = null;
       startPrivateBtn.style.display = 'none';
       retryBtn.style.display = 'inline-block';
-      timerText.style.color = 'var(--danger)';
-      timerText.textContent = 'Connection Issue';
-      errorBanner.textContent = msg || 'Unable to join Quick Match queue. Please retry.';
+      radarDot.style.display = 'none';
+      timerLabel.style.color = '#ef4444';
+      timerLabel.textContent = 'CONNECTION ISSUE';
+      timerCount.style.display = 'none';
+      progressTrack.style.display = 'none';
+      statusHint.style.display = 'none';
+      errorBanner.textContent = msg || 'UNABLE TO JOIN QUEUE. PLEASE RETRY.';
       errorBanner.style.display = 'block';
     },
-    update: ({ countdown, racers = [], privateCode, isHost, canStart }) => {
+    update: ({ countdown, racers = [], privateCode, isHost, canStart, mapId }) => {
       errorBanner.style.display = 'none';
       retryBtn.style.display = 'none';
-      timerText.style.color = CYAN;
-      title.textContent = privateCode ? 'ROOM MATCH' : 'QUICK MATCH LOBBY';
+      statusHint.style.display = 'block';
+      timerLabel.style.color = '#cbd5e1';
+      title.textContent = privateCode ? 'ROOM MATCH' : 'QUICK MATCH';
+      if (mapId && MAP_NAMES[mapId]) {
+        mapBadge.style.display = 'inline-block';
+        mapBadge.textContent = `NEXT TRACK // ${MAP_NAMES[mapId]}`;
+      } else {
+        mapBadge.style.display = 'none';
+      }
       roomCodeText.style.display = privateCode ? 'block' : 'none';
-      roomCodeText.textContent = privateCode ? 'ROOM CODE  ' + privateCode : '';
+      roomCodeText.textContent = privateCode ? 'CODE: ' + privateCode : '';
       startPrivateBtn.style.display = privateCode && isHost ? 'inline-block' : 'none';
       startPrivateBtn.disabled = !canStart;
       startPrivateBtn.style.opacity = canStart ? '1' : '.5';
-      timerText.textContent = privateCode
-        ? (isHost ? 'Share the code with friends. Start when everyone is ready.' : 'Waiting for the host to start.')
-        : `Finding racers... 0:0${Math.max(0, countdown)}`;
+
+      if (privateCode) {
+        lastCountdown = null;
+        radarDot.style.display = 'inline-block';
+        timerCount.style.display = 'none';
+        progressTrack.style.display = 'none';
+        timerLabel.textContent = isHost
+          ? 'SHARE CODE · START WHEN READY'
+          : 'WAITING FOR HOST TO START';
+        statusHint.textContent = 'PRIVATE ROOM // MANUAL GRID LAUNCH';
+      } else {
+        const secs = Math.max(0, Number(countdown) || 0);
+        radarDot.style.display = 'inline-block';
+        timerLabel.textContent = 'GRID DISPATCH';
+        timerCount.style.display = 'inline-block';
+        timerCount.textContent = `0:0${secs}`;
+        const urgent = secs <= 3;
+        timerCount.style.color = urgent ? '#facc15' : '#f8fafc';
+        timerCount.style.borderColor = urgent ? '#ff5a1f' : '#334155';
+        if (secs !== lastCountdown) {
+          lastCountdown = secs;
+          timerCount.classList.remove('lobby-tick-pop');
+          void timerCount.offsetWidth;
+          timerCount.classList.add('lobby-tick-pop');
+        }
+        progressTrack.style.display = 'block';
+        const pct = Math.max(0, Math.min(100, (secs / 8) * 100));
+        progressFill.style.width = `${pct}%`;
+        progressFill.style.background = urgent ? '#facc15' : '#ff5a1f';
+        statusHint.textContent = 'LIVE TRACK PREVIEW // AUTO-DISPATCH AT 0:00';
+      }
       for (let i = 0; i < 4; i++) {
         const r = racers[i];
         const s = slotEls[i];
         if (r) {
-          s.slot.style.borderColor = 'rgba(16, 185, 129, 0.6)';
+          s.slot.style.borderLeftColor = '#10b981';
+          s.posBadge.style.background = '#10b981';
+          s.posBadge.style.color = '#0b0f17';
           s.nameEl.textContent = r.name;
-          s.nameEl.style.color = 'var(--ink)';
-          s.carEl.textContent = `${r.carName || 'Race Car'} • READY`;
-          s.carEl.style.color = EMERALD;
+          s.nameEl.style.color = '#f8fafc';
+          s.carEl.textContent = `${r.carName || 'RACE CAR'} · READY`;
+          s.carEl.style.color = '#10b981';
         } else {
-          s.slot.style.borderColor = 'rgba(255,255,255,0.12)';
-          s.nameEl.textContent = privateCode ? 'Open slot' : 'Searching...';
-          s.nameEl.style.color = 'var(--muted)';
-          s.carEl.textContent = 'Open Lane';
-          s.carEl.style.color = 'var(--muted)';
+          s.slot.style.borderLeftColor = '#334155';
+          s.posBadge.style.background = '#1e293b';
+          s.posBadge.style.color = '#f8fafc';
+          s.nameEl.textContent = privateCode ? 'OPEN SLOT' : 'SEARCHING...';
+          s.nameEl.style.color = '#94a3b8';
+          s.carEl.textContent = 'OPEN LANE';
+          s.carEl.style.color = '#64748b';
         }
       }
     },

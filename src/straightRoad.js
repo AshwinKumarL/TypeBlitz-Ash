@@ -237,15 +237,15 @@ export const MAP_PRESETS = {
     fogFar: 780,
     hemiSky: 0x7cb8ff,
     hemiGround: 0x3b2c22,
-    hemiIntensity: 1.05,
+    hemiIntensity: 0.68,
     sunColor: 0xc2daff,
-    sunIntensity: 1.65,
+    sunIntensity: 0.92,
     rimColor: 0xfcd34d,
-    rimIntensity: 1.05,
+    rimIntensity: 0.42,
     groundColor: 0x0b1120,
     asphaltColor: 0x19202e,
-    asphaltRoughness: 0.30,
-    asphaltMetalness: 0.36,
+    asphaltRoughness: 0.44,
+    asphaltMetalness: 0.28,
     whiteLineColor: 0xf8fafc,
     edgeLineColor: 0xfacc15,
     shoulderColor: 0x202736,
@@ -1097,9 +1097,9 @@ export class StraightWorld {
   _applyNightCityLightIntensity() {
     if (!this.cityLightRig) return;
     const active = this.currentMapId === 'nightcity';
-    if (this.cityLightLeft) this.cityLightLeft.intensity = active ? 34.0 : 0.0;
-    if (this.cityLightRight) this.cityLightRight.intensity = active ? 30.0 : 0.0;
-    if (this.cityLightAhead) this.cityLightAhead.intensity = active ? 24.0 : 0.0;
+    if (this.cityLightLeft) this.cityLightLeft.intensity = active ? 10.0 : 0.0;
+    if (this.cityLightRight) this.cityLightRight.intensity = active ? 9.0 : 0.0;
+    if (this.cityLightAhead) this.cityLightAhead.intensity = active ? 7.5 : 0.0;
   }
 
   _applyLighting() {
@@ -2986,6 +2986,13 @@ export class StraightWorld {
     }
   }
 
+  setFinishLineZ(z = FINISH_LINE_Z) {
+    this.finishLineZ = z;
+    if (this.finishLineGroup) {
+      this.finishLineGroup.position.z = z - FINISH_LINE_Z;
+    }
+  }
+
   _addFinishCheckpointElements(gantry, { bannerY = 6.9, showPillars = true } = {}) {
     // 1. Crisp 3-row Black & White Checkered Ground Finish Line (y = 0.038 > road 0.02 & lines 0.032!)
     const checkMatWhite = new THREE.MeshBasicMaterial({
@@ -3461,6 +3468,7 @@ export class StraightWorld {
     }
     this.ground.position.set(0, 0, 0);
     this.backgroundGroup.position.set(0, 0, 0);
+    this.setFinishLineZ(FINISH_LINE_Z);
 
     if (this.lightningGroup) this.lightningGroup.visible = false;
     if (this.lightningBolt) this.lightningBolt.visible = false;

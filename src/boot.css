@@ -8,69 +8,21 @@
   align-items: center;
   justify-content: center;
   padding: clamp(20px, 4vh, 48px) clamp(16px, 4vw, 40px);
-  background: #050c18;
-  color: #f3f8ff;
+  background: #14171c;
+  color: #f4f4f5;
   opacity: 1;
-  transition: opacity .45s ease;
+  transition: opacity .35s ease;
   isolation: isolate;
 }
 
-.boot-art {
+/* Subtle matte noise grain overlay (no gradients, no glow) */
+.boot-noise {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  overflow: hidden;
-  background:
-    radial-gradient(ellipse 68% 48% at 50% 42%, rgba(56, 189, 248, 0.16) 0%, rgba(14, 41, 75, 0.45) 38%, transparent 72%),
-    radial-gradient(ellipse 50% 24% at 50% 56%, rgba(251, 146, 60, 0.08) 0%, transparent 70%),
-    linear-gradient(180deg, #040914 0%, #071326 52%, #040914 100%);
-}
-
-/* 3D perspective speed-tunnel floor grid (electric cyan, zero green) */
-.boot-grid {
-  position: absolute;
-  left: -35%;
-  right: -35%;
-  top: 48%;
-  height: 95%;
-  transform-origin: 50% 0%;
-  transform: perspective(460px) rotateX(68deg);
-  background-image:
-    linear-gradient(90deg, rgba(56, 189, 248, 0.18) 1px, transparent 1px),
-    linear-gradient(180deg, rgba(56, 189, 248, 0.22) 1px, transparent 1px);
-  background-size: 64px 56px;
-  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.85) 28%, rgba(0, 0, 0, 0.35) 85%, transparent 100%);
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.85) 28%, rgba(0, 0, 0, 0.35) 85%, transparent 100%);
-  animation: boot-grid-rush 1.4s linear infinite;
-}
-
-/* Subtle horizontal telemetry scanline sweep */
-.boot-scan {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 0%, rgba(56, 189, 248, 0.06) 49%, rgba(125, 211, 252, 0.16) 50%, rgba(56, 189, 248, 0.04) 51%, transparent 100%);
-  background-size: 100% 220%;
-  animation: boot-scan-sweep 3.2s ease-in-out infinite;
-}
-
-.boot-vignette {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, transparent 28%, rgba(3, 7, 18, 0.82) 86%);
-}
-
-/* Chamfered HUD corner reticles */
-.boot-hud-frame {
-  position: absolute;
-  inset: clamp(12px, 2.2vw, 26px);
-  pointer-events: none;
-  border: 1px solid rgba(56, 189, 248, 0.12);
-  clip-path: polygon(
-    18px 0, calc(100% - 18px) 0, 100% 18px,
-    100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%,
-    0 calc(100% - 18px), 0 18px
-  );
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
 }
 
 .boot-stage {
@@ -80,140 +32,104 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(12px, 2vh, 22px);
-  margin-bottom: clamp(44px, 8vh, 88px);
+  gap: clamp(12px, 2vh, 20px);
+  margin-bottom: 28px;
   text-align: center;
-}
-
-/* Sequential pit-lane ignition telemetry lights */
-.boot-lights {
-  display: flex;
-  align-items: center;
-  gap: clamp(8px, 1.2vw, 14px);
-  padding: 7px 16px;
-  background: rgba(11, 20, 40, 0.78);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-}
-
-.boot-lights i {
-  display: block;
-  width: clamp(18px, 2.6vw, 28px);
-  height: 6px;
-  background: rgba(148, 176, 204, 0.2);
-  clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
-  animation: boot-light-ignite .45s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.boot-lights i:nth-child(1) { animation-delay: .15s; }
-.boot-lights i:nth-child(2) { animation-delay: .42s; }
-.boot-lights i:nth-child(3) { animation-delay: .69s; }
-.boot-lights i:nth-child(4) { animation-delay: .96s; }
-.boot-lights i:nth-child(5) {
-  animation-name: boot-light-amber;
-  animation-delay: 1.25s;
 }
 
 .boot-emblem {
   position: relative;
-  width: clamp(88px, 13vw, 180px);
+  width: clamp(82px, 12vw, 156px);
   aspect-ratio: 6 / 5;
   background: url('./assets/typeblitz-mark.svg') center / contain no-repeat;
-  filter: drop-shadow(0 0 24px rgba(56, 189, 248, 0.48));
-  animation: boot-emblem-in .7s cubic-bezier(0.16, 1, 0.3, 1) .08s both;
+  animation: boot-emblem-in .55s cubic-bezier(0.16, 1, 0.3, 1) .05s both;
 }
 
 .boot-heading {
   display: grid;
   justify-items: center;
-  gap: clamp(8px, 1.2vh, 14px);
+  gap: clamp(8px, 1.2vh, 12px);
   text-align: center;
 }
 
 .boot-kicker,
-.boot-heading p,
-.boot-footer {
-  font: 700 clamp(10px, 1vw, 13px)/1.4 var(--font-nav, 'Manrope', sans-serif);
-  letter-spacing: .2em;
+.boot-heading p {
+  font: 700 clamp(10px, 1vw, 12px)/1.4 var(--font-nav, 'Manrope', sans-serif);
+  letter-spacing: .22em;
 }
 
 .boot-kicker {
-  color: #38bdf8;
-  text-shadow: 0 0 14px rgba(56, 189, 248, 0.38);
-  animation: boot-slide-up .55s cubic-bezier(0.16, 1, 0.3, 1) .18s both;
+  color: #facc15;
+  animation: boot-slide-up .45s cubic-bezier(0.16, 1, 0.3, 1) .14s both;
 }
 
 .boot-wordmark {
   display: block;
-  animation: boot-wordmark-in .65s cubic-bezier(0.16, 1, 0.3, 1) .28s both;
+  animation: boot-wordmark-in .55s cubic-bezier(0.16, 1, 0.3, 1) .2s both;
 }
 
 .boot-wordmark img {
   display: block;
-  width: clamp(210px, 32vw, 470px);
+  width: clamp(210px, 30vw, 440px);
   height: auto;
-  filter: drop-shadow(0 0 26px rgba(56, 189, 248, 0.28));
 }
 
 .boot-heading p {
-  color: #b7cde4;
+  color: #a1a1aa;
   letter-spacing: .16em;
-  animation: boot-slide-up .55s cubic-bezier(0.16, 1, 0.3, 1) .38s both;
+  animation: boot-slide-up .45s cubic-bezier(0.16, 1, 0.3, 1) .28s both;
 }
 
+/* Flush bottom-docked progress bar + monospaced percentage counter */
 .boot-footer {
   position: absolute;
-  bottom: clamp(22px, 5.5vh, 52px);
-  inset-inline: 0;
-  margin-inline: auto;
-  width: min(560px, 86vw);
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 1;
-  color: #d5e7f8;
-  text-align: center;
-  animation: boot-slide-up .55s cubic-bezier(0.16, 1, 0.3, 1) .44s both;
-}
-
-.boot-telemetry-row {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.boot-status-row {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  font-size: clamp(10px, .95vw, 12px);
-  color: #cfe3f7;
+  padding: 0 clamp(16px, 3vw, 32px) 10px;
 }
 
-.boot-telemetry-tag {
-  color: #fb923c;
+.boot-footer small {
   font-family: var(--font-mono, monospace);
-  letter-spacing: .14em;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #a1a1aa;
 }
 
-/* Chamfered cyan-to-amber telemetry progress bar */
+.boot-pct {
+  font-family: var(--font-mono, monospace);
+  font-size: clamp(16px, 2vw, 22px);
+  font-weight: 800;
+  letter-spacing: .06em;
+  color: #facc15;
+}
+
 .boot-progress {
-  position: relative;
-  height: 8px;
-  margin: 10px 0 10px;
-  padding: 2px;
-  background: rgba(11, 20, 40, 0.9);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  width: 100%;
+  height: 14px;
+  background: #232730;
+  border-top: 3px solid #2e3440;
   overflow: hidden;
 }
 
 .boot-progress i {
   display: block;
+  width: 100%;
   height: 100%;
-  background: linear-gradient(90deg, #0284c7 0%, #38bdf8 55%, #fb923c 100%);
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
+  background: #facc15;
   transform-origin: left;
   animation: boot-progress 3.3s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.boot-footer small {
-  display: block;
-  letter-spacing: .08em;
-  color: #96b0cc;
-  font-size: clamp(10px, .9vw, 12px);
 }
 
 #boot-screen.boot-complete {
@@ -222,23 +138,18 @@
 }
 
 #boot-retry {
-  margin-top: 14px;
-  color: #f3f8ff;
-  background: #0b182e;
+  align-self: center;
+  margin-bottom: 16px;
+  color: #14171c;
+  background: #facc15;
   padding: 9px 20px;
-  border: 1px solid #38bdf8;
+  border: 3px solid #000000;
+  box-shadow: 4px 4px 0 #000000;
   font-family: var(--font-display, sans-serif);
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: .12em;
   text-transform: uppercase;
   cursor: pointer;
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-  transition: background .2s ease, box-shadow .2s ease;
-}
-
-#boot-retry:hover {
-  background: #12294a;
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
 }
 
 /* Shared app utility classes preserved */
@@ -248,39 +159,18 @@
   background: url('./assets/typeblitz-mark.svg') center / contain no-repeat;
 }
 
-@keyframes boot-grid-rush {
-  from { background-position: 0 0, 0 0; }
-  to { background-position: 0 0, 0 56px; }
-}
-
-@keyframes boot-scan-sweep {
-  0% { background-position: 0 -100%; opacity: .35; }
-  50% { opacity: .85; }
-  100% { background-position: 0 200%; opacity: .35; }
-}
-
-@keyframes boot-light-ignite {
-  from { background: rgba(148, 176, 204, 0.2); box-shadow: none; }
-  to { background: #38bdf8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.85); }
-}
-
-@keyframes boot-light-amber {
-  from { background: rgba(148, 176, 204, 0.2); box-shadow: none; }
-  to { background: #fb923c; box-shadow: 0 0 12px rgba(251, 146, 60, 0.9); }
-}
-
 @keyframes boot-emblem-in {
-  from { opacity: 0; transform: translateY(14px) scale(.86); }
+  from { opacity: 0; transform: translateY(10px) scale(.92); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes boot-wordmark-in {
-  from { opacity: 0; transform: translateX(-16px) skewX(-6deg); }
-  to { opacity: 1; transform: translateX(0) skewX(0); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes boot-slide-up {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -290,31 +180,22 @@
 }
 
 @media (max-width: 520px) {
-  .boot-telemetry-row { font-size: 9px; letter-spacing: .12em; }
   .boot-heading p { font-size: 10px; letter-spacing: .12em; }
 }
 
 @media (max-height: 520px) {
-  .boot-stage { gap: 8px; margin-bottom: 58px; }
-  .boot-emblem { width: 74px; }
+  .boot-stage { gap: 8px; margin-bottom: 20px; }
+  .boot-emblem { width: 68px; }
   .boot-wordmark img { width: 190px; }
-  .boot-footer { bottom: 14px; }
-  .boot-progress { margin: 6px 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .boot-grid,
-  .boot-scan,
-  .boot-lights i,
   .boot-emblem,
   .boot-kicker,
   .boot-wordmark,
   .boot-heading p,
-  .boot-footer,
   .boot-progress i {
     animation: none !important;
   }
-  .boot-lights i { background: #38bdf8; }
-  .boot-lights i:nth-child(5) { background: #fb923c; }
   #boot-screen { transition: none; }
 }

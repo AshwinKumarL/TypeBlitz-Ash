@@ -44,7 +44,7 @@ export class RoomManager {
   }
 
   _raceTimeLimit(room) {
-    return room.privateCode || room.mapId === 'snowworld' ? this.raceTimeoutSec : Math.min(QUICK_MATCH_TIMEOUT_SEC, this.raceTimeoutSec);
+    return this.raceTimeoutSec;
   }
 
   _nextQueuedMap() {
@@ -157,10 +157,8 @@ export class RoomManager {
         raceId: crypto.randomUUID(),
         status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
         mapId: this.mapQueue[this.mapQueueIndex % this.mapQueue.length],
-        passage: roomAction === 'create'
-          ? makePassage({ difficulty: 'easy', targetWords: 85 })
-          : makeQuickMatchTimeTrialPassage(),
-        timedQuickMatch: roomAction !== 'create',
+        passage: makePassage({ difficulty: 'easy', targetWords: 85 }),
+        timedQuickMatch: false,
         racers: [],
         queueRemaining: this.queueWaitSeconds,
         currentCountdown: 3,

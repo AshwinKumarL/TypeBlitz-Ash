@@ -501,12 +501,12 @@ export class Game {
       const renderPass = new RenderPass(this.scene, this.camera);
       this.composer.addPass(renderPass);
 
-      // Light selective bloom: threshold at 0.85 so only bright emissive windows/lamps glow
+      // Light selective bloom: threshold at 1.35 so only bright emissive windows/lamps/flames glow
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
-        0.36,  // light glow strength
-        0.28,  // radius
-        1.05   // selective threshold
+        0.22,  // subtle glow strength
+        0.22,  // radius
+        1.35   // selective threshold so car paint never blows out
       );
       this.composer.addPass(bloomPass);
 
@@ -766,6 +766,12 @@ export class Game {
 
     this.network.onQueueUpdate = (msg) => {
       this.state = 'LOBBY';
+      if (msg.mapId && msg.mapId !== this.currentMapId) {
+        this.currentMapId = msg.mapId;
+        this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
+        if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
+        this.ui.setSelectedMap(this.currentMapId);
+      }
       this.ui.hideConnectionNotice();
       this.ui.hideGarage();
     this.ui.hideMenu();
@@ -799,8 +805,8 @@ export class Game {
 
       this.currentMapId = msg.mapId || 'alpine';
       this.snowRaceSeed = msg.worldSeed;
-      // Online races finish at the end of the shared passage.
-      this.world.setEndlessMode(true);
+      // Online races finish at the finish line when the shared passage is completed.
+      this.world.setEndlessMode(Boolean(msg.timedQuickMatch));
       this.ui.setEndlessHUD(false);
       this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
       if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
@@ -811,6 +817,9 @@ export class Game {
       const laneX = LANE_CENTERS[msg.yourLaneIndex] ?? 0;
       this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
       this.car.reset(laneX);
+      this.dynamicFinishZ = FINISH_LINE_Z;
+    this.finishLineLocked = false;
+      this.finishLineLocked = false;
       this.world.reset();
       this.chaseCamera.snap();
       this.chaseCamera.startIntro();
@@ -1111,7 +1120,8 @@ export class Game {
     this.ui.showRaceIntro(mapToUse);
 
     this.typingEngine.reset(makeSoloPassage());
-    this.soloRouteMotion = {};
+    this.dynamicFinishZ = FINISH_LINE_Z;
+    this.finishLineLocked = false;
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
@@ -1396,7 +1406,8 @@ export class Game {
     this.speedEffects.reset();
 
     this.typingEngine.reset(makeSoloPassage());
-    this.soloRouteMotion = {};
+    this.dynamicFinishZ = FINISH_LINE_Z;
+    this.finishLineLocked = false;
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
@@ -1609,14 +1620,8 @@ export class Game {
       this.car.updateTargetSpeed(liveWpm, accuracy);
       this.car.step(dt);
 
-      if (this.mode === "SOLO") {
-        const progress = this.typingEngine.getCompletionRatio();
-        const z = stepRouteMotion(this.soloRouteMotion ??= {}, progress * FINISH_LINE_Z, dt, FINISH_LINE_Z);
-        this.car.position.z = z;
-        this.car.speed = this.soloRouteMotion.speed;
-      }
       const playerZ = this.car.position.z;
-      const speedKmh = this.car.getSpeedKmh() * (this.mode === "SOLO" ? 1750 / FINISH_LINE_Z : 1);
+      const speedKmh = this.car.getSpeedKmh();
 
       // 4. Update Opponents (Online Remote Racers vs Solo Bots; none in Endless Mode)
       let rank = 1;
@@ -1646,6 +1651,41 @@ export class Game {
         updateHumanTypingPace(this.soloPace, dt);
         this.botManager.update(dt, this.elapsedTimeSec, true, playerZ, this.car.speed, liveWpm, this.speedEffects, this.soloPace, this.typingEngine.getCurrentSentence().length);
         rank = this.botManager.getLiveRank(playerZ, this.typingEngine.getCharIndex());
+      }
+
+      // Dynamically place the finish checkpoint from the leading car, then lock
+      // it in place once the first car reaches 80% so everyone crosses one fixed arch.
+      if ((this.mode === 'SOLO' || (this.mode === 'ONLINE' && !this.timedQuickMatch)) && !this.finishLineLocked) {
+        let leadZ = playerZ;
+        let leadProgress = this.typingEngine.getCompletionRatio();
+        const passageLen = this.typingEngine.getCurrentSentence().length || 1;
+        if (this.mode === 'SOLO') {
+          for (const bot of this.botManager.getBots()) {
+            const botZ = bot.mesh?.position?.z || 0;
+            const botProg = Math.min(1, (bot.typedProgress || 0) / passageLen);
+            if (botZ > leadZ) leadZ = botZ;
+            if (botProg > leadProgress) leadProgress = botProg;
+          }
+        } else {
+          for (const r of this.remoteRacers.getAllRacers()) {
+            const rZ = r.mesh?.position?.z || 0;
+            const rProg = Math.min(1, (r.z || 0) / FINISH_LINE_Z);
+            if (rZ > leadZ) leadZ = rZ;
+            if (rProg > leadProgress) leadProgress = rProg;
+          }
+        }
+        if (leadProgress > 0.05) {
+          const estMetersPerProgress = Math.max(900, Math.min(2600, leadZ / leadProgress));
+          const targetFinishZ = leadZ + (1 - leadProgress) * estMetersPerProgress;
+          this.dynamicFinishZ ??= Math.max(FINISH_LINE_Z, targetFinishZ);
+          if (leadProgress >= 0.80) {
+            this.finishLineLocked = true;
+            this.dynamicFinishZ = Math.max(leadZ + 120, targetFinishZ);
+          } else {
+            this.dynamicFinishZ += (targetFinishZ - this.dynamicFinishZ) * (1 - Math.exp(-3.5 * dt));
+          }
+          this.world.setFinishLineZ(this.dynamicFinishZ);
+        }
       }
 
       // 5. Endless Mode: Smoothly blend into next biome every 400m

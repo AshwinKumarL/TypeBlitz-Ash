@@ -12,7 +12,7 @@ export function adaptiveBotTarget({
   basePace = DEFAULT_BOT_BASE_CPS,
 }) {
   const humanPace = Math.max(0, pace || 0);
-  const clampedSkill = Math.max(0.75, Math.min(0.98, skillMultiplier));
+  const clampedSkill = Math.max(0.75, Math.min(1.05, skillMultiplier));
   const floorCruise = Math.max(0, basePace || DEFAULT_BOT_BASE_CPS) * (0.9 + clampedSkill * 0.1);
   // Active players (>= ~30 WPM): bots closely shadow the driver and ease slightly
   // on the final stretch so the driver wins exciting close races.
@@ -40,8 +40,8 @@ export function adaptiveBotTarget({
 
   let correction = 0;
   if (!isPlayerStruggling) {
-    // Keep bots close behind / door-to-door with the player using smooth tanh saturation
-    const desiredLead = effectivePace * (Math.min(0.2, leadOffset * 0.5) - 0.45 + wave * 0.55);
+    // Keep bots racing around the player with distinct per-bot lead offsets and wave timings
+    const desiredLead = effectivePace * (leadOffset * 0.65 + wave * 0.85);
     const gap = leaderProgress + desiredLead - botProgress;
     const gapScale = Math.max(6, effectivePace * 1.8);
     const normGap = gap / gapScale;

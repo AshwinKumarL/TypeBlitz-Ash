@@ -315,7 +315,7 @@ export function buildGarageOverlay({
       sum + (((color >> shift) & 255) - ((hex >> shift) & 255)) ** 2, 0);
     return PAINT_PALETTE.reduce((best, p) => distance(p.hex) < distance(best.hex) ? p : best);
   };
-  const sceneUrl = (id, paint) => import.meta.env.BASE_URL + 'showroom-scenes/' + id + '--' + paint.name.toLowerCase() + '.webp';
+  const sceneUrl = (id, paint) => import.meta.env.BASE_URL + 'showroom-scenes/' + id + '--' + paint.name.toLowerCase() + '.webp?v=5';
   // Pick each tile's finish once when the garage opens.
   const tilePaints = new Map(CAR_SUMMARY_LIST.map(car => [
     car.id, PAINT_PALETTE[Math.floor(Math.random() * PAINT_PALETTE.length)]

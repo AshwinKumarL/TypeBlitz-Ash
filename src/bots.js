@@ -301,7 +301,7 @@ export class BotManager {
         if (bot.flameGroup) bot.flameGroup.visible = false;
       } else if (isRacing) {
         // Dynamic micro-wave for organic engine throttle variations
-        const wave = Math.sin(raceTimeSec * bot.variationFreq + bot.variationPhase) * bot.variationAmp;
+        const wave = Math.sin(raceTimeSec * (bot.variationFreq || 0.85) + (bot.variationPhase || 0)) * (bot.variationAmp || 1.4);
 
         // 1. Bot Mistake / Stumble Logic (Simulated missed shifts & errors under pressure)
         if (bot.isStumbling) {
@@ -378,34 +378,66 @@ export class BotManager {
           }
         }
 
-        // Follow this player's validated passage progress in character units.
-        bot.typedProgress ??= 0;
-        bot.typingRate ??= 0;
-        const primaryWave = Math.sin(raceTimeSec * bot.variationFreq + bot.variationPhase);
-        const secondaryWave = 0.35 * Math.sin(raceTimeSec * (bot.variationFreq * 2.13) + bot.variationPhase * 1.7);
-        const waveUnit = Math.max(-1, Math.min(1, primaryWave * 0.75 + secondaryWave));
-        let target = adaptiveBotTarget({
-          pace: playerPace?.typingPace || 0,
-          leaderProgress: playerPace?.charIndex || 0,
-          botProgress: bot.typedProgress,
-          leadOffset: bot.leadOffset,
-          wave: waveUnit,
-          skillMultiplier: bot.skillMultiplier ??= THREE.MathUtils.randFloat(0.84, 0.96),
-          passageLength,
-        });
-        if (bot.isStumbling) target *= 0.68;
-        if (bot.isBoosting && !bot.isStumbling) target *= 1.18;
-        target = Math.min(28, target);
-        bot.typingRate = stepBotTypingRate(bot.typingRate, target, dt);
+        // 3. Target Speed Calculation with Strict Fair Speed Floor (world-space racing)
+        // Each bot keeps its own baseSpeed, minFloorSpeed, leadOffset, and wave timing.
+        const baseSpeed = bot.baseSpeed ?? 13.5;
+        const minFloor = bot.minFloorSpeed ?? 10.5;
+        const accel = bot.acceleration ?? 9.0;
+
+        if (playerSpeed > 1.0) {
+          const gapZ = bot.mesh.position.z - playerZ;
+          const targetGap = (bot.leadOffset || 0) + wave;
+          const errorZ = gapZ - targetGap;
+
+          let adaptiveSpeed = playerSpeed;
+
+          if (errorZ > 0) {
+            const brakingFactor = THREE.MathUtils.clamp(errorZ * 1.5, 0, playerSpeed * 0.35);
+            adaptiveSpeed = Math.max(minFloor, playerSpeed - brakingFactor);
+          } else {
+            const catchupFactor = THREE.MathUtils.clamp(-errorZ * 2.0, 0, 10.0);
+            adaptiveSpeed = Math.max(minFloor, playerSpeed + catchupFactor);
+          }
+
+          const inFinishStretch = playerZ > FINISH_LINE_Z - 160;
+          if (inFinishStretch) {
+            if (playerWpm > 35 || playerSpeed > 18.0) {
+              adaptiveSpeed = Math.max(minFloor, adaptiveSpeed * 0.84);
+            } else {
+              adaptiveSpeed = Math.max(baseSpeed, adaptiveSpeed);
+            }
+          }
+
+          bot.targetSpeed = adaptiveSpeed;
+        } else {
+          // Player has stopped typing or is idling: bots race forward at baseSpeed!
+          bot.targetSpeed = baseSpeed;
+        }
+
+        if (bot.isStumbling) {
+          bot.targetSpeed = Math.max(minFloor * 0.70, bot.targetSpeed * 0.72);
+        }
+
+        if (bot.isBoosting && !bot.isStumbling) {
+          const inFinishStretch = playerZ > FINISH_LINE_Z - 160 && (playerWpm > 35 || playerSpeed > 18.0);
+          bot.targetSpeed += inFinishStretch ? 2.0 : 6.5;
+        }
+
+        bot.speed ??= 0;
+        if (bot.speed < bot.targetSpeed) {
+          bot.speed = Math.min(bot.targetSpeed, bot.speed + accel * dt);
+        } else if (bot.speed > bot.targetSpeed) {
+          bot.speed = Math.max(bot.targetSpeed, bot.speed - 8.0 * dt);
+        }
+
         if (passageLength > 0) {
-          bot.typedProgress = Math.min(passageLength, bot.typedProgress + bot.typingRate * dt);
-          bot.mesh.position.z = racePositionForProgress(bot.typedProgress, passageLength, FINISH_LINE_Z);
-          bot.speed = bot.typingRate * FINISH_LINE_Z / passageLength;
-        } else bot.speed = 0;
+          bot.typingRate = (bot.speed * passageLength) / FINISH_LINE_Z;
+          bot.typedProgress = Math.min(passageLength, (bot.typedProgress || 0) + bot.typingRate * dt);
+        }
       }
 
-      // During the results screen, coast without advancing passage progress.
-      if (!isRacing) bot.mesh.position.z += bot.speed * dt;
+      // Move forward along the assigned lane (+Z)
+      bot.mesh.position.z += bot.speed * dt;
       bot.mesh.position.x = bot.laneX;
       bot.mesh.position.y = 0;
 

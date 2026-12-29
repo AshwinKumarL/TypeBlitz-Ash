@@ -258,7 +258,7 @@ async function run() {
     const matchFound = await waitForMsg(cheater.messages, 'MATCH_FOUND');
     assert.strictEqual(matchFound.mapId, 'snowworld', 'Match 4 uses Snow World');
     assert(typeof matchFound.worldSeed === 'string' && matchFound.worldSeed.length > 0, 'Snow World supplies a shared seed');
-    assert.strictEqual(matchFound.timedQuickMatch, false, 'Snow World finishes when the passage is complete');
+    assert.strictEqual(matchFound.timedQuickMatch, true, 'Public Snow World matches use the timed trial');
     const origToken = matchFound.yourReconnectToken;
     const ownedRacer = srv.roomManager.rooms.get(matchFound.roomId).racers.find(r => r.id === matchFound.yourId);
     assert.strictEqual(ownedRacer.userId, account.user.id, 'WebSocket identity comes from the validated token');
@@ -375,7 +375,8 @@ async function run() {
 
     // Wait for the configured short test deadline to complete the timed match.
     const timeoutEnd = await waitForMsg(reconnected.messages, 'MATCH_END', 'timeout MATCH_END', 5000);
-    assert.strictEqual(timeoutEnd.reason, 'timeout', 'Finite Snow World race times out if the passage is not completed');
+    assert.strictEqual(timeoutEnd.reason, 'completed', 'Timed Quick Match completes at the deadline');
+    assert.strictEqual(timeoutEnd.timedQuickMatch, true);
     assert.strictEqual(timeoutEnd.standings.length, 4, 'Standings include all 4 racers');
     const updatedRaceStats = await waitForMsg(reconnected.messages, 'RACE_STATS_UPDATED', 'race stats update');
     assert.strictEqual(updatedRaceStats.stats.races, 1, 'Authenticated multiplayer finish updates career races once');
@@ -397,6 +398,7 @@ async function run() {
 
     console.log('ALL RELIABILITY & MATCHMAKING TESTS PASSED!');
   } finally {
+    srv?.wss.clients.forEach(client => client.terminate());
     if (srv) await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
     for (const key of authEnvKeys) {

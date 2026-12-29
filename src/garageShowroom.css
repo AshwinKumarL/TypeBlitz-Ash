@@ -243,3 +243,11 @@
     gap: 4px !important;
   }
 }
+
+/* Keep the vehicle clear of the paint controls in tall tablet windows. */
+@media (min-width: 851px) and (max-aspect-ratio: 3/2) {
+  #garage-overlay .ttd-scene-preview {
+    object-fit: contain;
+    object-position: center;
+  }
+}

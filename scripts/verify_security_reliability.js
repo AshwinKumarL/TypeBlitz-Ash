@@ -276,6 +276,7 @@ async function run() {
 
     console.log('ALL SECURITY & RELIABILITY TESTS PASSED!');
   } finally {
+    srv?.wss.clients.forEach(client => client.terminate());
     await srv?.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
     for (const [k, v] of Object.entries(originalEnv)) {

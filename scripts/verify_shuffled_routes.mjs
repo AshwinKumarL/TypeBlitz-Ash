@@ -5,16 +5,18 @@ import { ShuffledMeridian } from '../src/meridianEndless.js';
 import { planRace } from '../src/frostbornRacePlan.js';
 
 const read = async (base, name) => JSON.parse(await readFile(new URL(name, base), 'utf8'));
-for (const theme of ['frostborn', 'meridian', 'ember', 'neon']) {
+for (const theme of ['frostborn', 'meridian', 'ember', 'neon', 'forest']) {
   const base = new URL(`../public/models/${theme}/endless/`, import.meta.url);
   const manifest = await read(base, 'manifest.json');
   const metas = await Promise.all(manifest.sections.map(s => read(base, s.json)));
   const prototype = theme === 'frostborn' ? FrostbornEndless.prototype : ShuffledMeridian.prototype;
   const world = Object.create(prototype);
   Object.assign(world, { manifest, path: [], defs: metas.map(meta => ({ meta, progress: new Map() })) });
+  const starts = new Set();
   for (let seed = 0; seed < 50; seed++) {
     world.reset(seed);
     world._planTo(12000);
+    starts.add(world.path[0].def.meta.id);
     for (let i = 1; i < world.path.length; i++)
       assert.notEqual(world.path[i-1].def.meta.type, world.path[i].def.meta.type, theme);
     const order = world.path.map(e => e.def.meta.id);
@@ -22,6 +24,7 @@ for (const theme of ['frostborn', 'meridian', 'ember', 'neon']) {
     world._planTo(12000);
     assert.deepEqual(world.path.map(e => e.def.meta.id), order);
   }
+  assert.ok(starts.size > 1, `${theme} should vary its first section`);
   if (theme === 'frostborn') {
     const race = new URL('../public/models/frostborn/race/', import.meta.url);
     const [start, finish, connector] = await Promise.all(

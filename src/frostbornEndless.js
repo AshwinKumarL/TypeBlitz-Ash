@@ -156,7 +156,6 @@ export class FrostbornEndless {
   /** The road always advances toward world +Z, so it can never run into itself. */
   _choose() {
     const head = this._head;
-    if (head.index === 0) return this.defs.find((d) => d.meta.id === 'straight_flat');
     const legal = this.defs.filter((d) =>
       Math.abs(head.yawDeg + d.meta.exit.yawDeg) <= this.manifest.maxHeadingDeg
       && this._progressOk(d, head.yawDeg));

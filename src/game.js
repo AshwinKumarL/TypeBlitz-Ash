@@ -720,7 +720,8 @@ export class Game {
       this.ui.updateProfileBadge(clean, null);
       this._refreshHomeProgress();
       this.ui.hideAuth();
-      this.ui.showMenu();
+      if (this.state === 'MENU') this.ui.showMenu();
+      else this.ui.hideMenu();
     };
     this.ui.onRegister = async (payload) => {
       const res = await this.network.register(payload);
@@ -732,7 +733,8 @@ export class Game {
         this.ui.updateProfileBadge(res.user.name, res.user);
         this._refreshHomeProgress();
         this.ui.hideAuth();
-        this.ui.showMenu();
+        if (this.state === 'MENU') this.ui.showMenu();
+        else this.ui.hideMenu();
       }
       return res;
     };
@@ -743,7 +745,8 @@ export class Game {
         this.ui.updateProfileBadge(res.user.name, res.user);
         this._refreshHomeProgress();
         this.ui.hideAuth();
-        this.ui.showMenu();
+        if (this.state === 'MENU') this.ui.showMenu();
+        else this.ui.hideMenu();
       }
       return res;
     };
@@ -1215,7 +1218,11 @@ export class Game {
     }
     this.speedEffects.reset();
 
-    this.storyCheckpoint = { ...checkpoint };
+    const legacySeed = story === 'whiteout' ? 'whiteout-express'
+      : story === 'meridian' ? 'the-meridian-run' : story;
+    const hasProgress = Boolean(checkpoint.segment || checkpoint.charIndex || checkpoint.correctChars);
+    this.storyCheckpoint = { ...checkpoint, routeSeed: checkpoint.routeSeed
+      || (hasProgress ? legacySeed : (globalThis.crypto?.randomUUID?.() || String(Date.now()))) };
     this.elapsedTimeSec = checkpoint.elapsedMs / 1000;
     this.typingEngine.reset(storySegmentFor(this.storyClient.storyId, checkpoint.segment).text);
     this.typingEngine.charIndex = checkpoint.charIndex;
@@ -1238,7 +1245,7 @@ export class Game {
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
     if (streamed) {
-      const seed = story === 'whiteout' ? 'whiteout-express' : story === 'meridian' ? 'the-meridian-run' : story;
+      const seed = this.storyCheckpoint.routeSeed;
       void streamed.start(seed, (checkpoint.correctChars || 0) * 0.5).then(loaded => {
         if (loaded === false) {
           this.endlessWorld = null;

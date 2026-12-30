@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { StraightWorld, FINISH_LINE_Z } from './straightRoad.js';
 import { SnowWorldView } from './snowWorldView.js';
+import { MeridianEndless, ShuffledMeridian } from './meridianEndless.js';
 import { SnowRaceView } from './snowRaceView.js';
 import { updateHumanTypingPace, racePositionForProgress, quickMatchDistance } from '../shared/adaptiveBotPace.js';
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
@@ -71,6 +72,11 @@ export class Game {
     this.world = new StraightWorld(this.scene, this.currentMapId);
     const straightObjects = this.scene.children.filter(object => !beforeWorld.has(object));
     this.snowWorld = new SnowWorldView(this.scene, straightObjects);
+    this.meridianWorld = new SnowWorldView(this.scene, straightObjects, MeridianEndless, '/models/meridian/endless');
+    this.storyWorlds = {
+      ember: new SnowWorldView(this.scene, straightObjects, ShuffledMeridian, '/models/ember/endless'),
+      neon: new SnowWorldView(this.scene, straightObjects, ShuffledMeridian, '/models/neon/endless')
+    };
     this.snowRace = new SnowRaceView(this.scene, straightObjects);
 
     // 3. Player Car (Overhauled Aerodynamic Low-Poly GT Supercar with Dual Exhausts)
@@ -1108,6 +1114,7 @@ export class Game {
     this.sessionStartTime = performance.now();
 
     const mapToUse = this._pickRandomMap(true);
+    this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now());
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
     this.setupRandomRaceFleet();
@@ -1152,6 +1159,8 @@ export class Game {
     this.storyNoticeTimer = setTimeout(() => notice.remove(), 7000);
   }
   openStoryMenu() {
+    // Start loading the coastal road while the player reads the story cards.
+    void this.meridianWorld.preload('the-meridian-run').catch(() => {});
     openStoryMenu(this.storyClient, (checkpoint, client) => {
       this.storyClient = client;
       this.startEndlessGame(checkpoint);
@@ -1166,6 +1175,8 @@ export class Game {
   }
   startEndlessGame(checkpoint = freshCheckpoint()) {
     this.snowWorld.stop();
+    this.meridianWorld.stop();
+    Object.values(this.storyWorlds).forEach(world => world.stop());
     this.mode = 'ENDLESS';
     this.raceLogged = false;
     this.remoteRacers.clear();
@@ -1181,13 +1192,16 @@ export class Game {
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const isSnowEndless = this.storyClient.storyId === 'whiteout';
-    const startMap = isSnowEndless ? (this.currentMapId = 'snowworld') : this._pickRandomMap();
+    const story = this.storyClient.storyId;
+    const streamed = story === 'whiteout' ? this.snowWorld : story === 'meridian' ? this.meridianWorld : this.storyWorlds[story];
+    this.endlessWorld = streamed;
+    const startMap = streamed ? (story === 'whiteout' ? 'snowworld' : story) : this._pickRandomMap();
+    this.currentMapId = startMap;
     this.endlessStartMapIndex = Math.max(0, this.endlessMapOrder.indexOf(startMap));
     this.endlessLastZoneIndex = 0;
 
     this.world.setEndlessMode(true);
-    if (!isSnowEndless) this.world.setMap(startMap);
+    if (!streamed) this.world.setMap(startMap);
     if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(startMap);
     this.ui.setSelectedMap(startMap);
 
@@ -1223,9 +1237,15 @@ export class Game {
     this.ui.setEndlessHUD(true);
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
-    if (isSnowEndless) {
-      void this.snowWorld.start('whiteout-express', (checkpoint.correctChars || 0) * 0.5).then(loaded => {
-        if (loaded === false) this._storyNotice('Snow World could not load. Return home and try again.');
+    if (streamed) {
+      const seed = story === 'whiteout' ? 'whiteout-express' : story === 'meridian' ? 'the-meridian-run' : story;
+      void streamed.start(seed, (checkpoint.correctChars || 0) * 0.5).then(loaded => {
+        if (loaded === false) {
+          this.endlessWorld = null;
+          this.world.setMap('alpine');
+          this.currentMapId = 'alpine';
+          this._storyNotice('The story route could not load. Using Alpine Pass for this session.');
+        }
       });
     }
   }
@@ -1391,6 +1411,7 @@ export class Game {
     this.sessionStartTime = performance.now();
 
     const mapToUse = this._pickRandomMap(true);
+    this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now());
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
     this.setupRandomRaceFleet();
@@ -1547,11 +1568,14 @@ export class Game {
     const dt = Math.min(rawDt, 0.05);
     const now = performance.now();
     this.snowRace.restoreRacers();
-    const snowRaceWanted = this.currentMapId === 'snowworld' && ['SOLO', 'ONLINE'].includes(this.mode)
-      && ['COUNTDOWN', 'PLAYING', 'PAUSED', 'FINISHED'].includes(this.state) && this.snowRaceSeed;
-    if (snowRaceWanted) this.snowRace.ensure(this.snowRaceSeed);
+    const snowRaceWanted = ['SOLO', 'ONLINE'].includes(this.mode)
+      && ['COUNTDOWN', 'PLAYING', 'PAUSED', 'FINISHED'].includes(this.state);
+    if (snowRaceWanted) this.snowRace.ensure(this.snowRaceSeed || this.currentMapId, this.currentMapId);
     else if (this.snowRace.key) this.snowRace.stop();
-    if (this.mode !== 'ENDLESS' || !['PLAYING', 'PAUSED'].includes(this.state)) this.snowWorld.stop();
+    if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['PLAYING', 'PAUSED'].includes(this.state))) {
+      this.endlessWorld.stop();
+      this.endlessWorld = null;
+    }
 
     if (this.state === 'MENU' || this.state === 'LOBBY') {
       this._menuCruiseZ = (this._menuCruiseZ || 0) + dt * 6.5;
@@ -1689,7 +1713,7 @@ export class Game {
       }
 
       // 5. Endless Mode: Smoothly blend into next biome every 400m
-      if (this.mode === 'ENDLESS' && this.storyClient.storyId !== 'whiteout') {
+      if (this.mode === 'ENDLESS' && !this.endlessWorld) {
         const biomeLengthM = 400;
         const zoneIndex = Math.floor(Math.max(0, playerZ) / biomeLengthM);
         if (zoneIndex !== this.endlessLastZoneIndex) {
@@ -1709,7 +1733,7 @@ export class Game {
       }
 
       // 6. Update Straight Road & Continuous Scenery (including Finish Line Arch)
-      if (this.mode === 'ENDLESS' && this.storyClient.storyId === 'whiteout') this.snowWorld.update(playerZ);
+      if (this.mode === 'ENDLESS' && this.endlessWorld) this.endlessWorld.update(playerZ);
       else this.world.update(playerZ);
 
       // 7. Update Chase Camera with Dynamic FOV

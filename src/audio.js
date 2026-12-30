@@ -1160,7 +1160,11 @@ export class AudioManager {
     let targetFreq = 400;
     let targetVol = 0.06;
 
-    if (mapId === 'nightcity') {
+    if (mapId === 'meridian') {
+      this._ambientFilter.type = 'lowpass';
+      targetFreq = 530;
+      targetVol = 0.065;
+    } else if (mapId === 'nightcity') {
       // Night city: low urban rumble and distant breeze
       this._ambientFilter.type = 'lowpass';
       targetFreq = 280;

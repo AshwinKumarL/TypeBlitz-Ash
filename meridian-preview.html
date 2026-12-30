@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The Meridian Run | TypeBlitz</title>
+  <style>
+    body { margin:0; background:#132436; color:white; font:15px system-ui }
+    canvas { display:block }
+    nav { position:fixed; inset:auto 0 0; background:#102334ed; padding:14px; display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+    select,button,a { font:inherit; color:inherit; border:1px solid #6e909f; background:#1e3b4b; padding:8px 12px; border-radius:6px; cursor:pointer }
+    input { flex:1; min-width:160px; accent-color:#51ded7 }
+    a { margin-left:auto; text-decoration:none }
+  </style>
+</head>
+<body>
+  <nav>
+    <strong>The Meridian Run</strong>
+    <select aria-label="Coastal section"></select>
+    <button disabled>Drive</button>
+    <input type="range" aria-label="Distance along route" min="40" step="1" value="40">
+    <output></output>
+    <a href="/">Play TypeBlitz</a>
+  </nav>
+  <script type="module">
+    import * as THREE from 'three';
+    import { MeridianEndless } from './src/meridianEndless.js';
+    import { SnowWorldView } from './src/snowWorldView.js';
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(58, 1, .5, 1400);
+    const renderer = new THREE.WebGLRenderer({ antialias:true });
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.prepend(renderer.domElement);
+    const resize = () => {
+      renderer.setSize(innerWidth,innerHeight);
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+    };
+    resize();
+    addEventListener('resize', resize);
+    const view = new SnowWorldView(scene, [], MeridianEndless, '/models/meridian/endless');
+    const select = document.querySelector('select');
+    const slider = document.querySelector('input');
+    const button = document.querySelector('button');
+    const label = document.querySelector('output');
+    if (!await view.start('the-meridian-run')) {
+      label.textContent = 'Unable to load the route';
+      throw new Error('Route unavailable');
+    }
+    let distance = 40;
+    const stops = [40, 90, 92, 94, 65, 65, 57, 92, 85, 50];
+    let start = 0;
+    const sections = view.world.defs.map(({meta}, index) => {
+      const section = { start, end:start+meta.length };
+      select.add(new Option(meta.id.replaceAll('_',' ').replace(/\b\w/g, c=>c.toUpperCase()),start+stops[index]));
+      start += meta.length;
+      return section;
+    });
+    slider.max = start-1;
+    let driving = false;
+    button.disabled = false;
+    button.onclick = () => { driving = !driving; button.textContent = driving ? 'Pause' : 'Drive'; };
+    function seek(value) {
+      driving = false;
+      button.textContent = 'Drive';
+      distance = Number(value);
+    }
+    slider.oninput = () => seek(slider.value);
+    select.onchange = () => seek(select.value);
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), .1);
+      if (driving) distance = Math.min(start-1, distance+dt*26);
+      if (distance >= start-1 && driving) button.click();
+      if (!view.world.hasDistance(distance)) view.world.reset('the-meridian-run');
+      view.update(distance-40);
+      camera.position.set(0,4.75,distance-50.8);
+      camera.lookAt(0,-1.2,distance-14);
+      select.selectedIndex = sections.findIndex(s => distance < s.end);
+      slider.value = Math.round(distance);
+      label.textContent = Math.round(distance-40)+' m';
+      // Keep the last complete frame visible when jumping across unloaded sections.
+      if (view.world.isReady(distance)) renderer.render(scene,camera);
+    });
+  </script>
+</body>
+</html>

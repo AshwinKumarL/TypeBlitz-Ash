@@ -276,9 +276,7 @@ export class RoomManager {
     room.mapId = this._nextQueuedMap();
     room.timedQuickMatch = !room.privateCode;
     if (room.timedQuickMatch) room.passage = makeQuickMatchTimeTrialPassage();
-    if (room.mapId === 'snowworld') {
-      room.worldSeed = crypto.randomUUID();
-    }
+    room.worldSeed = crypto.randomUUID();
     room.currentCountdown = 3;
     if (room.queueTimer) {
       clearInterval(room.queueTimer);

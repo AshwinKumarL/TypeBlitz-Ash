@@ -4,6 +4,7 @@ import { FrostbornAlpine } from './frostbornAlpine.js';
 import { SnowWorldView } from './snowWorldView.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
 import { stepRouteMotion } from '../shared/vehicleMotion.js';
+import { MeridianEndless } from './meridianEndless.js';
 
 // The game simulates straight logical coordinates. Render the finite route
 // in the player's frame and place each rival on the same sampled road.
@@ -16,20 +17,49 @@ export class SnowRaceView extends SnowWorldView {
     this.orientation = new THREE.Quaternion();
   }
 
-  ensure(seed) {
-    if (this.key === seed) return;
+  ensure(seed, mapId = 'snowworld') {
+    const key = `${mapId}:${seed}`;
+    if (this.key === key) return;
     this.stop();
-    this.key = seed;
+    this.key = key;
     const generation = this.generation;
-    createRaceRoute(seed, QUICK_MATCH_DISTANCE, {
+    const snow = mapId === 'snowworld' || mapId === 'alpine';
+    const loading = snow ? createRaceRoute(seed, QUICK_MATCH_DISTANCE, {
       scene: this.scene, endlessUrl: '/models/frostborn/endless',
       raceUrl: '/models/frostborn/race', atmosphere: false
-    }).then(world => {
+    }) : MeridianEndless.load(this.scene, {
+      seed, baseUrl: mapId === 'nightcity' ? '/models/neon/endless' : '/models/meridian/endless',
+      atmosphere: false, rebaseDistance: Infinity, initiallyHidden: true
+    }).then(async world => {
+      world.randomFromStart = true;
+      world.reset(seed);
+      await world.update(QUICK_MATCH_DISTANCE + world.spawnDistance);
+      const d = QUICK_MATCH_DISTANCE;
+      const gate = new THREE.Group();
+      world.getPositionAtDistance(d, gate.position);
+      const tangent = world.getTangentAtDistance(d);
+      gate.rotation.y = Math.atan2(tangent.x, tangent.z);
+      const material = new THREE.MeshBasicMaterial({ color: 0x78dfef });
+      for (const [x,y,w,h] of [[-9,4,1,8],[9,4,1,8],[0,8,19,1]]) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,1), material);
+        mesh.position.set(x,y,0);
+        gate.add(mesh);
+      }
+      world.root.add(gate);
+      world.finishGate = gate;
+      world.reset(seed);
+      await world.update(0);
+      // The shared race starts at zero; the generated road has a spawn buffer.
+      return world;
+    });
+    loading.then(world => {
       if (generation !== this.generation) { world.dispose(); return; }
       this.world = world;
       this.previousFog = this.scene.fog;
       FrostbornAlpine.prototype._addAtmosphere.call(world, world.manifest);
+      world.configureAtmosphere?.();
       for (const extra of world.extras) world.root.add(extra);
+      world.root.visible = true;
       for (const object of this.straightObjects) {
         this.savedVisibility.set(object, object.visible);
         object.visible = false;
@@ -71,7 +101,7 @@ export class SnowRaceView extends SnowWorldView {
     world.root.position.copy(carPosition).sub(this.anchor.applyQuaternion(this.turn));
     if (this.lights !== lights) {
       this.lights = lights;
-      world.setStartLights(lights);
+      world.setStartLights?.(lights);
     }
   }
 
@@ -98,6 +128,11 @@ export class SnowRaceView extends SnowWorldView {
     this.restoreRacers();
     const world = this.world;
     super.stop();
+    if (world?.finishGate) {
+      const material = world.finishGate.children[0]?.material;
+      for (const mesh of world.finishGate.children) mesh.geometry.dispose();
+      material?.dispose();
+    }
     if (world) world.dispose();
     this.world = null;
     this.key = null;

@@ -724,7 +724,7 @@ export class UIController {
   showRaceIntro(mapId) {
     if (!this.raceIntroEl) return;
     this.hideRaceIntro();
-    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY', snowworld: 'SNOW WORLD' };
+    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY', snowworld: 'SNOW WORLD', meridian: 'THE MERIDIAN RUN' };
     this.raceIntroTitle.textContent = names[mapId] || 'RACE GRID';
     this.raceIntroEl.style.display = 'flex';
     this.raceIntroEl.style.opacity = '1';

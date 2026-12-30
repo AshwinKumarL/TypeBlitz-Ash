@@ -5,7 +5,9 @@ import { FrostbornAlpine } from './frostbornAlpine.js';
 // Keep the existing typing/physics coordinates intact. Move the streamed
 // landscape into the player's local frame so bends and slopes remain visible.
 export class SnowWorldView {
-  constructor(scene, straightObjects) {
+  constructor(scene, straightObjects, World = FrostbornEndless, baseUrl = '/models/frostborn/endless') {
+    this.World = World;
+    this.baseUrl = baseUrl;
     this.scene = scene;
     this.straightObjects = straightObjects;
     this.active = false;
@@ -17,29 +19,33 @@ export class SnowWorldView {
     this.savedVisibility = new Map();
   }
 
+  preload(seed) {
+    this.loading ??= this.World.load(this.scene, {
+      baseUrl: this.baseUrl, seed, atmosphere: false, rebaseDistance: Infinity,
+      initiallyHidden: true
+    }).catch(error => { this.loading = null; throw error; });
+    return this.loading;
+  }
+
   async start(seed, resumeDistance = 0) {
     this.stop();
     const generation = this.generation;
-    // Hide the legacy world immediately, including while Snow World loads.
-    for (const object of this.straightObjects) {
-      this.savedVisibility.set(object, object.visible);
-      object.visible = false;
-    }
     try {
-      this.loading ??= FrostbornEndless.load(this.scene, {
-        baseUrl: '/models/frostborn/endless', seed, atmosphere: false,
-        rebaseDistance: Infinity
-      }).then(world => {
-        world.root.visible = false;
-        return world;
-      }).catch(error => { this.loading = null; throw error; });
-      const world = await this.loading;
+      const world = await this.preload(seed);
       if (generation !== this.generation) return;
       this.world = world;
       world.reset(seed);
       this.offset = world.spawnDistance + Math.max(0, resumeDistance);
+      await world.update(this.offset);
+      if (generation !== this.generation) return;
+      if (!world.isReady(this.offset)) throw new Error('Starting road section unavailable');
+      for (const object of this.straightObjects) {
+        this.savedVisibility.set(object, object.visible);
+        object.visible = false;
+      }
       this.previousFog = this.scene.fog;
       FrostbornAlpine.prototype._addAtmosphere.call(world, world.manifest);
+      world.configureAtmosphere?.();
       for (const extra of world.extras) world.root.add(extra);
       this.active = true;
       world.root.visible = true;
@@ -47,8 +53,8 @@ export class SnowWorldView {
       return true;
     } catch (error) {
       if (generation === this.generation) {
-        console.error('Snow World could not load', error);
-        // Keep legacy scenery hidden until leaving Snow World.
+        console.error('Endless world could not load', error);
+        this.stop();
         return false;
       }
     }
@@ -60,7 +66,7 @@ export class SnowWorldView {
     const distance = this.offset + Math.max(0, logicalDistance);
     if (!this.pending) {
       this.pending = world.update(distance).catch(error => {
-        console.error('Snow World streaming failed', error);
+        console.error('Endless world streaming failed', error);
       }).finally(() => { this.pending = null; });
     }
     world.getPositionAtDistance(distance, this.anchor);

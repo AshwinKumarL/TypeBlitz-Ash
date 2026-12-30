@@ -53,7 +53,8 @@ export class FrostbornEndless {
       loadGLB(manifest.kit),
       ...manifest.sections.map((s) => loadJSON(s.json)),
     ]);
-    const world = new FrostbornEndless(scene, manifest, kit, metas, loadGLB, options);
+    const world = new this(scene, manifest, kit, metas, loadGLB, options);
+    if (options.initiallyHidden) world.root.visible = false;
     await world.update(world.spawnDistance);
     return world;
   }
@@ -161,7 +162,7 @@ export class FrostbornEndless {
       && this._progressOk(d, head.yawDeg));
     const level = legal.filter((d) => Math.abs(head.position.y + d.meta.rise) <= ELEVATION_LIMIT);
     const fresh = level.filter((d) => d.meta.type !== head.lastType);
-    const pool = fresh.length ? fresh : level.length ? level : legal;
+    const pool = fresh.length ? fresh : legal.filter(d => d.meta.type !== head.lastType);
     if (!pool.length) throw new Error(`No compatible section at heading ${head.yawDeg}`);
     // pick a type first so types with more variants are not favoured
     const types = [...new Set(pool.map((d) => d.meta.type))];

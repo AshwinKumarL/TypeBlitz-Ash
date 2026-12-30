@@ -70,18 +70,17 @@ export function planRace(seed, distance, catalog) {
       && Math.abs(head.y + m.rise) <= ELEVATION_LIMIT
       && progressOk(m, head.yaw, m.type === 'hairpin'
         ? { ...manifest, progressSlack: HAIRPIN_SLACK } : manifest));
-    if (!legal.length) break;
     const fresh = legal.filter((m) => m.type !== lastType);
-    const pool = fresh.length ? fresh : legal;
+    if (!fresh.length) break;
+    const pool = fresh;
     const type = pick([...new Set(pool.map((m) => m.type))]);
     const meta = pick(pool.filter((m) => m.type === type));
     add(meta);
     lastType = type;
   }
   const gap = finishStart - head.d;
-  const count = Math.max(1, Math.round(gap / PIECE));
-  const scale = gap / (count * PIECE);
-  for (let i = 0; i < count; i++) add(connector, scale);
+  // One continuous connector fills the remaining gap to the finish.
+  add(connector, gap / connector.length);
   add(finish, 1, finishStart);   // pinned: the line is at exactly `distance`
 
   return { version: PLAN_VERSION, seed: String(seed), distance, pieces,

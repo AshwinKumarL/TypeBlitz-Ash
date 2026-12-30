@@ -91,6 +91,8 @@ export function storySegmentFor(id, index) {
 }
 export function validStoryCheckpoint(id, value) {
   if (!isStoryId(id)) return false;
+  if (value?.routeSeed !== undefined &&
+      (typeof value.routeSeed !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(value.routeSeed))) return false;
   if (id === 'meridian') return validCheckpoint(value);
   if (!value || value.version !== 2 || !Number.isSafeInteger(value.segment) || value.segment < 0 || value.segment > 1000000) return false;
   return Number.isInteger(value.charIndex) && value.charIndex >= 0 && value.charIndex <= storySegmentFor(id, value.segment).text.length

@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { FrostbornEndless } from './frostbornEndless.js';
 
-// Each coastal section returns to level ground and a +Z heading. The first
-// journey follows the story. Later visits use a seeded random selection.
+// Sections return to level ground and a +Z heading.
 export class MeridianEndless extends FrostbornEndless {
   _choose() {
-    if (!this.randomFromStart && this._head.index < this.defs.length) return this.defs[this._head.index];
     // A section can return after another section, but never immediately.
     const pool = this.defs.filter(d => d.meta.type !== this._head.lastType);
     return pool[Math.floor(this._random() * pool.length)];
@@ -20,6 +18,7 @@ export class MeridianEndless extends FrostbornEndless {
     this.ground.material = new THREE.MeshBasicMaterial({ color: '#237785' });
     if (this.manifest.theme === 'ember') this.ground.material.color.set('#bd8749');
     if (this.manifest.theme === 'neon') this.ground.material.color.set('#30305c');
+    if (this.manifest.theme === 'forest') this.ground.material.color.set('#526b45');
     this._createRain();
   }
 
@@ -73,7 +72,7 @@ export class MeridianEndless extends FrostbornEndless {
     // The game's camera clips at 1400 m. The standalone Frostborn sky is 3000 m.
     this.sky.scale.setScalar(0.3);
     this.scene.fog = new THREE.FogExp2(this.manifest.sky.fog, 0.0026);
-    this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace(
+    if (this.manifest.theme === 'meridian') this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace(
       'gl_FragColor = vec4(c, 1.0);',
       `vec3 dir = normalize(vDir);
        float sun = distance(dir, normalize(vec3(-0.38,0.14,1.0)));

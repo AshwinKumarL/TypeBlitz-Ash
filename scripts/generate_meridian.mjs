@@ -4,7 +4,7 @@ import { Vector3, Color } from 'three';
 import { fileURLToPath } from 'node:url';
 
 const theme = process.argv[2] || 'meridian';
-if (!['meridian','ember','neon'].includes(theme)) throw new Error('Unknown world theme');
+if (!['meridian','ember','neon','forest'].includes(theme)) throw new Error('Unknown world theme');
 const output = fileURLToPath(new URL(`../public/models/${theme}/endless/`, import.meta.url));
 mkdirSync(output, { recursive: true });
 const pi = Math.PI;
@@ -12,6 +12,8 @@ const v = (x,y,z) => new Vector3(x,y,z);
 const json = (name,data) => writeFileSync(output+name, JSON.stringify(data));
 const palette = new Map();
 const themeColors = {
+  forest: { '#586d6b':'#52694c','#6b8580':'#667c53','#475e69':'#405b44',
+    '#677c81':'#587052','#839b84':'#77915c' },
   ember: { '#193f42':'#794932','#245655':'#a56139','#337368':'#c2844d','#478679':'#dfaa69',
     '#1c6878':'#b8793d','#277e89':'#ca904b','#2b8990':'#d79b56','#91caca':'#f2c37c',
     '#839b84':'#c18a58','#586d6b':'#a25c3d','#6b8580':'#b7754d','#475e69':'#814632','#677c81':'#b66f48' },
@@ -150,8 +152,13 @@ for(const side of [-1,1]) {
   gull.face(v(0,0,-.25),tip,v(0,0,.3),cream,false);
 }
 const rock=prop('Basalt');
-rock.taper(v(0,-.9,0),2.4,1.3,2.6,'#536471',7);
-rock.taper(v(0,1.7,0),1.3,.5,.7,'#839091',7);
+if (theme === 'ember') {
+  rock.taper(v(0,-.9,0),5,3.8,4,'#a45b38',7);
+  rock.taper(v(0,3.1,0),3.8,3.6,2,'#d88a51',7);
+} else {
+  rock.taper(v(0,-.9,0),2.4,1.3,2.6,'#536471',7);
+  rock.taper(v(0,1.7,0),1.3,.5,.7,'#839091',7);
+}
 const scrub=prop('CoastalScrub');
 for(const [x,z,r,h] of [[0,0,1.2,1.35],[-.9,.4,.8,.9],[.8,-.5,.85,1.05]]) {
   scrub.taper(v(x,-.25,z),r,r*.55,h*.68,'#557a59',6);
@@ -179,7 +186,19 @@ tower.taper(v(0,32,0),.25,0,2,steel);
 exportGLB('kit.glb',kit);
 
 
-const sections = [
+const sections = theme === 'ember' ? [
+  ['last_signal',360,-40,16,1], ['flooded_mile',320,34,-8,2],
+  ['mountain_tunnel',400,-42,12,1], ['empty_station',340,27,4,1],
+  ['glass_bridge',420,38,22,1], ['other_coast',380,-46,9,2],
+  ['hidden_grid',300,24,1,2], ['meridian_gate',400,44,17,1],
+  ['sea_arch',340,-38,7,2], ['salt_marsh',360,30,-4,1],
+] : theme === 'neon' ? [
+  ['last_signal',360,24,5,2], ['flooded_mile',320,-38,-2,1],
+  ['mountain_tunnel',400,28,8,2], ['empty_station',340,-36,2,1],
+  ['glass_bridge',420,42,13,1], ['other_coast',380,-26,5,2],
+  ['hidden_grid',300,38,2,1], ['meridian_gate',400,-42,11,2],
+  ['sea_arch',340,24,3,1], ['salt_marsh',360,-34,-3,2],
+] : [
   // Name, length, maximum heading, height, number of sweeps
   ['last_signal',360,32,9,1],
   ['flooded_mile',320,-23,-4,2],
@@ -193,11 +212,12 @@ const sections = [
   ['salt_marsh',360,-29,-3,1],
 ];
 const manifest={
-  name:theme === 'ember' ? 'Ember Circuit' : theme === 'neon' ? 'Neon Drift Protocol' : 'The Meridian Run',
+  name:theme === 'ember' ? 'Ember Circuit' : theme === 'neon' ? 'Neon Drift Protocol' : theme === 'forest' ? 'Redwood Forest' : 'The Meridian Run',
   theme,version:1,units:'metres',coordinateSystem:'Y up, +Z forward',
   kit:'kit.glb',maxHeadingDeg:60,minProgress:180,progressSlack:10,corridorHalfWidth:80,
   sky: theme === 'ember' ? {horizon:'#ffc18b',mid:'#b97860',top:'#684d69',fog:'#ca9b79'}
     : theme === 'neon' ? {horizon:'#aa65bd',mid:'#53467e',top:'#242343',fog:'#665683'}
+    : theme === 'forest' ? {horizon:'#9bbfaf',mid:'#508171',top:'#294a42',fog:'#638a77'}
     : {horizon:'#ffceac',mid:'#638fa6',top:'#183e65',fog:'#8eacb7'},
   sunDirection:[-.65,.75,.28],sections:[]
 };
@@ -231,6 +251,19 @@ function build([id,length,turn,height,cycles],index) {
   const oceanSide=id==='other_coast'?-1:1;
   const coast=(d,side)=>{
     const blend=ease(Math.min(d,length-d)/56);
+    if(theme === 'ember') {
+      const ridge = 12 + 12*Math.sin(d*.024+index+side);
+      return [[9,-.3],[12,.1],[19,1+blend*2],[28,2+blend*ridge],
+        [45,3+blend*(ridge+12)],[64,4+blend*(ridge+24)],[80,3+blend*14],[112,-6]];
+    }
+    if(theme === 'neon') {
+      return [[9,-.3],[12,.1],[19,-.5],[28,-.5],[45,-.5],[64,-.5],[80,-.5],[112,-6]];
+    }
+    if(theme === 'forest') {
+      const hill=10+9*Math.sin(d*.021+index+side);
+      return [[9,-.3],[12,.1],[19,1],[28,2+blend*hill],[45,3+blend*(hill+8)],
+        [64,4+blend*(hill+12)],[80,3+blend*10],[112,-6]];
+    }
     const cliff=side!==oceanSide && !bridge && !wet && !harbor;
     const land=cliff ? 16+10*Math.sin(d*.027+index)+random()*6 : 0;
     const sea=-6-elevation(d);
@@ -257,9 +290,11 @@ function build([id,length,turn,height,cycles],index) {
         const row=sides[k],prev=previous[k];
         for(let j=1;j<row.length;j++){
           const [x,h]=row[j], [u,g]=row[j-1];
-          const sea=j>=4 && (side===oceanSide||wet||bridge||harbor);
+          const sea=theme==='meridian' && j>=4 && (side===oceanSide||wet||bridge||harbor);
           const color=sea ? ['#1c6878','#277e89','#2b8990'][j%3] :
-            j<3 ? '#839b84' : ['#586d6b','#6b8580','#475e69','#677c81'][j%4];
+            theme==='ember' ? ['#b76f48','#c18a58','#a25c3d'][j%3]
+            : theme==='neon' ? ['#393653','#50446c','#292a45'][j%3]
+            : j<3 ? '#839b84' : ['#586d6b','#6b8580','#475e69','#677c81'][j%4];
           const p=point(a,side*u,prev[j-1][1]), q=point(a,side*x,prev[j][1]);
           const r=point(d,side*x,h),s=point(d,side*u,g);
           if(bridge && j<4 && a>=56 && d<=length-56) continue;
@@ -282,6 +317,25 @@ function build([id,length,turn,height,cycles],index) {
     previous=sides;
     if(d<30 || d>length-30) continue;
     for(const side of [-1,1]){
+      if(theme==='forest' && !tunnel && !bridge && d%8===0) {
+        for(const x of [17,28,42,60]) {
+          const row=sides[side===1?1:0];
+          let j=1;
+          while(j<row.length-1 && row[j][0]<x) j++;
+          const t=(x-row[j-1][0])/(row[j][0]-row[j-1][0]);
+          const h=row[j-1][1]+t*(row[j][1]-row[j-1][1]);
+          place('WindPine',d,side*(x+random()*2),h,1.3+random()*1.8);
+        }
+      }
+      if(theme==='neon' && d%16===0 && !tunnel && !bridge) {
+        const x=side*(25+(d%3)*5), h=12+random()*34;
+        box(d,x,-1,9,h,12,'#34345b');
+        box(d,x,h-1,9.5,.7,12.5,'#a45bf3',false);
+        for(let y=3;y<h-2;y+=4) box(d,x,y,9.1,.32,12.1,side===1?'#51dce5':'#bd69ef',false);
+      }
+      if(theme==='ember' && d%24===0 && !tunnel && !bridge) {
+        place('Basalt',d,side*(27+random()*12),1,2+random()*3);
+      }
       if(!bridge && !tunnel && !harbor && side!==oceanSide && d%6===0) {
         const variation = (Math.sin(d*12.9898+index*78.233)*43758.5453)%1;
         const n = Math.abs(variation);
@@ -301,7 +355,7 @@ function build([id,length,turn,height,cycles],index) {
         place('WindPine',d,side*(15+random()*5),sides[side===1?1:0][2][1],.55+random()*.95);
         if(d%16===0) place('Basalt',d,side*14,-.6,1+random());
       }
-      if(side===oceanSide && !tunnel && d%24===0) {
+      if(theme==='meridian' && side===oceanSide && !tunnel && d%24===0) {
         place('Basalt',d,side*42,-6-elevation(d),1+random()*1.5);
         if(d%48===0) place('Buoy',d,side*62,-6-elevation(d));
       }
@@ -347,7 +401,7 @@ function build([id,length,turn,height,cycles],index) {
       for(const side of [-1,1]) strip(d,d+2,side*8.7,side*8.7,1.75,1.85,cream);
     }
   }
-  if(id==='last_signal'||id==='meridian_gate'){
+  if(theme==='meridian' && (id==='last_signal'||id==='meridian_gate')){
     const d=id==='last_signal'?152:230;
     const side=id==='last_signal'?1:-1;
     place('Basalt',d,side*24,-12,6);
@@ -359,7 +413,7 @@ function build([id,length,turn,height,cycles],index) {
     for(const sign of [-1,1]) box(d+12,side*22+sign*2,3,1.8,1.8,8.2,gold,false);
     for(let i=0;i<5;i++) place('Cutter',d+30+i*20,side*54,-6-elevation(d+30+i*20),1.1);
   }
-  if(harbor) {
+  if(harbor && theme==='meridian') {
     for(let d=66;d<length-60;d+=28){
       const side=id==='empty_station'?-1:1;
       const x=side*23;

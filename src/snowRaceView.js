@@ -5,6 +5,7 @@ import { SnowWorldView } from './snowWorldView.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
 import { stepRouteMotion } from '../shared/vehicleMotion.js';
 import { MeridianEndless } from './meridianEndless.js';
+import { addRouteLandmark, removeRouteLandmark } from './routeLandmark.js';
 
 // The game simulates straight logical coordinates. Render the finite route
 // in the player's frame and place each rival on the same sampled road.
@@ -28,33 +29,24 @@ export class SnowRaceView extends SnowWorldView {
       scene: this.scene, endlessUrl: '/models/frostborn/endless',
       raceUrl: '/models/frostborn/race', atmosphere: false
     }) : MeridianEndless.load(this.scene, {
-      seed, baseUrl: mapId === 'nightcity' ? '/models/neon/endless' : '/models/meridian/endless',
+      seed, baseUrl: mapId === 'nightcity' ? '/models/neon/endless'
+        : mapId === 'forest' ? '/models/forest/endless' : '/models/meridian/endless',
       atmosphere: false, rebaseDistance: Infinity, initiallyHidden: true
     }).then(async world => {
       world.randomFromStart = true;
       world.reset(seed);
       await world.update(QUICK_MATCH_DISTANCE + world.spawnDistance);
-      const d = QUICK_MATCH_DISTANCE;
-      const gate = new THREE.Group();
-      world.getPositionAtDistance(d, gate.position);
-      const tangent = world.getTangentAtDistance(d);
-      gate.rotation.y = Math.atan2(tangent.x, tangent.z);
-      const material = new THREE.MeshBasicMaterial({ color: 0x78dfef });
-      for (const [x,y,w,h] of [[-9,4,1,8],[9,4,1,8],[0,8,19,1]]) {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,1), material);
-        mesh.position.set(x,y,0);
-        gate.add(mesh);
-      }
-      world.root.add(gate);
-      world.finishGate = gate;
+      world.finishGate = addRouteLandmark(world, QUICK_MATCH_DISTANCE + world.spawnDistance, 'finish', world.manifest.theme);
       world.reset(seed);
       await world.update(0);
+      world.startGate = addRouteLandmark(world, world.spawnDistance, 'start', world.manifest.theme);
       // The shared race starts at zero; the generated road has a spawn buffer.
       return world;
     });
     loading.then(world => {
       if (generation !== this.generation) { world.dispose(); return; }
       this.world = world;
+      this.routeOffset = snow ? 0 : world.spawnDistance;
       this.previousFog = this.scene.fog;
       FrostbornAlpine.prototype._addAtmosphere.call(world, world.manifest);
       world.configureAtmosphere?.();
@@ -85,7 +77,7 @@ export class SnowRaceView extends SnowWorldView {
     if (!this.active) return;
     const world = this.world;
     this.routeMotion ??= {};
-    const d = stepRouteMotion(this.routeMotion, distance, dt, QUICK_MATCH_DISTANCE);
+    const d = stepRouteMotion(this.routeMotion, distance, dt, QUICK_MATCH_DISTANCE) + (this.routeOffset || 0);
     if (!this.pending) {
       this.pending = world.update(d).catch(error => console.error('Snow race streaming failed', error))
         .finally(() => { this.pending = null; });
@@ -117,7 +109,7 @@ export class SnowRaceView extends SnowWorldView {
     if (!this.active || !mesh) return;
     this.racers.set(mesh, { position: mesh.position.clone(), quaternion: mesh.quaternion.clone() });
     const world = this.world;
-    const d = THREE.MathUtils.clamp(distance, 0, QUICK_MATCH_DISTANCE);
+    const d = THREE.MathUtils.clamp(distance, 0, QUICK_MATCH_DISTANCE) + (this.routeOffset || 0);
     world.getLanePosition(d, this.laneIndex(laneX), this.local);
     mesh.position.copy(this.local).applyQuaternion(this.turn).add(world.root.position);
     world.getCarOrientation(d, this.orientation);
@@ -128,11 +120,8 @@ export class SnowRaceView extends SnowWorldView {
     this.restoreRacers();
     const world = this.world;
     super.stop();
-    if (world?.finishGate) {
-      const material = world.finishGate.children[0]?.material;
-      for (const mesh of world.finishGate.children) mesh.geometry.dispose();
-      material?.dispose();
-    }
+    removeRouteLandmark(world?.finishGate);
+    removeRouteLandmark(world?.startGate);
     if (world) world.dispose();
     this.world = null;
     this.key = null;

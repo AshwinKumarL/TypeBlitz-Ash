@@ -189,7 +189,7 @@ export class UIController {
     this.comboCountEl = el('strong', { textContent: '0' });
     this.comboEl = el('div', { id: 'word-combo' }, this.comboCountEl, el('span', { textContent: 'COMBO' }));
     this.comboEl.setAttribute('aria-hidden', 'true');
-    typingRibbonWrapper.appendChild(this.comboEl);
+    this.hudRoot.appendChild(this.comboEl);
 
     const topRight = el('div', {
       id: 'hud-top-right',
@@ -1170,7 +1170,7 @@ export class UIController {
     if (grew && this.comboCountEl.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this._comboPop?.cancel();
       this._comboPop = this.comboCountEl.animate(
-        [{ transform: count % 5 ? 'scale(1.35)' : 'scale(1.7)' }, { transform: 'scale(1)' }],
+        [{ transform: count % 5 ? 'scale(1.15)' : 'scale(1.3)' }, { transform: 'scale(1)' }],
         { duration: count % 5 ? 190 : 300, easing: 'cubic-bezier(.2,.9,.3,1)' });
     }
     return grew;

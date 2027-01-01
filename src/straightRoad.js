@@ -228,24 +228,24 @@ export const MAP_PRESETS = {
     subtitle: 'Illuminated Urban Expressway',
     badge: 'Night City Vibe',
     icon: '🌆',
-    skyTop: '#040814',
-    skyMid1: '#0b1630',
-    skyMid2: '#15274d',
-    skyBottom: '#263a66',
-    fogColor: 0x101c34,
-    fogNear: 110,
-    fogFar: 780,
-    hemiSky: 0x7cb8ff,
-    hemiGround: 0x3b2c22,
-    hemiIntensity: 0.68,
+    skyTop: '#060a20',
+    skyMid1: '#3a3163',
+    skyMid2: '#4a3766',
+    skyBottom: '#4a3766',
+    fogColor: 0x2c2950,
+    fogNear: 90,
+    fogFar: 900,
+    hemiSky: 0x8fb4ff,
+    hemiGround: 0x4a3550,
+    hemiIntensity: 1.15,
     sunColor: 0xc2daff,
     sunIntensity: 0.92,
     rimColor: 0xfcd34d,
     rimIntensity: 0.42,
-    groundColor: 0x0b1120,
-    asphaltColor: 0x19202e,
-    asphaltRoughness: 0.44,
-    asphaltMetalness: 0.28,
+    groundColor: 0x161a2e,
+    asphaltColor: 0x262c3d,
+    asphaltRoughness: 0.4,
+    asphaltMetalness: 0.25,
     whiteLineColor: 0xf8fafc,
     edgeLineColor: 0xfacc15,
     shoulderColor: 0x202736,
@@ -254,6 +254,14 @@ export const MAP_PRESETS = {
     neonGlow: true,
   },
 };
+
+// Night City street buildings: where each sits in the shared picture (pixels) and how tall it is (metres).
+const STREET_BLOCK_LENGTH = 20;
+const STREET_BLOCKS = [
+  { top: 0, px: 180, height: 3.9, wall: '#2a2744' },
+  { top: 184, px: 334, height: 7.2, wall: '#30283f' },
+  { top: 522, px: 498, height: 10.6, wall: '#232a47' },
+];
 
 export class StraightWorld {
   constructor(scene, initialMapId = 'alpine', options = {}) {
@@ -429,9 +437,143 @@ export class StraightWorld {
       const mat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false });
       this.moonMesh = new THREE.Mesh(geo, mat);
     }
+    this._addNightSky(this.moonMesh);
     this.moonMesh.position.set(185, 255, 920);
     this.moonMesh.visible = this.currentMapId === 'nightcity' && !this.useProceduralNightCity;
     this.scene.add(this.moonMesh);
+  }
+
+  // Stars and a soft halo that travel with the moon.
+  _addNightSky(moon) {
+    if (typeof document === 'undefined') return;
+    const size = moon.scale.x;
+    const positions = [];
+    const colors = [];
+    const rand = (n) => { const x = Math.sin(n * 91.7 + 3.1) * 43758.5; return x - Math.floor(x); };
+    for (let i = 0; i < 420; i++) {
+      // Spread over the sky ahead, then shifted so they surround the car and not the moon.
+      const turn = (rand(i * 3) - 0.5) * 2.6;
+      const rise = 0.13 + rand(i * 3 + 1) * 0.75;
+      positions.push(
+        (Math.sin(turn) * Math.cos(rise) * 1250 - 185) / size,
+        (Math.sin(rise) * 1250 - 255) / size,
+        (Math.cos(turn) * Math.cos(rise) * 1250 - 920) / size
+      );
+      const glow = 0.25 + rand(i * 3 + 2) ** 3 * 0.75;
+      colors.push(glow * 0.9, glow * 0.94, glow);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const stars = new THREE.Points(geometry, new THREE.PointsMaterial({
+      size: 2, sizeAttenuation: false, vertexColors: true, fog: false,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    stars.frustumCulled = false;
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.softGlowTexture, color: 0x8d93d8, opacity: 0.5, fog: false,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    halo.scale.setScalar(300 / size);
+    moon.add(stars, halo);
+  }
+
+  // Street-level buildings, side by side in one picture: shops below, lit windows above.
+  _createStreetTexture() {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    let seed = 4211;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pick = (list) => list[Math.floor(rand() * list.length)];
+    const names = ['DINER', 'ARCADE', 'HOTEL', 'GARAGE', 'CAFE', 'RECORDS', 'TYRES', 'NOODLES', 'CINEMA', 'PIZZA', 'BOOKS', 'MARKET'];
+    const neon = ['#4fe3f0', '#ff6fae', '#ffc24d', '#8dea7a', '#c08bff'];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    STREET_BLOCKS.forEach(({ top, px, wall }, block) => {
+      ctx.fillStyle = wall;
+      ctx.fillRect(0, top, 1024, px);
+      const street = top + px;
+      // Windows
+      for (let y = top + 18; y < street - 170; y += 52) {
+        for (let x = 14; x < 1010; x += 40) {
+          const r = rand();
+          ctx.fillStyle = r < 0.42 ? '#0d1122' : r < 0.78 ? pick(['#ffd58a', '#ffbf66', '#e8a552']) : r < 0.9 ? '#9cc4ee' : '#5b6288';
+          ctx.fillRect(x, y, 24, 32);
+        }
+      }
+      // Four shops, each with a sign, an awning and a lit window
+      for (let shop = 0; shop < 4; shop++) {
+        const x = shop * 256;
+        const color = neon[(shop + block * 2) % neon.length];
+        ctx.fillStyle = '#0b0e1b';
+        ctx.fillRect(x, street - 160, 256, 160);
+        const light = ctx.createLinearGradient(0, street - 92, 0, street);
+        light.addColorStop(0, pick(['#ffe2ab', '#ffd28a', '#cfe6ff']));
+        light.addColorStop(1, '#8a6238');
+        ctx.fillStyle = light;
+        ctx.fillRect(x + 14, street - 92, 158, 78);
+        ctx.fillRect(x + 190, street - 92, 46, 92);
+        ctx.fillStyle = '#1a1626';
+        for (let i = 0; i < 5; i++) {
+          const h = 14 + rand() * 30;
+          ctx.fillRect(x + 22 + i * 30, street - 14 - h, 18, h);
+        }
+        ctx.fillRect(x + 92, street - 92, 4, 78);
+        for (let i = 0; i < 14; i++) {
+          ctx.fillStyle = i % 2 ? '#d9d3c4' : color;
+          ctx.globalAlpha = 0.75;
+          ctx.fillRect(x + 8 + i * 17, street - 106, 17, 16);
+        }
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(x + 20, street - 152, 216, 40);
+        ctx.fillStyle = color;
+        ctx.font = '900 30px "Orbitron", "Arial Black", sans-serif';
+        ctx.fillText(names[(block * 4 + shop) % names.length], x + 128, street - 131, 196);
+      }
+    });
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    texture.userData.isShared = true;
+    return texture;
+  }
+
+  // A box whose four walls show one strip of the street picture and whose roof is plain wall colour.
+  _createStreetGeometry({ top, px, height }) {
+    const geometry = new THREE.BoxGeometry(STREET_BLOCK_LENGTH, height, 11);
+    geometry.translate(0, height / 2, 0);
+    const uv = geometry.attributes.uv;
+    const low = 1 - (top + px) / 1024;
+    const high = 1 - top / 1024;
+    for (let i = 0; i < uv.count; i++) {
+      const face = Math.floor(i / 4); // +x, -x, top, bottom, front, back
+      if (face === 2 || face === 3) uv.setXY(i, 0.004, high - 0.006);
+      else uv.setXY(i, uv.getX(i) * (face < 2 ? 0.5 : 1), low + uv.getY(i) * (high - low));
+    }
+    return geometry;
+  }
+
+  // Many copies of one small shape in a single draw. Each item: x, y, z, width, height, depth, colour.
+  _addInstancedBoxes(parent, geometry, material, items, flat = false) {
+    if (!items.length) return;
+    const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+    mesh.userData.usesSharedGeometry = true;
+    const dummy = new THREE.Object3D();
+    if (flat) dummy.rotation.x = -Math.PI / 2;
+    const color = new THREE.Color();
+    items.forEach(([x, y, z, sx, sy, sz, tint], i) => {
+      dummy.position.set(x, y, z);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      if (tint !== undefined) mesh.setColorAt(i, color.setHex(tint));
+    });
+    mesh.computeBoundingSphere();
+    parent.add(mesh);
   }
 
   _addInstancedGroup(parent, tpl, transforms, { castShadow = true, receiveShadow = true } = {}) {
@@ -1686,24 +1828,38 @@ export class StraightWorld {
       c.width = 128;
       c.height = 128;
       const ctx = c.getContext('2d');
-      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-      grad.addColorStop(0.0, 'rgba(255, 205, 115, 0.55)');
-      grad.addColorStop(0.45, 'rgba(255, 180, 80, 0.22)');
-      grad.addColorStop(1.0, 'rgba(255, 160, 60, 0.0)');
+      const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      // Bell-shaped falloff, so the light has no visible edge.
+      for (let i = 0; i <= 10; i++) {
+        const r = i / 10;
+        grad.addColorStop(r, `rgba(255, 255, 255, ${((Math.exp(-4 * r * r) - Math.exp(-4)) / (1 - Math.exp(-4))).toFixed(3)})`);
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 128, 128);
       lightPoolTex = new THREE.CanvasTexture(c);
       lightPoolTex.colorSpace = THREE.SRGBColorSpace;
       lightPoolTex.userData.isShared = true;
     }
+    this.softGlowTexture = lightPoolTex;
     this.matLightPool = new THREE.MeshBasicMaterial({
-      color: 0xffd28a,
+      color: 0xffc08a,
       map: lightPoolTex,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.2,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -4,
     });
+    // Coloured sign light on the damp road; each copy has its own colour.
+    this.matSignReflection = this.matLightPool.clone();
+    this.matSignReflection.color.setHex(0xffffff);
+    this.matSignReflection.opacity = 0.34;
+    this.matPavement = new THREE.MeshStandardMaterial({ color: 0x3a3d57, roughness: 0.85 });
+    this.matStreet = new THREE.MeshBasicMaterial({ map: this._createStreetTexture(), color: 0xffffff });
+    this.matStreet.color.setScalar(1.25);
+    this.geoStreetBlocks = STREET_BLOCKS.map((block) => this._createStreetGeometry(block));
 
     // Shared Unit Geometries for zero-allocation chunk recycling & sky clouds
     this.geoUnitCylinder6 = new THREE.CylinderGeometry(0.75, 1.0, 1.0, 6);
@@ -1759,6 +1915,9 @@ export class StraightWorld {
       this.matCloudNightRim,
       this.matYellowEdgeLine,
       this.matLightPool,
+      this.matSignReflection,
+      this.matPavement,
+      this.matStreet,
     ]);
     this.sharedMaterials.forEach(mat => { mat.userData.isShared = true; });
   }
@@ -2282,19 +2441,11 @@ export class StraightWorld {
     // Lane cat's-eye reflectors along dividers & edges (yellow outer edge paint is handled by this.matEdgeLine)
     const reflectorMatCyan = this.matNeonCyan;
     const reflectorMatAmber = this.matAmber;
+    const cyanBoxes = [];
+    const amberBoxes = [];
     for (let zPos = 6.0; zPos < CHUNK_LENGTH; zPos += 12.0) {
-      LANE_DIVIDERS.forEach((divX) => {
-        const pip = this._makeSharedMesh(this.geoUnitBox, reflectorMatCyan, { castShadow: false, receiveShadow: false });
-        pip.scale.set(0.14, 0.04, 0.28);
-        pip.position.set(divX, 0.04, zPos);
-        scenery.add(pip);
-      });
-      [ROAD_INNER_LEFT, ROAD_INNER_RIGHT].forEach((edgeX) => {
-        const pip = this._makeSharedMesh(this.geoUnitBox, reflectorMatAmber, { castShadow: false, receiveShadow: false });
-        pip.scale.set(0.14, 0.04, 0.28);
-        pip.position.set(edgeX, 0.04, zPos);
-        scenery.add(pip);
-      });
+      LANE_DIVIDERS.forEach((divX) => cyanBoxes.push([divX, 0.04, zPos, 0.14, 0.04, 0.28]));
+      [ROAD_INNER_LEFT, ROAD_INNER_RIGHT].forEach((edgeX) => amberBoxes.push([edgeX, 0.04, zPos, 0.14, 0.04, 0.28]));
     }
 
     const hasRealisticGlbs = Boolean(
@@ -2307,6 +2458,8 @@ export class StraightWorld {
     );
 
     if (!hasRealisticGlbs) {
+      this._addInstancedBoxes(scenery, this.geoUnitBox, reflectorMatCyan, cyanBoxes);
+      this._addInstancedBoxes(scenery, this.geoUnitBox, reflectorMatAmber, amberBoxes);
       this._populateSceneryCityProcedural(scenery, chunkGroup, zIndex);
       return;
     }
@@ -2335,16 +2488,47 @@ export class StraightWorld {
 
     // Glowing barrier top delineators every 10m
     for (let zPos = 5.0; zPos < CHUNK_LENGTH; zPos += 10.0) {
-      const lCap = this._makeSharedMesh(this.geoUnitBox, this.matAmber, { castShadow: false, receiveShadow: false });
-      lCap.scale.set(0.14, 0.14, 0.6);
-      lCap.position.set(leftBarrierX, 0.92, zPos);
-      scenery.add(lCap);
-
-      const rCap = this._makeSharedMesh(this.geoUnitBox, this.matNeonCyan, { castShadow: false, receiveShadow: false });
-      rCap.scale.set(0.14, 0.14, 0.6);
-      rCap.position.set(rightBarrierX, 0.92, zPos);
-      scenery.add(rCap);
+      amberBoxes.push([leftBarrierX, 0.92, zPos, 0.14, 0.14, 0.6]);
+      cyanBoxes.push([rightBarrierX, 0.92, zPos, 0.14, 0.14, 0.6]);
     }
+    this._addInstancedBoxes(scenery, this.geoUnitBox, reflectorMatCyan, cyanBoxes);
+    this._addInstancedBoxes(scenery, this.geoUnitBox, reflectorMatAmber, amberBoxes);
+
+    // Pavement and a row of street buildings on both sides, with their sign colours on the road
+    const pavement = [];
+    const signLight = [];
+    const streetRows = STREET_BLOCKS.map(() => []);
+    const signColors = [0x4fe3f0, 0xff6fae, 0xffc24d, 0x8dea7a, 0xc08bff];
+    [-1, 1].forEach((side) => {
+      pavement.push([sideOffsetX(side, ROAD_SHOULDER_WIDTH + 9), 0.012, CHUNK_LENGTH / 2, 18, CHUNK_LENGTH, 1]);
+      for (let b = 0; b < CHUNK_LENGTH / STREET_BLOCK_LENGTH; b++) {
+        const n = 200 + b * 3 + (side + 1) * 20;
+        const z = (b + 0.5) * STREET_BLOCK_LENGTH;
+        const kind = Math.floor(pseudoRand(n) * STREET_BLOCKS.length);
+        // The odd empty plot keeps the row from reading as one long wall.
+        if (pseudoRand(n + 1) > 0.12) {
+          streetRows[kind].push({ x: sideOffsetX(side, 17.5 + pseudoRand(n + 2) * 1.2), z, side });
+        }
+        signLight.push([sideOffsetX(side, -2.6 - pseudoRand(n + 2) * 2.4), 0.026, z + (pseudoRand(n + 1) - 0.5) * 8,
+          3.4, 17, 1, signColors[Math.floor(pseudoRand(n + 2) * signColors.length)]]);
+      }
+    });
+    this._addInstancedBoxes(scenery, this.geoUnitPlane, this.matPavement, pavement, true);
+    this._addInstancedBoxes(scenery, this.geoUnitPlane, this.matSignReflection, signLight, true);
+    streetRows.forEach((row, kind) => {
+      if (!row.length) return;
+      const mesh = new THREE.InstancedMesh(this.geoStreetBlocks[kind], this.matStreet, row.length);
+      mesh.userData.usesSharedGeometry = true;
+      const turn = new THREE.Object3D();
+      row.forEach(({ x, z, side }, i) => {
+        turn.position.set(x, 0, z);
+        turn.rotation.y = -side * Math.PI / 2;
+        turn.updateMatrix();
+        mesh.setMatrixAt(i, turn.matrix);
+      });
+      mesh.computeBoundingSphere();
+      scenery.add(mesh);
+    });
 
     // B. Instanced Lamp Posts Every 20m + Cantilever Streetlamps Every 33m + Rich Additive Light Pools
     const lampPostTransforms = [];
@@ -2362,7 +2546,7 @@ export class StraightWorld {
 
         poolDummy.position.set(isRight ? ROAD_RIGHT_X - 1.8 : ROAD_LEFT_X + 1.8, 0.025, zPos);
         poolDummy.rotation.set(-Math.PI / 2, 0, 0);
-        poolDummy.scale.set(13.0, 13.0, 1);
+        poolDummy.scale.set(19.0, 40.0, 1);
         poolDummy.updateMatrix();
         lightPoolMatrices.push(poolDummy.matrix.clone());
       });
@@ -2378,7 +2562,7 @@ export class StraightWorld {
 
         poolDummy.position.set(isRight ? ROAD_RIGHT_X - 4.2 : ROAD_LEFT_X + 4.2, 0.028, zPos);
         poolDummy.rotation.set(-Math.PI / 2, 0, 0);
-        poolDummy.scale.set(16.5, 16.5, 1);
+        poolDummy.scale.set(9.0, 14.0, 1);
         poolDummy.updateMatrix();
         lightPoolMatrices.push(poolDummy.matrix.clone());
       });
@@ -2426,17 +2610,17 @@ export class StraightWorld {
     const towerTypes = Object.keys(towerBuckets).filter((k) => Boolean(this.cityModels[k]));
 
     for (let m = 0; m < 12; m++) {
-      const side = pseudoRand(m * 4 + 10) > 0.5 ? 1 : -1;
+      const side = m % 2 ? 1 : -1;
       const distBand = pseudoRand(m * 4 + 11);
-      const x = sideOffsetX(side, 12.5 + distBand * 50.0);
+      const x = sideOffsetX(side, 31.0 + distBand * 46.0);
       const z = ((m % 6) * 16.5 + pseudoRand(m * 4 + 12) * 13.0) % CHUNK_LENGTH;
 
       const absZ = chunkGroup.position.z + z;
       if (Math.abs(absZ - FINISH_LINE_Z) < 32 && Math.abs(x - ROAD_CENTER_X) < 28) continue;
 
       const tKey = towerTypes[Math.floor(pseudoRand(m * 4 + 13) * towerTypes.length)];
-      const s = 0.92 + pseudoRand(m * 4 + 14) * 0.45;
-      const rotY = pseudoRand(m * 4 + 15) * Math.PI * 2;
+      const s = 1.15 + pseudoRand(m * 4 + 14) * 0.75;
+      const rotY = Math.floor(pseudoRand(m * 4 + 15) * 4) * Math.PI / 2;
       towerBuckets[tKey].push({
         pos: new THREE.Vector3(x, 0, z),
         rotY,

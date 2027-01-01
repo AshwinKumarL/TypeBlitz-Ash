@@ -26,6 +26,19 @@ function el(tag, attrs = {}, children = []) {
   return elem;
 }
 
+// Race history cards: display name, artwork in public/, and accent colour for each map.
+const MAP_CARDS = {
+  alpine: ['Alpine Valley', 'map-art/alpine.webp', '#8fd0ff'],
+  forest: ['Redwood Forest', 'map-art/forest.webp', '#7fe0a0'],
+  nightcity: ['Night City', 'map-art/nightcity.webp', '#ffb454'],
+  snowworld: ['Snow World', 'map-art/snowworld.webp', '#b9e4ff'],
+  whiteout: ['Whiteout Express', 'story-covers/whiteout.webp', '#7ff0d8'],
+  meridian: ['The Meridian Run', 'story-covers/meridian.webp', '#6fdcd6'],
+  ember: ['Ember Circuit', 'story-covers/ember.webp', '#ff9b5c'],
+  castle: ['Castle Run', 'story-covers/castle.webp', '#f5c6d6'],
+};
+MAP_CARDS.redwood = MAP_CARDS.forest;
+
 function injectResponsiveStyles() {
   if (typeof document === 'undefined' || document.getElementById('ttd-home-styles')) return;
   const style = document.createElement('style');
@@ -803,14 +816,19 @@ export function buildHomeOverlay({
     for(let y=0;y<4;y++) for(let x=0;x<3;x++)
       finish.appendChild(node('rect',{x:x*3,y:y*4,width:3,height:4,fill:(x+y)%2?'#30434d':'#e2ebea'}));
     svg.appendChild(finish);
+    // The last car is the player's: their paint, outlined in white, in its own lane so it can pass.
+    const LAP_SEC=11, mine=2;
     const cars=[],colors=['#b9ed48','#56d7eb','#ffad62'];
-    colors.forEach(color=>{
+    colors.forEach((color,i)=>{
       const car=node('g',{class:'tb-circuit-runner'});
-      car.appendChild(node('path',{d:'M-15 -2 L-4 -3 V3 L-15 2Z',fill:color,opacity:'.3'}));
-      car.appendChild(node('rect',{x:-5,y:-3,width:11,height:6,rx:2,fill:color,stroke:'#172731','stroke-width':1}));
-      car.appendChild(node('path',{d:'M0 -2 H2 L4 0 2 2 H0Z',fill:'#293d47'}));
+      const body=node('g',{fill:color,transform:i===mine?'translate(0 3.5) scale(1.15)':'translate(0 -3)'});
+      body.appendChild(node('path',{d:'M-15 -2 L-4 -3 V3 L-15 2Z',opacity:'.3'}));
+      body.appendChild(node('rect',{x:-5,y:-3,width:11,height:6,rx:2,stroke:i===mine?'#ffffff':'#172731','stroke-width':1}));
+      body.appendChild(node('path',{d:'M0 -2 H2 L4 0 2 2 H0Z',fill:'#293d47'}));
+      car.appendChild(body);
       svg.appendChild(car); cars.push(car);
     });
+    let myLapSec=LAP_SEC, myBegin=-mine*LAP_SEC/3;
     const preference=window.matchMedia('(prefers-reduced-motion: reduce)');
     const sync=()=>cars.forEach((car,i)=>{
       car.querySelector('animateMotion')?.remove();
@@ -819,11 +837,22 @@ export function buildHomeOverlay({
         car.setAttribute('transform','translate('+p.x+' '+p.y+')');
       } else {
         car.removeAttribute('transform');
-        car.appendChild(node('animateMotion',{path:d,rotate:'auto',dur:'11s',begin:(-i*3.66)+'s',repeatCount:'indefinite'}));
+        const [dur,begin]=i===mine?[myLapSec,myBegin]:[LAP_SEC,-i*LAP_SEC/3];
+        car.appendChild(node('animateMotion',{path:d,rotate:'auto',dur:dur.toFixed(2)+'s',begin:begin.toFixed(2)+'s',repeatCount:'indefinite'}));
       }
     });
     sync(); preference.addEventListener?.('change',sync);
-    return svg;
+    const setMyPaint=color=>cars[mine].firstChild.setAttribute('fill',color);
+    // The other two lap at a 60 WPM pace, so a faster typist passes them. No best yet: keep their pace.
+    const setMyWpm=wpm=>{
+      const lapSec=wpm>0?Math.min(22,Math.max(4.5,LAP_SEC*60/wpm)):LAP_SEC;
+      if(lapSec===myLapSec) return;
+      // Carry on from the same spot on the track at the new speed.
+      const now=svg.getCurrentTime(), lapPart=((now-myBegin)/myLapSec)%1;
+      myLapSec=lapSec; myBegin=now-lapPart*lapSec;
+      sync();
+    };
+    return { svg, setMyPaint, setMyWpm };
   };
   const makeModeCard = ({ id, className, number, title, description, cta, color, icon, tag, action, quick = false }) => {
     const makeInfinityIcon = () => {
@@ -853,7 +882,7 @@ export function buildHomeOverlay({
       el('span', { className: 'ttd-mode-title', textContent: title }),
       el('span', { className: 'ttd-mode-description', textContent: description }),
     ];
-    if (quick) children.push(el('div', { className: 'ttd-mini-track', ariaHidden: 'true' }, [makeQuickTrack()]), el('span', { className: 'ttd-mode-live' }, [el('i'), document.createTextNode('3 RACING NOW')]));
+    if (quick) children.push(el('div', { className: 'ttd-mini-track', ariaHidden: 'true' }, [makeQuickTrack().svg]), el('span', { className: 'ttd-mode-live' }, [el('i'), document.createTextNode('3 RACING NOW')]));
     children.push(el('span', { className: 'ttd-mode-cta-shell' }, [button]));
     return el('article', { id, className: `ttd-mode-card ${className}`, style: { '--c': color }, role: 'button', tabIndex: '0', onclick: () => action && action(), onkeydown: (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); action && action(); } } }, children);
   };
@@ -1090,13 +1119,14 @@ export function buildHomeOverlay({
     ...[['BEST WPM', homeWpm], ['ACCURACY', homeAccuracy], ['RACES', homeRaces]].map(([label, value]) =>
       el('div', { className: 'tb-home-stat' }, [el('span', { textContent: label }), value]))
   ]);
+  const homeTrack = makeQuickTrack();
   const heroCopy = el('div', { className: 'tb-hero-copy' }, [
     el('span', { className: 'tb-hero-slashes', textContent: '//' }),
     el('h1', { textContent: 'READY TO RACE' }),
 
     el('div', { className: 'tb-hero-track', ariaHidden: 'true' }, [
       el('div', {className:'tb-circuit-caption'}, [el('span',{textContent:'CIRCUIT / 01'}), el('span',{textContent:'●  RACE SIM'})]),
-      makeQuickTrack()
+      homeTrack.svg
     ])
   ]);
   const homeCarImage = el('img', {
@@ -1166,18 +1196,39 @@ export function buildHomeOverlay({
       el('span', { className: 'tb-progress-stat-label', textContent: label }), valEl
     ]);
     card.style.setProperty('--stat-accent', accent);
-    return { card, valEl };
+    card.style.setProperty('--i', Number(index) - 1);
+    return { card, valEl, text: value, frame: 0 };
+  };
+  const setStat = (stat, text) => {
+    cancelAnimationFrame(stat.frame);
+    stat.text = text;
+    stat.valEl.textContent = text;
+  };
+  // Count a stat up from zero, keeping any suffix such as "%".
+  const countUpStat = (stat, delayMs) => {
+    const target = parseInt(stat.text, 10);
+    if (!(target > 0)) return;
+    const suffix = stat.text.slice(String(target).length);
+    const start = performance.now() + delayMs;
+    const tick = (now) => {
+      const t = Math.min(1, Math.max(0, (now - start) / 900));
+      stat.valEl.textContent = Math.round(target * (1 - (1 - t) ** 3)) + suffix;
+      if (t < 1) stat.frame = requestAnimationFrame(tick);
+    };
+    cancelAnimationFrame(stat.frame);
+    tick(performance.now());
   };
   const statBestWpm = makeStatCard('BEST WPM', '—', '#65dce6', '01');
   const statAccuracy = makeStatCard('RECENT ACCURACY', '—', '#65dce6', '02');
   const statRaces = makeStatCard('RACES COMPLETED', '0', '#dcebf2', '03');
   const statWins = makeStatCard('RACE WINS', '0', '#ffc27c', '04');
-  [statBestWpm, statAccuracy, statRaces, statWins].forEach(stat => statsGrid.appendChild(stat.card));
+  const progressStats = [statBestWpm, statAccuracy, statRaces, statWins];
+  progressStats.forEach(stat => statsGrid.appendChild(stat.card));
   const recentListEl = el('div', { className: 'tb-race-history', tabIndex: 0, ariaLabel: 'Recent race history' });
   const recentCard = el('section', { className: 'tb-history-section' }, [
     el('div', { className: 'tb-history-heading' }, [
       el('h3', { textContent: 'RECENT RACES' }),
-      el('span', { textContent: 'Latest 20 results · Route schematics' })
+      el('span', { textContent: 'Latest 20 results' })
     ]),
     recentListEl
   ]);
@@ -1205,7 +1256,12 @@ export function buildHomeOverlay({
     bodyContainer.style.display = '';
     homeHero.style.display = 'none';
     heroSection.style.display = 'none';
+    // Showing the section restarts its CSS entrance animations; the counters follow along.
+    const entering = progressSection.style.display === 'none';
     progressSection.style.display = 'flex';
+    if (entering && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      progressStats.forEach((stat, i) => countUpStat(stat, 150 + i * 80));
+    }
     if (footer) footer.style.display = '';
     setActiveNav(btnNavProgress);
     overlay.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1227,6 +1283,7 @@ export function buildHomeOverlay({
     const activeHex = typeof selectedPaintHex === 'number' ? selectedPaintHex : activeCar.defaultColor;
     const cssHex = `#${activeHex.toString(16).padStart(6, '0')}`;
     showcaseCard.style.setProperty('--pit-accent', cssHex);
+    homeTrack.setMyPaint(cssHex);
     const distance = hex => [16, 8, 0].reduce((sum, shift) =>
       sum + (((hex >> shift) & 255) - ((activeHex >> shift) & 255)) ** 2, 0);
     const paint = PAINT_PALETTE.find(p => p.hex === activeHex) ||
@@ -1289,14 +1346,15 @@ export function buildHomeOverlay({
     const totalRaces = user ? Math.max(accountRaces, recentRaces.length) : recentRaces.length;
     const totalWins = user ? Math.max(accountWins, localWins) : localWins;
 
+    homeTrack.setMyWpm(bestWpm);
     homeWpm.textContent = bestWpm > 0 ? String(bestWpm) : '—';
     const accuracySamples = recentRaces.map(r => Number(r.accuracy)).filter(Number.isFinite);
     homeAccuracy.textContent = accuracySamples.length ? Math.round(accuracySamples.reduce((a,b) => a+b, 0) / accuracySamples.length) + '%' : '—';
     homeRaces.textContent = String(totalRaces);
-    statAccuracy.valEl.textContent = homeAccuracy.textContent;
-    statBestWpm.valEl.textContent = bestWpm > 0 ? `${bestWpm}` : '—';
-    statRaces.valEl.textContent = `${totalRaces}`;
-    statWins.valEl.textContent = `${totalWins}`;
+    setStat(statAccuracy, homeAccuracy.textContent);
+    setStat(statBestWpm, bestWpm > 0 ? `${bestWpm}` : '—');
+    setStat(statRaces, `${totalRaces}`);
+    setStat(statWins, `${totalWins}`);
 
     recentListEl.replaceChildren();
     const records = Array.isArray(recentRaces) ? recentRaces.slice(0, 20) : [];
@@ -1304,29 +1362,33 @@ export function buildHomeOverlay({
       recentListEl.appendChild(el('div', { className: 'tb-history-empty', textContent: 'No completed races yet. Your next race will appear here.' }));
       return;
     }
-    const maps = {
-      alpine: ['alpine', 'Alpine Valley'],
-      forest: ['forest', 'Redwood Forest'],
-      redwood: ['forest', 'Redwood Forest'],
-      snowworld: ['alpine', 'Snow World'],
-      nightcity: ['nightcity', 'Night City']
-    };
-    records.forEach(r => {
-      const [mapStyle, mapName] = maps[r.mapId] || ['unknown', 'Unknown route'];
+    records.forEach((r, i) => {
+      const [mapName, artPath, accent] = MAP_CARDS[r.mapId] || ['Unknown route'];
       const mode = r.mode === 'ONLINE' ? 'Quick Match' : r.mode === 'ENDLESS' ? 'Endless' : 'Solo Practice';
       const time = Number(r.finishTimeSec);
-      const card = el('article', { className: 'tb-race-card tb-route-' + mapStyle }, [
+      const art = el('div', { className: 'tb-race-art', ariaHidden: 'true' });
+      if (artPath) art.style.backgroundImage = `url("${import.meta.env.BASE_URL}${artPath}")`;
+      const card = el('article', { className: 'tb-race-card' }, [
+        art,
         el('div', { className: 'tb-race-card-top' }, [
           el('span', { className: 'tb-race-mode', textContent: mode }),
-          el('span', { className: 'tb-race-rank', textContent: r.rank ? '#' + r.rank : '—' })
+          el('span', { className: 'tb-race-rank' + (r.rank === 1 ? ' is-win' : ''), textContent: r.rank ? '#' + r.rank : '—' })
         ]),
         el('div', { className: 'tb-race-card-bottom' }, [
-          el('strong', { textContent: mapName }),
-          el('span', { textContent: Math.round(r.wpm || 0) + ' WPM · ' + Math.round(r.accuracy ?? 0) + '% accuracy' +
-            (Number.isFinite(time) && time > 0 ? ' · ' + time.toFixed(1) + 's' : '') }),
-          el('small', { textContent: r.carName || 'Race Car' })
+          el('div', { className: 'tb-race-info' }, [
+            el('strong', { textContent: mapName }),
+            el('span', { textContent: Math.round(r.accuracy ?? 0) + '% accuracy' +
+              (Number.isFinite(time) && time > 0 ? ' · ' + time.toFixed(1) + 's' : '') }),
+            el('small', { textContent: r.carName || 'Race Car' })
+          ]),
+          el('div', { className: 'tb-race-wpm' }, [
+            el('b', { textContent: String(Math.round(r.wpm || 0)) }),
+            ' WPM'
+          ])
         ])
       ]);
+      card.style.setProperty('--i', Math.min(i, 11));
+      if (accent) card.style.setProperty('--map-accent', accent);
       recentListEl.appendChild(card);
     });
   };

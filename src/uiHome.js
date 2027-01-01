@@ -858,7 +858,7 @@ export function buildHomeOverlay({
     return el('article', { id, className: `ttd-mode-card ${className}`, style: { '--c': color }, role: 'button', tabIndex: '0', onclick: () => action && action(), onkeydown: (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); action && action(); } } }, children);
   };
   const modeGrid = el('div', { className: 'ttd-mode-grid' }, [
-    makeModeCard({ id: 'btn-quick-match', className: 'ttd-mode-card-quick', number: '01', title: 'QUICK MATCH', description: 'Race live opponents on a random track. Fastest typist takes the win.', cta: 'FIND A MATCH', color: 'var(--orange)', action: onQuickMatch, quick: true }),
+    makeModeCard({ id: 'btn-quick-match', className: 'ttd-mode-card-quick', number: '01', title: 'QUICK MATCH', description: 'A 2 km race against live opponents. First across the line wins.', cta: 'FIND A MATCH', color: 'var(--orange)', action: onQuickMatch, quick: true }),
     makeModeCard({ id: 'btn-solo-practice', className: 'ttd-mode-card-solo', number: '02', title: 'SOLO PRACTICE', description: 'Race the AI fleet with no pressure. Warm up your hands and chase a clean finish.', cta: 'START PRACTICE', color: 'var(--blue)', icon: '◷', tag: el('span', { className: 'tag', textContent: 'WARM UP' }), action: onPlaySolo }),
     makeModeCard({ id: 'btn-endless-mode', className: 'ttd-mode-card-endless', number: '03', title: 'ENDLESS', description: 'Keep typing through continuous passages. How long can you hold top speed?', cta: 'GO ENDLESS', color: 'var(--green)', icon: '∞', tag: el('span', { className: 'tag', textContent: 'NO BEST YET' }), action: onPlayEndless }),
   ]);
@@ -1123,7 +1123,7 @@ export function buildHomeOverlay({
   heroSection.before(homeHero);
   modeIntro.remove();
   modeGrid.replaceChildren(...[
-    ['01', '4P ONLINE', 'RANKED', 'QUICK MATCH', 'Race live opponents on rotating tracks', 'LIVE QUEUE · FAST MATCHMAKING', onQuickMatch],
+    ['01', '4P ONLINE', 'RANKED', 'QUICK MATCH', 'First to the 2 km line wins', 'LIVE QUEUE · FAST MATCHMAKING', onQuickMatch],
     ['02', 'AI FLEET', 'PRACTICE', 'SOLO PRACTICE', 'Sharpen your typing against the AI grid', 'GHOST CAR MODE · TYPING TRAINING', onPlaySolo],
     ['03', 'ENDURANCE', 'HIGH SCORE', 'ENDLESS', 'Continuous passages with no finish line', 'NO LIMIT · SPEED RUN', onPlayEndless],
     ['04', 'PRIVATE ROOM', 'CUSTOM', 'ROOM MATCH', 'Host a private grid or join by code', '2–4 PLAYERS · PRIVATE LOBBY', onRoomMatch]

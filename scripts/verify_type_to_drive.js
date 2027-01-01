@@ -128,7 +128,8 @@ assert(speedAfterCoast > 0, 'Car retains natural momentum and does not stop inst
 // 7. Requirement 7: The car eventually comes to a complete stop
 // ---------------------------------------------------------------------------
 console.log('\n--- 7. Testing Car Eventually Reaches Complete Stop (0 KM/H) ---');
-for (let i = 0; i < 300; i++) {
+// The car now coasts slowly, so allow it 20 seconds.
+for (let i = 0; i < 1200; i++) {
   car.step(DT);
 }
 assert(car.speed === 0 && car.getSpeedKmh() === 0, 'Car cleanly reached complete stop (0 KM/H) after typing stopped');

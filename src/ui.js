@@ -1278,7 +1278,7 @@ export class UIController {
     const avgWpmVal = stats.avgWpm !== undefined ? stats.avgWpm.toFixed(1) : '0.0';
     const peakWpmVal = stats.peakWpm !== undefined ? stats.peakWpm.toFixed(1) : '0.0';
     const accuracyVal = stats.accuracy !== undefined ? `${stats.accuracy.toFixed(1)}%` : '100%';
-    const totalWordsVal = (stats.isEndless || stats.isTypingTest || stats.isTimedQuickMatch)
+    const totalWordsVal = (stats.isEndless || stats.isTypingTest || stats.isDistanceRace)
       ? `${stats.wordsTyped ?? 0}`
       : (stats.wordsTyped !== undefined ? `${stats.wordsTyped} / ${stats.totalWords || stats.wordsTyped}` : (stats.totalWords || '60'));
 
@@ -1291,12 +1291,12 @@ export class UIController {
         { label: 'WORDS TYPED', value: totalWordsVal, color: 'var(--ink)' },
       ]
       : [
-        { label: stats.isTimedQuickMatch ? 'MATCH TIME' : stats.isEndless ? 'RUN TIME' : 'FINISH TIME', value: finishTimeStr, color: CYAN },
+        { label: stats.isEndless ? 'RUN TIME' : stats.isDistanceRace && stats.distance < stats.raceDistance ? 'RACE TIME' : 'FINISH TIME', value: finishTimeStr, color: CYAN },
         { label: 'AVERAGE WPM', value: avgWpmVal, color: 'var(--ink)' },
         { label: 'PEAK WPM', value: peakWpmVal, color: EMERALD },
         { label: 'ACCURACY', value: accuracyVal, color: 'var(--ink)' },
         { label: 'TOTAL WORDS TYPED', value: `${totalWordsVal}`, color: 'var(--ink)' },
-        { label: stats.isEndless || stats.isTimedQuickMatch ? 'DISTANCE TRAVELED' : 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance ?? (stats.isEndless ? 0 : 1250))} M`, color: 'var(--ink)' },
+        { label: stats.isEndless ? 'DISTANCE TRAVELED' : 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance ?? (stats.isEndless ? 0 : 1250))} M`, color: 'var(--ink)' },
       ];
 
     statItems.forEach(item => {
@@ -1355,7 +1355,7 @@ export class UIController {
           },
         });
         const left = el('span', { textContent: `#${s.rank}  ${s.name} (${s.carName || 'Racer'})`, style: { fontWeight: '700', color: 'var(--ink)' } });
-        const right = el('span', { textContent: stats.isTimedQuickMatch ? `${Math.round(s.z || 0)} m • ${s.wpm} WPM` : `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : 'Racing'}`, style: { color: CYAN } });
+        const right = el('span', { textContent: `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : `${Math.max(1, Math.round(stats.raceDistance - (s.z || 0)))} m to go`}`, style: { color: CYAN } });
         row.appendChild(left);
         row.appendChild(right);
         podiumBox.appendChild(row);
@@ -1522,7 +1522,8 @@ export class UIController {
     distanceM = 0,
     timeRemainingSec = undefined,
     isEndless = false,
-    isTimedQuickMatch = false,
+    isDistanceRace = false,
+    raceDistance = 2000,
     isTypingTest = false,
     typingTestLap = 1,
   } = {}) {
@@ -1555,7 +1556,7 @@ export class UIController {
 
     // 2. Words Counter
     if (this.wordsCounterValueEl) {
-      this.wordsCounterValueEl.textContent = (isEndless || isTypingTest || isTimedQuickMatch)
+      this.wordsCounterValueEl.textContent = (isEndless || isTypingTest || isDistanceRace)
         ? `${wordsTyped} WORDS`
         : `${wordsTyped} / ${totalWords}`;
     }
@@ -1591,9 +1592,9 @@ export class UIController {
 
     if (this.distanceValueEl && !isTypingTest) {
       const meters = Math.max(0, distanceM);
-      this.distanceValueEl.textContent = meters >= 1000
-        ? `${(meters / 1000).toFixed(2)} km`
-        : `${Math.floor(meters)} m`;
+      this.distanceValueEl.textContent = isDistanceRace
+        ? `${(meters / 1000).toFixed(2)} / ${raceDistance / 1000} km`
+        : meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.floor(meters)} m`;
     }
   }
 

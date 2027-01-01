@@ -1,3 +1,4 @@
+import { shuffledRaceMaps } from '../shared/raceMaps.js';
 import crypto from 'crypto';
 import {
   CAR_SUMMARY_LIST,
@@ -41,8 +42,8 @@ export class RoomManager {
     this.rooms = new Map(); // roomId -> room
     this.clientToRoom = new Map(); // ws -> roomId
     this.reconnectGrants = new Map(); // token -> { roomId, racerId, expiresAt }
-    this.mapQueue = ['alpine', 'forest', 'nightcity', 'snowworld'];
-    this.mapQueueIndex = 0;
+    this.mapQueue = [];
+    this.lastMap = null;
   }
 
   _raceTimeLimit(room) {
@@ -50,9 +51,9 @@ export class RoomManager {
   }
 
   _nextQueuedMap() {
-    const mapId = this.mapQueue[this.mapQueueIndex % this.mapQueue.length];
-    this.mapQueueIndex = (this.mapQueueIndex + 1) % this.mapQueue.length;
-    return mapId;
+    if (!this.mapQueue.length) this.mapQueue = shuffledRaceMaps(this.lastMap);
+    this.lastMap = this.mapQueue.shift();
+    return this.lastMap;
   }
 
   _send(ws, payload) {
@@ -127,7 +128,7 @@ export class RoomManager {
     return null;
   }
 
-  joinQueue(ws, { name, carId, paintHex, mapId, userId = null, roomAction, roomCode } = {}) {
+  joinQueue(ws, { name, carId, paintHex, mapId, userId = null, roomAction, roomCode, waitsForWorld = false } = {}) {
     // Socket fields are untrusted: anything that is not text is ignored.
     if (typeof name !== 'string') name = '';
     let privateRoom = null;
@@ -160,11 +161,11 @@ export class RoomManager {
         id: roomId,
         raceId: crypto.randomUUID(),
         status: 'WAITING', // 'WAITING' | 'COUNTDOWN' | 'RACING' | 'FINISHED'
-        mapId: this.mapQueue[this.mapQueueIndex % this.mapQueue.length],
+        mapId: this._nextQueuedMap(),
         passage: makePassage({ difficulty: 'easy', targetWords: 85 }),
         racers: [],
         queueRemaining: this.queueWaitSeconds,
-        currentCountdown: 3,
+        currentCountdown: 2,
         queueTimer: null,
         countdownTimer: null,
         tickTimer: null,
@@ -209,6 +210,8 @@ export class RoomManager {
       statsRecorded: false,
       statsInFlight: false,
       reconnectToken: null,
+      waitsForWorld: Boolean(waitsForWorld),
+      worldReady: false,
       disconnectTimer: null,
     };
 
@@ -276,11 +279,10 @@ export class RoomManager {
   _launchRoom(room) {
     if (room.status !== 'WAITING') return;
     room.status = 'COUNTDOWN';
-    room.mapId = this._nextQueuedMap();
     // Long enough that nobody runs out of words before the 2 km line.
     room.passage = makeQuickMatchTimeTrialPassage();
     room.worldSeed = crypto.randomUUID();
-    room.currentCountdown = 3;
+    room.currentCountdown = 2;
     if (room.queueTimer) {
       clearInterval(room.queueTimer);
       room.queueTimer = null;
@@ -322,6 +324,30 @@ export class RoomManager {
       }
     }
 
+    if (room.racers.some(r => r.ws && r.waitsForWorld)) {
+      room.waitingForWorlds = true;
+      room.worldTimer = setTimeout(() => {
+        this._broadcast(room, { type: 'MATCH_CANCELLED', reason: 'A player could not load the environment in time.' });
+        this._cleanupRoom(room.id);
+      }, 60000);
+    } else this._beginCountdown(room);
+  }
+
+  worldReady(ws) {
+    const room = this.rooms.get(this.clientToRoom.get(ws));
+    if (!room?.waitingForWorlds || room.status !== 'COUNTDOWN') return;
+    const racer = room.racers.find(r => r.ws === ws);
+    if (!racer) return;
+    racer.worldReady = true;
+    if (room.racers.every(r => !r.waitsForWorld || r.worldReady)) {
+      clearTimeout(room.worldTimer);
+      room.worldTimer = null;
+      room.waitingForWorlds = false;
+      this._startRace(room);
+    }
+  }
+
+  _beginCountdown(room) {
     this._broadcast(room, { type: 'COUNTDOWN', value: room.currentCountdown });
 
     room.countdownTimer = setInterval(() => {
@@ -645,6 +671,7 @@ export class RoomManager {
 
     this._send(ws, {
       type: 'ROOM_RESTORED',
+      waitingForWorlds: Boolean(room.waitingForWorlds),
       roomId: room.id,
       status: room.status,
       privateCode: room.privateCode || null,
@@ -736,6 +763,12 @@ export class RoomManager {
     const room = this.rooms.get(roomId);
     if (!room) return;
 
+    if (room.waitingForWorlds) {
+      this._broadcast(room, { type: 'MATCH_CANCELLED', reason: 'A player left while the environment was loading.' });
+      this._cleanupRoom(roomId);
+      return;
+    }
+
     const racer = room.racers.find(r => r.ws === ws);
     if (racer) {
       if (racer.disconnectTimer) {
@@ -778,6 +811,7 @@ export class RoomManager {
     const room = this.rooms.get(roomId);
     if (!room) return;
     if (room.queueTimer) clearInterval(room.queueTimer);
+    if (room.worldTimer) clearTimeout(room.worldTimer);
     if (room.countdownTimer) clearInterval(room.countdownTimer);
     if (room.tickTimer) clearInterval(room.tickTimer);
     if (room.cleanupTimer) clearTimeout(room.cleanupTimer);

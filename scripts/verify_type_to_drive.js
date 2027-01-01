@@ -1,3 +1,4 @@
+import { RACE_MAPS, isStreamedRaceMap } from '../shared/raceMaps.js';
 import { pickRaceMap } from '../src/raceMapRotation.js';
 /**
  * verify_type_to_drive.js
@@ -251,16 +252,16 @@ mapGame.ui = { setSelectedMap: (id) => mapCalls.ui.push(id) };
 const originalRandom = Math.random;
 const randomSequence = [0, 0.34, 0.99];
 Math.random = () => randomSequence.shift() ?? 0;
-const picks = [mapGame._pickRandomMap(), mapGame._pickRandomMap(), mapGame._pickRandomMap()];
+const picks = RACE_MAPS.map(() => mapGame._pickRandomMap());
 Math.random = originalRandom;
-assert(new Set(picks).size === 3, 'Shuffled map rotation covers all three tracks');
-assert(mapGame.currentMapId === picks[2], 'Random map selection updates the active map');
+assert(new Set(picks).size === RACE_MAPS.length, 'Shuffled rotation covers every race track');
+assert(mapGame.currentMapId === picks.at(-1), 'Random map selection updates the active map');
 const savedMaps = new Map();
 const storage = { getItem: (key) => savedMaps.get(key), setItem: (key, value) => savedMaps.set(key, value) };
-const afterReload = Array.from({ length: 6 }, () => pickRaceMap(undefined, storage, () => 0).last);
-assert(new Set(afterReload.slice(0, 3)).size === 3 && new Set(afterReload.slice(3)).size === 3
-  && afterReload[2] !== afterReload[3], 'Fresh page loads continue the shuffle without adjacent repeats');
-assert(mapCalls.world.join(',') === picks.join(',') && mapCalls.audio.join(',') === picks.join(',') && mapCalls.ui.join(',') === picks.join(','),
+const afterReload = Array.from({ length: 2 * RACE_MAPS.length }, () => pickRaceMap(undefined, storage, () => 0).last);
+assert(new Set(afterReload.slice(0, RACE_MAPS.length)).size === RACE_MAPS.length && new Set(afterReload.slice(RACE_MAPS.length)).size === RACE_MAPS.length
+  && afterReload[RACE_MAPS.length - 1] !== afterReload[RACE_MAPS.length], 'Fresh page loads continue the shuffle without adjacent repeats');
+assert(mapCalls.world.join(',') === picks.map(id => isStreamedRaceMap(id) ? 'alpine' : id).join(',') && mapCalls.audio.join(',') === picks.join(',') && mapCalls.ui.join(',') === picks.join(','),
   'Random map selection updates world, ambience, and home track label');
 
 console.log('\n====================================================');

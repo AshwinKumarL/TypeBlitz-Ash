@@ -27,7 +27,7 @@ async function wait(client, predicate, label, timeout = 8000) {
   }
   throw Error('Timed out: ' + label);
 }
-const join = (c, roomAction, roomCode) => c.send({ type: 'JOIN_QUEUE', name: 'Guest', carId: 'race-car', roomAction, roomCode });
+const join = (c, roomAction, roomCode) => c.send({ type: 'JOIN_QUEUE', waitsForWorld: true, name: 'Guest', carId: 'race-car', roomAction, roomCode });
 try {
   const host = await connect(), friend = await connect(), publicPlayer = await connect();
   join(host, 'create');
@@ -51,6 +51,12 @@ try {
   const [a, b] = await Promise.all([host, friend].map(c => wait(c, m => m.type === 'MATCH_FOUND', 'match')));
   assert.equal(a.roomId, b.roomId);
   assert.equal(a.racers.length, 2);
+  assert.equal(a.mapId, b.mapId);
+  assert.equal(a.worldSeed, b.worldSeed);
+  host.send({ type: 'WORLD_READY' });
+  await new Promise(resolve => setTimeout(resolve, 2100));
+  assert.equal(host.messages.some(m => m.type === 'COUNTDOWN'), false);
+  friend.send({ type: 'WORLD_READY' });
   await wait(host, m => m.type === 'COUNTDOWN' && m.value === 0, 'start');
   assert.equal(publicPlayer.messages.some(m => m.type === 'MATCH_FOUND'), false);
   console.log('PASS: private create, invalid code, public isolation, join, host authorization, two-friend race and countdown');

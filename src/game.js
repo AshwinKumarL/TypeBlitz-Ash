@@ -10,7 +10,10 @@ import { StraightWorld } from './straightRoad.js';
 import { SnowWorldView } from './snowWorldView.js';
 import { MeridianEndless, ShuffledMeridian } from './meridianEndless.js';
 import { SnowRaceView } from './snowRaceView.js';
-import { NeonWorldView } from './neonWorldView.js';
+import { CastleView } from './castleView.js';
+import { EmberWorldView } from './emberWorld.js';
+import { RaceLoading } from './raceLoading.js';
+import { isStreamedRaceMap } from '../shared/raceMaps.js';
 import { RACE_DISTANCE_M } from '../shared/raceDrive.js';
 
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
@@ -75,13 +78,10 @@ export class Game {
     this.snowWorld = new SnowWorldView(this.scene, straightObjects);
     this.meridianWorld = new SnowWorldView(this.scene, straightObjects, MeridianEndless, '/models/meridian/endless');
     this.storyWorlds = {
-      ember: new SnowWorldView(this.scene, straightObjects, ShuffledMeridian, '/models/ember/endless'),
-      // Streamed city. The simpler set in /models/neon/endless is kept; swap this line to restore it.
-      neon: new NeonWorldView(this.scene, straightObjects, {
-        onDistrict: (name, distanceM) => this.ui.showZoneBanner(name, distanceM),
-      })
+      ember: new EmberWorldView(this.scene, straightObjects, this.camera),
+      castle: new CastleView(this.scene, straightObjects)
     };
-    this.snowRace = new SnowRaceView(this.scene, straightObjects);
+    this.snowRace = new SnowRaceView(this.scene, straightObjects, this.camera);
 
     // 3. Player Car (Overhauled Aerodynamic Low-Poly GT Supercar with Dual Exhausts)
     this.carMesh = createPlayerSupercarMesh(0xe11d48, 0x0f172a);
@@ -114,7 +114,9 @@ export class Game {
 
     // 7. Audio System (Engine Hum, Mechanical Key Clicks, Typo Sounds, Fanfare)
     this.audio = new AudioManager();
-    this.storyWorlds.neon.audio = this.audio;
+    this.castleRace = new CastleView(this.scene, straightObjects);
+    this.raceLoading = new RaceLoading();
+    this.loadGeneration = 0;
 
     // 8. Typing Engine & WPM Calculator
     this.typingEngine = new TypingEngine();
@@ -276,15 +278,7 @@ export class Game {
     this._refreshHomeProgress();
   }
 
-  _pickRandomMap(includeSnow = false) {
-    if (includeSnow && Math.random() < 0.25) {
-      this.currentMapId = 'snowworld';
-      this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
-      this.world.setMap('alpine');
-      this.audio?.setMapAmbience?.('alpine');
-      this.ui.setSelectedMap('snowworld');
-      return 'snowworld';
-    }
+  _pickRandomMap() {
     let storage;
     try {
       storage = globalThis.localStorage;
@@ -294,7 +288,7 @@ export class Game {
     this._raceMapRotation = pickRaceMap(this._raceMapRotation, storage);
     const picked = this._raceMapRotation.last;
     this.currentMapId = picked;
-    this.world.setMap(picked);
+    this.world.setMap(isStreamedRaceMap(picked) ? 'alpine' : picked);
     this.audio?.setMapAmbience?.(picked);
     this.ui.setSelectedMap(picked);
     return picked;
@@ -784,7 +778,7 @@ export class Game {
       this.state = 'LOBBY';
       if (msg.mapId && msg.mapId !== this.currentMapId) {
         this.currentMapId = msg.mapId;
-        this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
+        this.world.setMap(isStreamedRaceMap(this.currentMapId) ? 'alpine' : this.currentMapId);
         if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
         this.ui.setSelectedMap(this.currentMapId);
       }
@@ -823,7 +817,7 @@ export class Game {
       // Online races finish at the finish line when the shared passage is completed.
       this.world.setEndlessMode(false);
       this.ui.setEndlessHUD(false);
-      this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
+      this.world.setMap(isStreamedRaceMap(this.currentMapId) ? 'alpine' : this.currentMapId);
       if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
       this.ui.setSelectedMap(this.currentMapId);
 
@@ -848,9 +842,17 @@ export class Game {
 
       this.ui.showHUD();
       this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
+      void this._loadDrive(null,null,true);
+    };
+
+    this.network.onMatchCancelled = (reason) => {
+      this.returnToHome();
+      this.ui.showConnectionNotice(reason || 'Match cancelled.');
+      setTimeout(() => this.ui.hideConnectionNotice(), 5000);
     };
 
     this.network.onCountdown = (val) => {
+      this.raceLoading.hide();
       if (val > 0) {
         this.ui.showCountdown(val);
         if (this.audio.playCountdownBeep) {
@@ -893,13 +895,14 @@ export class Game {
 
     this.network.onRoomRestored = (msg) => {
       this.ui.hideConnectionNotice();
+      const resumeWorld = this.state !== 'PLAYING' && this.state !== 'PAUSED';
       this.mode = 'ONLINE';
       this.localRacerId = msg.yourId;
       this.snowRaceSeed = msg.worldSeed;
 
       if (msg.mapId && msg.mapId !== this.currentMapId) {
         this.currentMapId = msg.mapId;
-        this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
+        this.world.setMap(isStreamedRaceMap(this.currentMapId) ? 'alpine' : this.currentMapId);
         this.ui.setSelectedMap(this.currentMapId);
       }
 
@@ -939,11 +942,16 @@ export class Game {
       if (msg.status === 'COUNTDOWN') {
         this.state = 'COUNTDOWN';
         this.typingEngine.setActive(false);
-        this.ui.showCountdown(msg.countdown || 1);
+        if (msg.waitingForWorlds) void this._loadDrive(null, null, true);
+        else this.ui.showCountdown(msg.countdown || 1);
       } else {
         this.state = 'PLAYING';
         this.elapsedTimeSec = msg.elapsedSec || this.elapsedTimeSec;
         this.serverElapsedSec = this.elapsedTimeSec;
+        if (resumeWorld) {
+          void this._loadDrive(null, { elapsedMs: this.elapsedTimeSec * 1000 }, true, true);
+          return;
+        }
         this.typingEngine.setActive(true);
         this.ui.hideCountdown();
         this.audio.startEngine();
@@ -951,6 +959,8 @@ export class Game {
     };
 
     this.network.onRoomLost = (msg) => {
+      this.loadGeneration++;
+      this.raceLoading.hide();
       this.ui.hideConnectionNotice();
       this.typingEngine.setActive(false);
       this.audio.stopEngine();
@@ -974,6 +984,8 @@ export class Game {
 
     this.network.onMatchEnd = (msg) => {
       if (this.mode !== 'ONLINE') return;
+      this.loadGeneration++;
+      this.raceLoading.hide();
       this.latestStandings = (msg.standings || []).map(s => ({
         ...s,
         isLocal: s.id === this.localRacerId,
@@ -1052,7 +1064,13 @@ export class Game {
   }
 
   returnToHome() {
+    this.loadGeneration++;
+    this.raceLoading?.hide();
     this._saveStory();
+    this.castleRace?.stop();
+    this.snowRace?.stop();
+    this.endlessWorld?.stop();
+    this.endlessWorld = null;
     this.typingEngine.setActive(false);
     this.audio.stopEngine();
     this.audio.stopMusic();
@@ -1141,7 +1159,7 @@ export class Game {
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const mapToUse = this._pickRandomMap(true);
+    const mapToUse = this._pickRandomMap();
     this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now());
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
@@ -1168,6 +1186,48 @@ export class Game {
     this.ui.hideFinish();
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), this.typingEngine.getCharIndex());
+    void this._loadDrive();
+  }
+
+  async _loadDrive(streamed = null, checkpoint = null, online = false, restoring = false) {
+    const generation = ++this.loadGeneration;
+    this.state = 'LOADING';
+    this.typingEngine.setActive(false);
+    this.raceLoading.show(this.currentMapId);
+    try {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (generation !== this.loadGeneration) return;
+      let environment;
+      if (streamed) {
+        const distance = checkpoint.distanceM ?? (checkpoint.correctChars || 0) * 0.5;
+        environment = streamed.start(this.storyCheckpoint.routeSeed, distance);
+      } else if (this.currentMapId === 'castle') {
+        environment = this.castleRace.ensure(this.snowRaceSeed, 'castle');
+      } else if (isStreamedRaceMap(this.currentMapId)) {
+        environment = this.snowRace.ensure(this.snowRaceSeed, this.currentMapId, RACE_DISTANCE_M);
+      } else {
+        environment = this.world.preloadMap(this.currentMapId);
+      }
+      const ready = await this.raceLoading.track(environment, 'Loading the environment');
+      if (generation !== this.loadGeneration) return;
+      if (ready === false) throw new Error('Environment unavailable');
+      await this.raceLoading.ready(online && !restoring ? 'Waiting for racers' : 'Ready');
+      if (generation !== this.loadGeneration) return;
+      if (online && !restoring) {
+        this.network.worldReady();
+        return;
+      }
+      this.raceLoading.hide();
+      this.state = 'PLAYING';
+      this.typingEngine.setActive(true);
+      this.sessionStartTime = performance.now();
+      this.wpmCalc.start(this.sessionStartTime - (checkpoint?.elapsedMs || 0));
+    } catch (error) {
+      if (generation !== this.loadGeneration) return;
+      console.error('Unable to load environment', error);
+      this.state = 'LOAD_FAILED';
+      this.raceLoading.fail(() => online ? this.leaveOnlineMatch() : this.returnToHome());
+    }
   }
 
   _storyNotice(message) {
@@ -1194,7 +1254,9 @@ export class Game {
   }
   _saveStory() {
     if (this.mode !== 'ENDLESS' || !this.storyCheckpoint || !this.wpmCalc) return;
-    this.storyCheckpoint = { ...this.storyCheckpoint, charIndex: this.typingEngine.getCharIndex(),
+    this.storyCheckpoint = { ...this.storyCheckpoint,
+      ...(this.endlessWorld?.active && this.endlessWorld === this.storyWorlds?.castle ? { distanceM: this.endlessWorld.current - 40 } : {}),
+      charIndex: this.typingEngine.getCharIndex(),
       elapsedMs: Math.round(this.elapsedTimeSec * 1000), wordsCompleted: this.typingEngine.cumulativeWordsTyped || 0, correctChars: this.wpmCalc.totalCorrectChars,
       attempts: this.wpmCalc.totalAttemptedChars };
     this.storyClient.save(this.storyCheckpoint);
@@ -1228,7 +1290,7 @@ export class Game {
 
     this.world.setEndlessMode(true);
     if (!streamed) this.world.setMap(startMap);
-    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(story === 'neon' ? 'nightcity' : startMap);
+    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(startMap);
     this.ui.setSelectedMap(startMap);
 
     this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
@@ -1267,17 +1329,7 @@ export class Game {
     this.ui.setEndlessHUD(true);
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
-    if (streamed) {
-      const seed = this.storyCheckpoint.routeSeed;
-      void streamed.start(seed, (checkpoint.correctChars || 0) * 0.5).then(loaded => {
-        if (loaded === false) {
-          this.endlessWorld = null;
-          this.world.setMap('alpine');
-          this.currentMapId = 'alpine';
-          this._storyNotice('The story route could not load. Using Alpine Pass for this session.');
-        }
-      });
-    }
+    void this._loadDrive(streamed,checkpoint);
   }
 
   startTypingTest(durationSec = 60) {
@@ -1437,13 +1489,15 @@ export class Game {
   }
 
   restartGame() {
+    this.castleRace?.stop();
+    this.snowRace?.stop();
     this.mode = 'SOLO';
     this.state = 'PLAYING';
     this.raceLogged = false;
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const mapToUse = this._pickRandomMap(true);
+    const mapToUse = this._pickRandomMap();
     this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now());
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
@@ -1474,6 +1528,7 @@ export class Game {
 
     this.audio.startEngine();
     this.audio.startMusic();
+    void this._loadDrive();
   }
 
   _recordOnlineFinishOnce() {
@@ -1608,12 +1663,13 @@ export class Game {
     };
     this.car.raceMode = isRace;
     this.snowRace.restoreRacers();
-    const snowRaceWanted = ['SOLO', 'ONLINE'].includes(this.mode)
-      && ['COUNTDOWN', 'PLAYING', 'PAUSED', 'FINISHED'].includes(this.state);
-    if (snowRaceWanted) this.snowRace.ensure(this.snowRaceSeed || this.currentMapId, this.currentMapId,
-      RACE_DISTANCE_M);
-    else if (this.snowRace.key) this.snowRace.stop();
-    if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['PLAYING', 'PAUSED'].includes(this.state))) {
+    this.castleRace.restoreRacers();
+    if (this.state !== 'PAUSED') this.storyWorlds.castle.restoreRacers();
+    const raceView = this.currentMapId === 'castle' ? this.castleRace : this.snowRace;
+    const raceWanted = isRace && ['LOADING','COUNTDOWN','PLAYING','PAUSED','FINISHED'].includes(this.state);
+    for (const view of [this.castleRace,this.snowRace]) if (view.key && (!raceWanted || view !== raceView)) view.stop();
+    this.world.setRaceLayout(raceWanted && !isStreamedRaceMap(this.currentMapId), raceWanted && !isStreamedRaceMap(this.currentMapId));
+    if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['LOADING', 'PLAYING', 'PAUSED'].includes(this.state))) {
       this.endlessWorld.stop();
       this.endlessWorld = null;
     }
@@ -1815,16 +1871,17 @@ export class Game {
       }
     }
 
-    if (this.snowRace.active) {
-      this.snowRace.place(this.car.position.z, this.car.position, this.car.laneX,
+    if (raceView.active) {
+      raceView.place(this.car.position.z, this.car.position, this.car.laneX,
         this.state === 'COUNTDOWN' ? 'red' : 'green', dt);
+      raceView.pose?.(this.carMesh);
       if (this.mode === 'ONLINE') {
         for (const racer of this.remoteRacers.racers.values())
-          this.snowRace.projectRacer(racer.mesh, racer.mesh.position.z, racer.laneX);
+          raceView.projectRacer(racer.mesh, racer.mesh.position.z, racer.laneX);
         this.ui.updateNameplates(this.remoteRacers.getProjectedNameplates(this.camera, window.innerWidth, window.innerHeight));
       } else if (this.mode === 'SOLO') {
         for (const bot of this.botManager.getBots())
-          this.snowRace.projectRacer(bot.mesh, bot.mesh.position.z, bot.laneX);
+          raceView.projectRacer(bot.mesh, bot.mesh.position.z, bot.laneX);
       }
     }
     if (this.composer && this.bloomEnabled && (this.endlessWorld?.bloom || this.currentMapId === 'nightcity')) {

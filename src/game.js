@@ -11,7 +11,11 @@ import { StraightWorld, FINISH_LINE_Z } from './straightRoad.js';
 import { SnowWorldView } from './snowWorldView.js';
 import { MeridianEndless, ShuffledMeridian } from './meridianEndless.js';
 import { SnowRaceView } from './snowRaceView.js';
+import { NeonWorldView } from './neonWorldView.js';
 import { updateHumanTypingPace, racePositionForProgress, quickMatchDistance } from '../shared/adaptiveBotPace.js';
+
+// Longer than the server's typing ceiling allows anyone to cover in a 60 s Quick Match.
+const QUICK_MATCH_ROUTE_M = 10500;
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
 import { createPlayerSupercarMesh } from './carModels.js';
 import { StraightChaseCamera } from './camera.js';
@@ -75,7 +79,10 @@ export class Game {
     this.meridianWorld = new SnowWorldView(this.scene, straightObjects, MeridianEndless, '/models/meridian/endless');
     this.storyWorlds = {
       ember: new SnowWorldView(this.scene, straightObjects, ShuffledMeridian, '/models/ember/endless'),
-      neon: new SnowWorldView(this.scene, straightObjects, ShuffledMeridian, '/models/neon/endless')
+      // Streamed city. The simpler set in /models/neon/endless is kept; swap this line to restore it.
+      neon: new NeonWorldView(this.scene, straightObjects, {
+        onDistrict: (name, distanceM) => this.ui.showZoneBanner(name, distanceM),
+      })
     };
     this.snowRace = new SnowRaceView(this.scene, straightObjects);
 
@@ -110,6 +117,7 @@ export class Game {
 
     // 7. Audio System (Engine Hum, Mechanical Key Clicks, Typo Sounds, Fanfare)
     this.audio = new AudioManager();
+    this.storyWorlds.neon.audio = this.audio;
 
     // 8. Typing Engine & WPM Calculator
     this.typingEngine = new TypingEngine();
@@ -615,7 +623,9 @@ export class Game {
     this.ui.onPlayEndless = () => this.openStoryMenu();
     this.ui.onPlayTypingTest = (durationSec) => this.startTypingTest(durationSec);
     this.ui.onLeaveTypingTest = () => {
-      if (this.mode === 'TYPING_TEST' && this.state === 'PLAYING') {
+      // A finished or paused test must reset too: left in FINISHED, the next sign-in
+      // hid the whole menu and Enter on the home screen started an unseen test.
+      if (this.mode === 'TYPING_TEST' && this.state !== 'MENU') {
         this.typingEngine.setActive(false);
         this.audio.stopEngine();
         this.audio.stopMusic();
@@ -979,6 +989,7 @@ export class Game {
 
       if (this.state !== 'FINISHED') {
         this.state = 'FINISHED';
+        this.finishedAt = performance.now();
         this.audio.stopMusic();
         this.audio.playLapComplete();
       }
@@ -1084,16 +1095,30 @@ export class Game {
       if (e.key === 'Escape') {
         this.togglePause();
       } else if (e.key === 'Enter') {
+        // A focused control or open dialog owns Enter.
+        if (e.repeat || e.target?.closest?.('button, input, select, textarea, a, summary, dialog')
+          || document.querySelector('dialog[open]')) return;
         const authOpen = this.ui.authView && this.ui.authView.el.style.display !== 'none';
-        if (this.state === 'MENU' && !authOpen) {
+        if (this.state === 'MENU' && !authOpen && this._isHomeOnScreen()) {
           this.startGame();
         } else if (this.state === 'FINISHED') {
-          if (this.mode === 'ONLINE') this.enterQuickMatch();
-          else if (this.mode === 'TYPING_TEST') this.startTypingTest(this.typingTestDurationSec);
-          else this.restartGame();
+          // Same action as the PLAY AGAIN button (Endless used to start a solo race here).
+          e.preventDefault();
+          this.ui.onRestart?.();
         }
       }
     });
+  }
+
+  // Enter is the Solo Practice shortcut only while the mode tiles are really showing,
+  // not behind Progress, Typing Test, Garage or a lobby.
+  _isHomeOnScreen() {
+    const tile = document.querySelector('#menu-overlay.is-play-page .tb-mode-tile');
+    if (!tile) return false;
+    const box = tile.getBoundingClientRect();
+    if (!box.width) return false;
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return tile.contains(top);
   }
 
   // -------------------------------------------------------------------------
@@ -1205,7 +1230,7 @@ export class Game {
 
     this.world.setEndlessMode(true);
     if (!streamed) this.world.setMap(startMap);
-    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(startMap);
+    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(story === 'neon' ? 'nightcity' : startMap);
     this.ui.setSelectedMap(startMap);
 
     this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
@@ -1340,8 +1365,11 @@ export class Game {
 
     if (this.network.token && this.network.recordTypingTestResult) {
       this.network.recordTypingTestResult(record).then((user) => {
-        if (user) this._refreshHomeProgress();
-        else this._recordLocalTypingTest(record);
+        if (user) {
+          // The header shows best WPM, so it has to follow a new record too.
+          this.ui.updateProfileBadge(user.name, user);
+          this._refreshHomeProgress();
+        } else this._recordLocalTypingTest(record);
       });
     } else {
       this._recordLocalTypingTest(record);
@@ -1488,10 +1516,14 @@ export class Game {
   _finishChallenge() {
     if (this.state === 'FINISHED') return;
     this.state = 'FINISHED';
+    this.finishedAt = performance.now();
     this.typingEngine.setActive(false);
     this.audio.stopMusic();
     this.ui.hideRaceIntro();
     this.audio.playLapComplete();
+    // The last keystroke lands between frames, while rivals still sit at their
+    // on-screen places along the curved route. Rank them by race position instead.
+    this.snowRace.restoreRacers();
 
     if (this.mode === 'ONLINE') {
       const now = performance.now();
@@ -1525,11 +1557,17 @@ export class Game {
   }
 
   _renderFinishScreen() {
-    const now = performance.now();
-    const avgWpm = this.wpmCalc.getAverageWpm(now);
+    // Online results open only when the whole room is done, so the server's figure for my own
+    // run is used there: a clock read now would keep counting after I had finished.
+    const ownStanding = this.mode === 'ONLINE' ? this.latestStandings?.find(s => s.id === this.localRacerId) : undefined;
+    const avgWpm = ownStanding?.wpm ?? this.wpmCalc.getAverageWpm(this.finishedAt);
     const peakWpm = this.wpmCalc.getPeakWpm();
     const accuracy = this.wpmCalc.getAccuracy();
-    const distance = (this.mode === 'ONLINE' && this.latestStandings?.find(s => s.id === this.localRacerId)?.z) ?? this.car.position.z;
+    // Solo has no server standing. (`false ?? z` stays false, which ranked every solo result last.)
+    const serverZ = this.mode === 'ONLINE' ? this.latestStandings?.find(s => s.id === this.localRacerId)?.z : undefined;
+    const distance = serverZ ?? this.car.position.z;
+    // A finite race on a generated route is scored over that route's length.
+    const onRoute = this.mode === 'ONLINE' && !this.timedQuickMatch && this.snowRace.active;
     const progress = this.typingEngine.getProgress();
 
     let rank =
@@ -1557,7 +1595,7 @@ export class Game {
       accuracy,
       wordsTyped: progress.wordsTyped,
       totalWords: progress.totalWords,
-      distance: this.mode === 'SOLO' ? 1750 : this.currentMapId === 'snowworld' && this.mode === 'ONLINE'
+      distance: this.mode === 'SOLO' ? 1750 : onRoute
         ? Math.min(1, progress.charIndex / (this.typingEngine.getCurrentSentence().length || 1)) * 1750 : distance,
       standings: this.mode === 'ONLINE' ? this.latestStandings : null,
       isTimedQuickMatch: this.mode === 'ONLINE' && this.timedQuickMatch,
@@ -1577,7 +1615,9 @@ export class Game {
     this.snowRace.restoreRacers();
     const snowRaceWanted = ['SOLO', 'ONLINE'].includes(this.mode)
       && ['COUNTDOWN', 'PLAYING', 'PAUSED', 'FINISHED'].includes(this.state);
-    if (snowRaceWanted) this.snowRace.ensure(this.snowRaceSeed || this.currentMapId, this.currentMapId);
+    const timedRoute = this.mode === 'ONLINE' && this.timedQuickMatch;
+    if (snowRaceWanted) this.snowRace.ensure(this.snowRaceSeed || this.currentMapId, this.currentMapId,
+      timedRoute ? QUICK_MATCH_ROUTE_M : undefined);
     else if (this.snowRace.key) this.snowRace.stop();
     if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['PLAYING', 'PAUSED'].includes(this.state))) {
       this.endlessWorld.stop();
@@ -1640,7 +1680,12 @@ export class Game {
       });
     } else if (this.state === 'PLAYING') {
       // The timed test clock starts on its first printable keystroke.
-      if (this.mode !== 'TYPING_TEST' || this.typingTestStarted) this.elapsedTimeSec += dt;
+      // It follows the wall clock (pauses excluded): summing capped frame steps made
+      // a session run long on slow devices.
+      if (this.mode !== 'TYPING_TEST') this.elapsedTimeSec += dt;
+      else if (this.typingTestStarted) {
+        this.elapsedTimeSec = Math.min(this.typingTestDurationSec, (now - this.wpmCalc.sessionStartTime) / 1000);
+      }
 
       // 2. Compute Live WPM and Accuracy
       const liveWpm = this.wpmCalc.getLiveWpm(now);
@@ -1649,6 +1694,7 @@ export class Game {
       // DB and Builder drive the vehicle from rolling WPM, with physical
       // acceleration and drag. The WPM window already decays during idle.
       this.car.updateTargetSpeed(liveWpm, accuracy);
+      this.endlessWorld?.carry?.(this.car);
       this.car.step(dt);
 
       const playerZ = this.car.position.z;
@@ -1740,14 +1786,15 @@ export class Game {
       }
 
       // 6. Update Straight Road & Continuous Scenery (including Finish Line Arch)
-      if (this.mode === 'ENDLESS' && this.endlessWorld) this.endlessWorld.update(playerZ);
+      if (this.mode === 'ENDLESS' && this.endlessWorld) this.endlessWorld.update(playerZ, dt, this.car);
       else this.world.update(playerZ);
 
       // 7. Update Chase Camera with Dynamic FOV
       this.chaseCamera.update(dt, speedKmh);
 
       // 8. Update High-Speed Wind Streaks, Smoke & Nitro Flames/Sparks
-      this.speedEffects.update(dt, playerZ, speedKmh, this.car.position.x);
+      this.speedEffects.update(dt, playerZ, speedKmh, this.car.position.x,
+        this.mode === 'ENDLESS' && this.endlessWorld ? this.car.container : null);
 
       // 9. Update Engine Sound Pitch, Gearbox & Aerodynamic Wind (silent in Typing Test)
       if (this.mode !== 'TYPING_TEST') {
@@ -1770,10 +1817,10 @@ export class Game {
         wordsTyped: progress.wordsTyped,
         totalWords: progress.totalWords,
         position: rank,
-        distanceM: this.snowRace.active
-          ? Math.min(1, progress.charIndex / (this.typingEngine.getCurrentSentence().length || 1)) * 1750
-          : this.mode === 'SOLO' ? playerZ * 1750 / FINISH_LINE_Z
-          : this.mode === 'ONLINE' && this.timedQuickMatch ? quickMatchDistance(progress.charIndex) : playerZ,
+        distanceM: this.mode === 'ONLINE' && this.timedQuickMatch ? quickMatchDistance(progress.charIndex)
+          : this.snowRace.active
+            ? Math.min(1, progress.charIndex / (this.typingEngine.getCurrentSentence().length || 1)) * 1750
+            : this.mode === 'SOLO' ? playerZ * 1750 / FINISH_LINE_Z : playerZ,
         isEndless: this.mode === 'ENDLESS',
         isTimedQuickMatch: this.mode === 'ONLINE' && this.timedQuickMatch,
         isTypingTest: this.mode === 'TYPING_TEST',
@@ -1812,19 +1859,23 @@ export class Game {
     if (this.snowRace.active) {
       const chars = this.typingEngine.getCharIndex();
       const length = this.typingEngine.getCurrentSentence().length || 1;
-      const distance = Math.min(1, chars / length) * 1750;
+      const timed = this.mode === 'ONLINE' && this.timedQuickMatch;
+      const distance = timed ? quickMatchDistance(chars) : Math.min(1, chars / length) * 1750;
       this.snowRace.place(distance, this.car.position, this.car.laneX,
         this.state === 'COUNTDOWN' ? 'red' : 'green', dt);
       if (this.mode === 'ONLINE') {
         for (const racer of this.remoteRacers.racers.values())
-          this.snowRace.projectRacer(racer.mesh, racer.z / FINISH_LINE_Z * 1750, racer.laneX);
+          // Timed rivals report real metres: keep their true gap from the player's car.
+          this.snowRace.projectRacer(racer.mesh, timed
+            ? this.snowRace.visualDistance + (racer.z - distance)
+            : racer.z / FINISH_LINE_Z * 1750, racer.laneX);
         this.ui.updateNameplates(this.remoteRacers.getProjectedNameplates(this.camera, window.innerWidth, window.innerHeight));
       } else if (this.mode === 'SOLO') {
         for (const bot of this.botManager.getBots())
           this.snowRace.projectRacer(bot.mesh, bot.mesh.position.z / FINISH_LINE_Z * 1750, bot.laneX);
       }
     }
-    if (this.composer && this.bloomEnabled && this.currentMapId === 'nightcity') {
+    if (this.composer && this.bloomEnabled && (this.endlessWorld?.bloom || this.currentMapId === 'nightcity')) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

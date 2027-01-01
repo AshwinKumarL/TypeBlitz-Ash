@@ -1173,3 +1173,19 @@ body, button, input, select, textarea { font-family:var(--font-nav); }
   #menu-overlay.is-play-page .tb-mode-tile strong { font-size: clamp(13px, 3.5vw, 17px); }
   #menu-overlay.is-play-page .tb-mode-tile .tb-mode-description { font-size: clamp(9px, 2.2vw, 11px); }
 }
+
+/* Phones held sideways: one header row, and mode tiles that show their names.
+   The full tile is taller than the space left, which pushed the titles off screen. */
+@media (max-height: 500px) and (min-width: 601px) {
+  #menu-overlay .ttd-navbar .ttd-nav-inner { display: flex !important; flex-wrap: nowrap !important; align-items: center; gap: 8px; padding-top: 4px; padding-bottom: 4px; }
+  #menu-overlay .ttd-navbar .ttd-nav-links { flex: 1 1 auto; min-width: 0; }
+  #menu-overlay .ttd-navbar .ttd-nav-right { flex: 0 0 auto; margin-left: auto; }
+  #menu-overlay .ttd-navbar .ttd-settings-gear { position: static !important; transform: none !important; }
+  #menu-overlay.is-play-page .tb-mode-tile .tb-mode-tags,
+  #menu-overlay.is-play-page .tb-mode-tile .tb-mode-checkers,
+  #menu-overlay.is-play-page .tb-mode-tile .tb-mode-footer,
+  #menu-overlay.is-play-page .tb-mode-tile .tb-mode-description { display: none !important; }
+  #menu-overlay.is-play-page .tb-mode-tile .tb-mode-left { justify-content: center; gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+  #menu-overlay.is-play-page .tb-mode-tile .tb-mode-top { margin: 0; }
+  #menu-overlay.is-play-page .tb-mode-tile strong { margin: 0; font-size: 14px; line-height: 1.05; }
+}

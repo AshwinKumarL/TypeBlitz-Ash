@@ -126,9 +126,11 @@ export class RoomManager {
   }
 
   joinQueue(ws, { name, carId, paintHex, mapId, userId = null, roomAction, roomCode } = {}) {
+    // Socket fields are untrusted: anything that is not text is ignored.
+    if (typeof name !== 'string') name = '';
     let privateRoom = null;
     if (roomAction === 'join') {
-      const code = String(roomCode || '').trim().toUpperCase();
+      const code = (typeof roomCode === 'string' ? roomCode : '').trim().toUpperCase();
       privateRoom = Array.from(this.rooms.values()).find(r => r.privateCode === code && r.status === 'WAITING');
       if (!privateRoom || privateRoom.racers.length >= MATCH_SIZE) {
         this._send(ws, { type: 'QUEUE_ERROR', message: 'Room not found, already started, or full.' });

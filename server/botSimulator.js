@@ -136,7 +136,8 @@ export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passag
   racer.charIndex = Math.floor(racer.typedProgress);
   racer.z = racePositionForProgress(racer.typedProgress, passageLength, FINISH_LINE_Z);
   racer.speed = Math.min(65, racer.typingRate * FINISH_LINE_Z / passageLength);
-  racer.wpm = Math.round(racer.typingRate * 12);
+  // Averaged like a human's figure, so the standings' WPM agrees with distance.
+  racer.wpm = elapsedSec > 0 ? Math.round((racer.charIndex / 5) / (elapsedSec / 60)) : 0;
   if (racer.charIndex >= passageLength) {
     racer.finished = true;
     racer.finishTime = elapsedSec;

@@ -30,6 +30,12 @@ export function createAppServer({
     app.set('trust proxy', trustProxy);
   }
   app.use(express.json({ limit: '64kb' }));
+  // A malformed or oversized body gets a JSON error, not Express's HTML stack trace.
+  app.use((err, _req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = err.status === 413 ? 413 : 400;
+    return res.status(status).json({ error: status === 413 ? 'Request is too large.' : 'Invalid request body.' });
+  });
 
   const authStore = new AuthStore(dataDir);
   const storyStore = new StoryStore(authStore);

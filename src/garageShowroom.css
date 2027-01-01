@@ -251,3 +251,14 @@
     object-position: center;
   }
 }
+
+/* Short screens: nine swatches in one column ran under the vehicle list, so use three. */
+@media (max-height: 520px) {
+  #garage-overlay .ttd-garage-paint { bottom: auto; }
+  #garage-overlay .ttd-garage-paint > div:nth-child(2) {
+    display: grid !important;
+    grid-template-columns: repeat(3, auto);
+    flex: 0 0 auto;
+    gap: 6px !important;
+  }
+}

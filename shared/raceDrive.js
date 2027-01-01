@@ -54,6 +54,12 @@ export function brakeForMistake(state) {
   state.longitudinalAcceleration = 0;
 }
 
+const SPRINT_M = 400;        // the last stretch, where rivals stop pacing themselves against the human
+const SPRINT_SLOWEST = 0.7; // their sprint, as a share of the pace they learned
+const SPRINT_FASTEST = 0.98;
+const GENTLEST = 0.7;        // how far rivals hold back for the slowest players
+const GENTLE_BELOW = 42;     // m/s the human has averaged at which rivals stop holding back
+
 const between = (min, max) => min + Math.random() * (max - min);
 
 export function createDriver() {
@@ -62,12 +68,52 @@ export function createDriver() {
     skill: between(0.84, 1.05), baseWpm: between(24, 36), pace: 0,
     phase: between(0, Math.PI * 2), frequency: between(0.35, 0.8),
     mistakeIn: between(6, 16), boostIn: between(5, 13), boostLeft: 0, stumbleLeft: 0,
+    tail: between(3, 12), sprint: between(SPRINT_SLOWEST, SPRINT_FASTEST),
   };
 }
 
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+// Typing speed that would drive a car at this speed: raceSpeedForWpm the other way round.
+const wpmForRaceSpeed = (speed) => 60 * (speed * 3.6 / 120) ** (1 / 1.12);
+
 /**
- * A computer rival types at a share of the player's average speed (never below its
- * own base speed), with its own rhythm, typos and bursts. Returns true on a new typo.
+ * The speed a rival wants while racing a human. It learns the human's usual pace and
+ * tails them at it. That pace fades only slowly, so a human who stops is overtaken.
+ * Ahead, the rival eases off but never waits. The last stretch is a sprint at its own pace.
+ * The slower the human's race so far, typos included, the more the rival holds back.
+ */
+function chaseSpeed(driver, dt, elapsedSec, human) {
+  const slowest = raceSpeedForWpm(driver.baseWpm * 0.45);
+  driver.cruise ??= slowest;
+  driver.topCruise ??= slowest; // they never settle below half of this, even if the human stops
+  const sprinting = RACE_DISTANCE_M - driver.distance < SPRINT_M;
+  const rhythm = 0.6 * Math.sin(elapsedSec * driver.frequency + driver.phase)
+    + 0.4 * Math.sin(elapsedSec * driver.frequency * 2.3 + driver.phase * 1.7);
+  if (human) {
+    const average = human.z / Math.max(1, elapsedSec);
+    driver.ease = GENTLEST + (1 - GENTLEST) * clamp((average - 10) / (GENTLE_BELOW - 10), 0, 1);
+  }
+  const ease = driver.ease ?? 1;
+  let speed = driver.cruise * (1 + 0.07 * rhythm);
+  if (sprinting) {
+    speed *= driver.sprint * ease;
+  } else if (human) {
+    speed *= Math.sqrt(ease);
+    const pace = Math.min(MAX_RACE_SPEED, human.speed);
+    const seconds = pace > driver.cruise ? Math.min(5, 1 + elapsedSec * 0.2) : 30;
+    driver.cruise += (Math.max(slowest, pace, driver.topCruise * 0.5) - driver.cruise) * (1 - Math.exp(-dt / seconds));
+    driver.topCruise = Math.max(driver.topCruise, driver.cruise);
+    const behindBy = human.z - driver.tail + 6 * rhythm - driver.distance;
+    speed += clamp(behindBy * 0.35, -0.2 * driver.cruise, 0.35 * driver.cruise);
+  }
+  return Math.max(slowest * 0.85, speed);
+}
+
+/**
+ * A computer rival races `reference` (the human's { z, speed }). Without one it types at a
+ * share of `playerWpm`, never below its own base speed. Either way it has its own rhythm,
+ * typos and bursts. Returns true on a new typo.
  */
 export function stepDriver(driver, dt, elapsedSec, playerWpm = 0, reference = null) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
@@ -95,21 +141,12 @@ export function stepDriver(driver, dt, elapsedSec, playerWpm = 0, reference = nu
       driver.boostIn = between(9, 18);
     }
   }
-  const target = raceSpeedForWpm(driver.pace) * (driver.boostLeft > 0 ? 1.12 : 1);
-  if (Number.isFinite(reference?.z) && Number.isFinite(reference.speed)) {
-    // Vary the desired lead by a few metres so rivals can trade places.
-    const rhythm = Math.sin(elapsedSec * driver.frequency + driver.phase);
-    const lead = 1.8 * rhythm + (driver.boostLeft > 0 ? 0.9 : 0) - (driver.stumbleLeft > 0 ? 0.9 : 0);
-    const movingLead = lead * Math.min(1, Math.max(0, reference.speed) / 5);
-    const gap = reference.z - reference.speed * dt + movingLead - driver.distance;
-    const desired = Math.max(0, Math.min(MAX_RACE_SPEED + 8, reference.speed + Math.max(-10, Math.min(10, gap * 2.0))));
-    const oldSpeed = driver.speed;
-    const change = (desired - oldSpeed) * (1 - Math.exp(-6 * dt));
-    driver.speed = Math.max(0, oldSpeed + Math.max(-14 * dt, Math.min(19 * dt, change)));
-    driver.distance += (oldSpeed + driver.speed) * 0.5 * dt;
-    driver.brake = 0;
-  } else {
-    driver.distance += stepDrive(driver, target, dt);
-  }
+  const human = Number.isFinite(reference?.z) && Number.isFinite(reference.speed) ? reference : null;
+  // Once it has raced someone it keeps that pace, even after they finish or leave.
+  const chasing = human || driver.cruise;
+  const target = (chasing ? chaseSpeed(driver, dt, elapsedSec, human) : raceSpeedForWpm(driver.pace))
+    * (driver.boostLeft > 0 ? 1.12 : 1);
+  driver.distance += stepDrive(driver, target, dt);
+  if (chasing) driver.pace = wpmForRaceSpeed(driver.speed);
   return mistake;
 }

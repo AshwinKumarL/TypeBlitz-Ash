@@ -3,7 +3,6 @@ import { createRaceRoute, QUICK_MATCH_DISTANCE } from './frostbornRaceRoutes.js'
 import { FrostbornAlpine } from './frostbornAlpine.js';
 import { SnowWorldView } from './snowWorldView.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
-import { stepRouteMotion } from '../shared/vehicleMotion.js';
 import { MeridianEndless } from './meridianEndless.js';
 import { addRouteLandmark, removeRouteLandmark } from './routeLandmark.js';
 
@@ -18,15 +17,13 @@ export class SnowRaceView extends SnowWorldView {
     this.orientation = new THREE.Quaternion();
   }
 
-  // `length` is the road to build: a finite race ends at its gate, while the timed
-  // Quick Match needs more road than anyone can cover in its time limit.
+  // `length` is the race distance: the road ends at its finish gate.
   ensure(seed, mapId = 'snowworld', length = QUICK_MATCH_DISTANCE) {
     const key = `${mapId}:${seed}:${length}`;
     if (this.key === key) return;
     this.stop();
     this.key = key;
     this.length = length;
-    const timed = length > QUICK_MATCH_DISTANCE;
     const generation = this.generation;
     const snow = mapId === 'snowworld' || mapId === 'alpine';
     const loading = snow ? createRaceRoute(seed, length, {
@@ -39,11 +36,9 @@ export class SnowRaceView extends SnowWorldView {
     }).then(async world => {
       world.randomFromStart = true;
       world.reset(seed);
-      if (!timed) {
-        await world.update(length + world.spawnDistance);
-        world.finishGate = addRouteLandmark(world, length + world.spawnDistance, 'finish', world.manifest.theme);
-        world.reset(seed);
-      }
+      await world.update(length + world.spawnDistance);
+      world.finishGate = addRouteLandmark(world, length + world.spawnDistance, 'finish', world.manifest.theme);
+      world.reset(seed);
       await world.update(0);
       world.startGate = addRouteLandmark(world, world.spawnDistance, 'start', world.manifest.theme);
       // The shared race starts at zero; the generated road has a spawn buffer.
@@ -82,10 +77,9 @@ export class SnowRaceView extends SnowWorldView {
   place(distance, carPosition, laneX, lights, dt) {
     if (!this.active) return;
     const world = this.world;
-    this.routeMotion ??= {};
-    const d = stepRouteMotion(this.routeMotion, distance, dt, this.length,
-      this.length > QUICK_MATCH_DISTANCE ? 170 : 65) + (this.routeOffset || 0);
-    this.visualDistance = d - (this.routeOffset || 0);
+    // The car's distance is already smooth, so the road follows it exactly.
+    const covered = THREE.MathUtils.clamp(distance, 0, this.length + 40);
+    const d = covered + (this.routeOffset || 0);
     if (!this.pending) {
       this.pending = world.update(d).catch(error => console.error('Snow race streaming failed', error))
         .finally(() => { this.pending = null; });
@@ -117,7 +111,7 @@ export class SnowRaceView extends SnowWorldView {
     if (!this.active || !mesh) return;
     this.racers.set(mesh, { position: mesh.position.clone(), quaternion: mesh.quaternion.clone() });
     const world = this.world;
-    const d = THREE.MathUtils.clamp(distance, 0, this.length) + (this.routeOffset || 0);
+    const d = THREE.MathUtils.clamp(distance, 0, this.length + 40) + (this.routeOffset || 0);
     world.getLanePosition(d, this.laneIndex(laneX), this.local);
     mesh.position.copy(this.local).applyQuaternion(this.turn).add(world.root.position);
     world.getCarOrientation(d, this.orientation);
@@ -134,8 +128,6 @@ export class SnowRaceView extends SnowWorldView {
     this.world = null;
     this.key = null;
     this.lights = undefined;
-    this.routeMotion = null;
     this.visualYaw = undefined;
-    this.visualDistance = 0;
   }
 }

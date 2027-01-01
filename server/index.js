@@ -347,11 +347,15 @@ export function createAppServer({
               paintHex: msg.paintHex,
               mapId: msg.mapId,
               userId,
+              waitsForWorld: msg.waitsForWorld,
               roomAction: msg.roomAction,
               roomCode: msg.roomCode,
             });
             break;
           }
+          case 'WORLD_READY':
+            roomManager.worldReady(ws);
+            break;
           case 'REJOIN_ROOM':
             if (msg.clientId) registerClientId(ws, msg.clientId);
             roomManager.rejoinRoom(ws, {

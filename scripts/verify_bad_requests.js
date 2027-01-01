@@ -31,4 +31,3 @@ assert.strictEqual(sent.at(-1).type, 'QUEUE_ERROR');
 rooms.destroyAll();
 console.log('✅ non-text socket fields are ignored');
 fs.rmSync(dataDir, { recursive: true, force: true });
-process.exit(0);

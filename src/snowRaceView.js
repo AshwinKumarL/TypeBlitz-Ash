@@ -3,14 +3,16 @@ import { createRaceRoute, QUICK_MATCH_DISTANCE } from './frostbornRaceRoutes.js'
 import { FrostbornAlpine } from './frostbornAlpine.js';
 import { SnowWorldView } from './snowWorldView.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
+import { EmberEndless } from './emberWorld.js';
 import { MeridianEndless } from './meridianEndless.js';
-import { addRouteLandmark, removeRouteLandmark } from './routeLandmark.js';
+import { addRouteLandmark, addStartApproach, removeRouteLandmark } from './routeLandmark.js';
 
 // The game simulates straight logical coordinates. Render the finite route
 // in the player's frame and place each rival on the same sampled road.
 export class SnowRaceView extends SnowWorldView {
-  constructor(scene, straightObjects) {
+  constructor(scene, straightObjects, camera) {
     super(scene, straightObjects);
+    this.camera = camera;
     this.racers = new Map();
     this.key = null;
     this.local = new THREE.Vector3();
@@ -20,18 +22,17 @@ export class SnowRaceView extends SnowWorldView {
   // `length` is the race distance: the road ends at its finish gate.
   ensure(seed, mapId = 'snowworld', length = QUICK_MATCH_DISTANCE) {
     const key = `${mapId}:${seed}:${length}`;
-    if (this.key === key) return;
+    if (this.key === key) return this.loading;
     this.stop();
     this.key = key;
     this.length = length;
     const generation = this.generation;
-    const snow = mapId === 'snowworld' || mapId === 'alpine';
+    const snow = mapId === 'snowworld' || mapId === 'whiteout';
     const loading = snow ? createRaceRoute(seed, length, {
       scene: this.scene, endlessUrl: '/models/frostborn/endless',
       raceUrl: '/models/frostborn/race', atmosphere: false
-    }) : MeridianEndless.load(this.scene, {
-      seed, baseUrl: mapId === 'nightcity' ? '/models/neon/endless'
-        : mapId === 'forest' ? '/models/forest/endless' : '/models/meridian/endless',
+    }) : (mapId === 'ember' ? EmberEndless : MeridianEndless).load(this.scene, {
+      seed, baseUrl: mapId === 'ember' ? '/models/ember/endless' : '/models/meridian/endless',
       atmosphere: false, rebaseDistance: Infinity, initiallyHidden: true
     }).then(async world => {
       world.randomFromStart = true;
@@ -44,10 +45,14 @@ export class SnowRaceView extends SnowWorldView {
       // The shared race starts at zero; the generated road has a spawn buffer.
       return world;
     });
-    loading.then(world => {
+    return this.loading = loading.then(async world => {
+      const start = snow ? 0 : world.spawnDistance;
+      await world.update(start);
+      if (!world.isReady(start)) { world.dispose(); throw new Error('Starting section unavailable'); }
       if (generation !== this.generation) { world.dispose(); return; }
       this.world = world;
       this.routeOffset = snow ? 0 : world.spawnDistance;
+      world.approach = addStartApproach(world, this.routeOffset);
       this.previousFog = this.scene.fog;
       FrostbornAlpine.prototype._addAtmosphere.call(world, world.manifest);
       world.configureAtmosphere?.();
@@ -58,10 +63,11 @@ export class SnowRaceView extends SnowWorldView {
         object.visible = false;
       }
       this.active = true;
+      return true;
     }).catch(error => {
       if (generation === this.generation) {
         console.error('Snow race could not load', error);
-        // Keep the straight fallback and permit a retry on the next race.
+        this.key = null; throw error;
       }
     });
   }
@@ -85,12 +91,17 @@ export class SnowRaceView extends SnowWorldView {
         .finally(() => { this.pending = null; });
     }
     world.getLanePosition(d, this.laneIndex(laneX), this.anchor);
-    world.getTangentAtDistance(d, this.tangent);
-    const desiredYaw = -Math.atan2(this.tangent.x, this.tangent.z);
-    const previousYaw = this.visualYaw ?? desiredYaw;
-    const deltaYaw = Math.atan2(Math.sin(desiredYaw - previousYaw), Math.cos(desiredYaw - previousYaw));
-    this.visualYaw = previousYaw + deltaYaw * (1 - Math.exp(-12 * Math.max(0, dt || 0)));
-    this.turn.setFromAxisAngle(this.up, this.visualYaw);
+    if (world instanceof EmberEndless) {
+      world.alignPlayer(d, this.turn, this.camera);
+    } else {
+      world.getTangentAtDistance(d, this.tangent);
+      const desiredYaw = -Math.atan2(this.tangent.x, this.tangent.z);
+      const previousYaw = this.visualYaw ?? desiredYaw;
+      const deltaYaw = Math.atan2(Math.sin(desiredYaw - previousYaw), Math.cos(desiredYaw - previousYaw));
+      this.visualYaw = previousYaw + deltaYaw * (1 - Math.exp(-12 * Math.max(0, dt || 0)));
+      this.turn.setFromAxisAngle(this.up, this.visualYaw);
+    }
+
     world.root.quaternion.copy(this.turn);
     world.root.position.copy(carPosition).sub(this.anchor.applyQuaternion(this.turn));
     if (this.lights !== lights) {
@@ -121,7 +132,9 @@ export class SnowRaceView extends SnowWorldView {
   stop() {
     this.restoreRacers();
     const world = this.world;
+    if (world instanceof EmberEndless) this.camera.up.copy(this.up);
     super.stop();
+    removeRouteLandmark(world?.approach);
     removeRouteLandmark(world?.finishGate);
     removeRouteLandmark(world?.startGate);
     if (world) world.dispose();

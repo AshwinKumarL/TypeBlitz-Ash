@@ -70,12 +70,16 @@ export class SnowWorldView {
       }).finally(() => { this.pending = null; });
     }
     world.getPositionAtDistance(distance, this.anchor);
-    world.getTangentAtDistance(distance, this.tangent);
-    const yaw = Math.atan2(this.tangent.x, this.tangent.z);
-    this.turn.setFromAxisAngle(this.up, -yaw);
+    this.orient(distance);
     world.root.quaternion.copy(this.turn);
     world.root.position.copy(this.anchor).applyQuaternion(this.turn).multiplyScalar(-1);
     world.root.position.z += logicalDistance;
+  }
+
+  orient(distance) {
+    this.world.getTangentAtDistance(distance, this.tangent);
+    const yaw = Math.atan2(this.tangent.x, this.tangent.z);
+    this.turn.setFromAxisAngle(this.up, -yaw);
   }
 
   stop() {

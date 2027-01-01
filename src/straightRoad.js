@@ -323,6 +323,7 @@ export class StraightWorld {
     // 5. Straight Road Chunks & Scenery Pool + Starting Grid Boxes
     this._setupChunks();
     this._setupStartingGrid();
+    this.startingGridGroup.visible = false;
 
     // 6. Finish Line Arch / Gantry
     this.finishLineGroup = new THREE.Group();
@@ -570,7 +571,7 @@ export class StraightWorld {
 
     ctx.font = '700 22px "Arial", sans-serif';
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText('CHECKPOINT  •  1250M', 512, 184);
+    ctx.fillText(label === 'START' ? 'STARTING GRID' : 'FINISH LINE', 512, 184);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -1811,6 +1812,25 @@ export class StraightWorld {
       });
     });
 
+    // Supports stay outside the driving lanes and the sign faces incoming cars.
+    const frame = new THREE.MeshStandardMaterial({ color: 0x263548, roughness: 0.65 });
+    const addBox = (size, position) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), frame);
+      mesh.position.set(...position);
+      this.startingGridGroup.add(mesh);
+    };
+    for (const x of [ROAD_LEFT_X - 0.85, ROAD_RIGHT_X + 0.85]) {
+      addBox([0.7, 8.5, 0.9], [x, 4.25, 7]);
+    }
+    addBox([ROAD_WIDTH + 2.4, 2.1, 0.8], [ROAD_CENTER_X, 7.5, 7]);
+    const texture = this._createFinishBannerTexture('START');
+    if (texture) {
+      const material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.85), material);
+      sign.position.set(ROAD_CENTER_X, 7.5, 6.58);
+      sign.rotation.y = Math.PI;
+      this.startingGridGroup.add(sign);
+    }
     this.scene.add(this.startingGridGroup);
   }
 
@@ -2977,6 +2997,27 @@ export class StraightWorld {
       this._buildAlpineFinishLine();
     }
     this.finishLineGroup.visible = !this.endlessMode;
+  }
+
+  setRaceLayout(startVisible, finishVisible) {
+    if (this.startingGridGroup) this.startingGridGroup.visible = Boolean(startVisible);
+    if (this.finishLineGroup) this.finishLineGroup.visible = Boolean(finishVisible);
+  }
+
+  async preloadMap(mapId) {
+    const packs = mapId === 'nightcity'
+      ? [['city', NIGHT_CITY_MODEL_PATHS]]
+      : mapId === 'forest' ? [['redwood', REDWOOD_MODEL_PATHS]]
+      : [['trees', TREE_MODEL_PATHS], ['mountains', MOUNTAIN_MODEL_PATHS]];
+    await Promise.all(packs.map(async ([key, paths]) => {
+      const models = await preloadModelPack(key, paths, this.sharedMaterials);
+      if (Object.keys(paths).some(name => !models?.[name])) {
+        delete modelPackPromises[key];
+        modelPackCache[key] = null;
+        throw new Error('Incomplete environment models: ' + key);
+      }
+    }));
+    return true;
   }
 
   setEndlessMode(enabled) {

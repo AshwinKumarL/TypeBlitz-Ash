@@ -35,12 +35,19 @@ export function cloneCarMaterial(source, nameOverride = undefined) {
   return paint;
 }
 
-export function createCarReflectionEnvironment(renderer) {
+// The night version has the same room with soft lamps: studio lamps turn chrome into a white flare in the dark.
+export function createCarReflectionEnvironment(renderer, night = false) {
   const room = new RoomEnvironment();
   // Slightly darker neutral walls boost contrast against the emissive softbox panels.
   room.traverse((obj) => {
     if (obj.isMesh && obj.material?.isMeshStandardMaterial) {
       obj.material.color.setHex(0xa8b4c4);
+    }
+    if (!night) return;
+    if (obj.isLight) obj.intensity *= 0.05;
+    else if (obj.material?.emissiveIntensity > 1) {
+      obj.material.emissive.setHex(obj.position.x > 0 ? 0xffc38a : 0x9db8ff);
+      obj.material.emissiveIntensity = 1.1;
     }
   });
   const generator = new PMREMGenerator(renderer);
@@ -54,6 +61,16 @@ export function createCarReflectionEnvironment(renderer) {
     generator.dispose();
     room.dispose();
   }
+}
+
+// Swaps what a car mirrors. Cars leave the factory mirroring the bright studio.
+export function setCarReflection(car, map) {
+  if (!car || !map || car.userData.reflection === map.uuid) return;
+  car.userData.reflection = map.uuid;
+  car.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    for (const material of [].concat(mesh.material)) if (material?.envMap) material.envMap = map;
+  });
 }
 
 export function applyCarFinish(material, reflectionMap) {

@@ -408,3 +408,36 @@
   text-shadow: 0 0 2px #56050b, 0 0 7px #ff263d, 0 0 15px rgba(255, 38, 61, .8) !important;
   animation: none !important;
 }
+
+/* Words in a row without a mistake, just above the text being typed. */
+#word-combo {
+  --combo: #f4f7f8;
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  color: var(--combo);
+  font: italic 800 15px/1 var(--font-display);
+  letter-spacing: .06em;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 #101923, 0 0 5px #101923, 0 0 5px #101923;
+  opacity: 0;
+  transform: translate(-50%, 0);
+  transition: opacity .15s, transform .15s, color .15s;
+}
+#word-combo strong { display: inline-block; font-size: 38px; letter-spacing: 0; transform-origin: 60% 90%; }
+#word-combo[data-tier="1"] { --combo: #7dd3fc; }
+#word-combo[data-tier="2"] { --combo: #fdba74; }
+#word-combo[data-tier="3"] { --combo: #f0abfc; }
+#word-combo.is-on { opacity: 1; }
+#word-combo.is-lost { --combo: #ff7b82; transform: translate(-50%, 16px); transition: opacity .35s .1s, transform .45s ease-in; }
+#hud-root.is-typing-test #word-combo { display: none; }
+/* Endless announces each new area in the same place, so the combo sits above it. */
+#typing-ribbon-wrapper:has(#zone-banner:not([style*="display: none"])) #word-combo { bottom: calc(100% + 50px); }
+@media (max-width: 750px), (max-height: 475px) {
+  #word-combo { font-size: 12px; }
+  #word-combo strong { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce) { #word-combo, #word-combo.is-lost { transform: translate(-50%, 0); transition: none; } }

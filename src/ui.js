@@ -724,7 +724,7 @@ export class UIController {
   showRaceIntro(mapId) {
     if (!this.raceIntroEl) return;
     this.hideRaceIntro();
-    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY', snowworld: 'SNOW WORLD', meridian: 'THE MERIDIAN RUN' };
+    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY', snowworld: 'SNOW WORLD', meridian: 'THE MERIDIAN RUN', neon: 'NEON DRIFT' };
     this.raceIntroTitle.textContent = names[mapId] || 'RACE GRID';
     this.raceIntroEl.style.display = 'flex';
     this.raceIntroEl.style.opacity = '1';
@@ -850,7 +850,7 @@ export class UIController {
 
   updateProfileBadge(name, user = null) {
     if (this.profilePillEl) {
-      const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : ' (Guest)';
+      const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : (name === 'Guest' ? '' : ' (Guest)');
       this.profilePillEl.textContent = `${name}${statsHint}`;
     }
     if (this.signOutBtnEl) this.signOutBtnEl.style.display = user ? 'inline-flex' : 'none';

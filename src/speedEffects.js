@@ -398,7 +398,12 @@ export class SpeedEffects {
   // -------------------------------------------------------------------------
   // Main Per-Frame Update
   // -------------------------------------------------------------------------
-  update(dt, carPositionZ, speedKmh, carPositionX = 0) {
+  // carPose: the car's visual node when a world lifts or tilts it (jumps, grades, banking).
+  update(dt, carPositionZ, speedKmh, carPositionX = 0, carPose = null) {
+    this.carLift = carPose ? carPose.position.y : 0;
+    if (carPose) this.flameGroup?.rotation.copy(carPose.rotation);
+    else this.flameGroup?.rotation.set(0, 0, 0);
+
     // 1. Update Wind Lines
     this._updateLines(dt, carPositionZ, speedKmh);
 
@@ -448,13 +453,15 @@ export class SpeedEffects {
   _updateSmoke(dt, carPositionZ, speedKmh, carPositionX) {
     // Spawn new smoke puffs when vehicle is moving
     if (speedKmh > 12) {
+      const lift = this.carLift || 0;
       this.smokeTimer += dt;
       const spawnInterval = THREE.MathUtils.clamp(0.12 - (speedKmh / 160) * 0.08, 0.03, 0.12);
 
       if (this.smokeTimer >= spawnInterval) {
         this.smokeTimer = 0;
         // Left & Right tire contact positions
-        [-0.72, 0.72].forEach(xOffset => {
+        // No tyre smoke while the wheels are off the road.
+        (lift > 0.15 ? [] : [-0.72, 0.72]).forEach(xOffset => {
           this._spawnSmokePuff(
             carPositionX + xOffset,
             0.15,
@@ -469,7 +476,7 @@ export class SpeedEffects {
         this.tailpipeOffsets.forEach(off => {
           this._spawnSmokePuff(
             carPositionX + off.x,
-            off.y,
+            off.y + lift,
             carPositionZ + off.z,
             0,
             0.4,
@@ -512,7 +519,7 @@ export class SpeedEffects {
       this.flameGroup.visible = true;
 
       // Follow car position exactly
-      this.flameGroup.position.set(carPositionX, 0, carPositionZ);
+      this.flameGroup.position.set(carPositionX, this.carLift || 0, carPositionZ);
 
       // Flame flicker animation & level-scaled length
       const levelScaleZ = this.boostLevel === 3 ? 1.75 : (this.boostLevel === 2 ? 1.35 : 1.0);
@@ -532,7 +539,7 @@ export class SpeedEffects {
           for (let s = 0; s < sparkCount; s++) {
             this._spawnSpark(
               carPositionX + off.x,
-              off.y + (Math.random() - 0.5) * 0.12,
+              off.y + (this.carLift || 0) + (Math.random() - 0.5) * 0.12,
               carPositionZ + off.z,
               this.boostLevel
             );
@@ -541,7 +548,7 @@ export class SpeedEffects {
       });
 
       const baseIntensity = this.boostLevel === 3 ? 8.5 : (this.boostLevel === 2 ? 5.5 : 3.5);
-      this.nitroLight.position.set(carPositionX, 0.6, carPositionZ + this.nitroLightZOffset);
+      this.nitroLight.position.set(carPositionX, 0.6 + (this.carLift || 0), carPositionZ + this.nitroLightZOffset);
       this.nitroLight.intensity = baseIntensity + Math.random() * 3.0;
     } else {
       this.isBoostActive = false;

@@ -436,7 +436,7 @@ export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
         .ttd-test-hero { grid-template-columns: 1fr; padding-top: 20px; }
         .ttd-test-badge-card { display: none; }
         .ttd-session-rail { overflow-x: auto; }
-        .ttd-session-label { min-width: 80px; padding-left: 4px; }
+        .ttd-session-label { flex: 0 0 auto; min-width: 80px; max-width: 80px; white-space: normal; padding-left: 4px; }
         .ttd-session-btn { min-width: 72px; }
         .ttd-test-workspace { padding: 14px; }
         .ttd-arcade-stage { height: 102px; }

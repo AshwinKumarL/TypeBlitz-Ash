@@ -69,7 +69,7 @@ export function createDriver() {
  * A computer rival types at a share of the player's average speed (never below its
  * own base speed), with its own rhythm, typos and bursts. Returns true on a new typo.
  */
-export function stepDriver(driver, dt, elapsedSec, playerWpm = 0) {
+export function stepDriver(driver, dt, elapsedSec, playerWpm = 0, reference = null) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
   const goal = Math.max(driver.baseWpm, Math.min(130, playerWpm || 0) * driver.skill)
     * (1 + 0.08 * Math.sin(elapsedSec * driver.frequency + driver.phase));
@@ -96,6 +96,20 @@ export function stepDriver(driver, dt, elapsedSec, playerWpm = 0) {
     }
   }
   const target = raceSpeedForWpm(driver.pace) * (driver.boostLeft > 0 ? 1.12 : 1);
-  driver.distance += stepDrive(driver, target, dt);
+  if (Number.isFinite(reference?.z) && Number.isFinite(reference.speed)) {
+    // Vary the desired lead by a few metres so rivals can trade places.
+    const rhythm = Math.sin(elapsedSec * driver.frequency + driver.phase);
+    const lead = 1.8 * rhythm + (driver.boostLeft > 0 ? 0.9 : 0) - (driver.stumbleLeft > 0 ? 0.9 : 0);
+    const movingLead = lead * Math.min(1, Math.max(0, reference.speed) / 5);
+    const gap = reference.z - reference.speed * dt + movingLead - driver.distance;
+    const desired = Math.max(0, Math.min(MAX_RACE_SPEED + 8, reference.speed + Math.max(-10, Math.min(10, gap * 2.0))));
+    const oldSpeed = driver.speed;
+    const change = (desired - oldSpeed) * (1 - Math.exp(-6 * dt));
+    driver.speed = Math.max(0, oldSpeed + Math.max(-14 * dt, Math.min(19 * dt, change)));
+    driver.distance += (oldSpeed + driver.speed) * 0.5 * dt;
+    driver.brake = 0;
+  } else {
+    driver.distance += stepDrive(driver, target, dt);
+  }
   return mistake;
 }

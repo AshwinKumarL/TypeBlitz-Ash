@@ -1778,7 +1778,9 @@ export class Game {
       } else if (this.mode === 'SOLO') {
         const average = this.elapsedTimeSec > 3 ? this.wpmCalc.getAverageWpm(now) : 0;
         for (let i = 0; i < steps; i++)
-          this.botManager.update(raceDt / steps, this.elapsedTimeSec, true, average, this.speedEffects);
+          this.botManager.update(raceDt / steps, this.elapsedTimeSec, true, average, this.speedEffects, {
+            z: playerZ - this.car.speed * raceDt * (steps - i - 1) / steps, speed: this.car.speed,
+          });
         rank = this.botManager.getLiveRank(playerZ, this.typingEngine.getCharIndex());
       }
 

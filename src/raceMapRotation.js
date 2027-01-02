@@ -1,4 +1,4 @@
-const RACE_MAPS = ['alpine', 'forest', 'nightcity', 'snowworld'];
+import { RACE_MAPS, shuffledRaceMaps } from '../shared/raceMaps.js';
 const STORAGE_KEY = 'ttd_race_map_rotation';
 
 export function pickRaceMap(previous, storage, random = Math.random) {
@@ -14,11 +14,7 @@ export function pickRaceMap(previous, storage, random = Math.random) {
   const state = valid(stored) ? stored : previous;
   const remaining = state?.remaining.slice() ?? [];
   if (!remaining.length) {
-    const eligible = RACE_MAPS.filter((map) => map !== state?.last);
-    const first = eligible[Math.floor(random() * eligible.length)];
-    const tail = RACE_MAPS.filter((map) => map !== first);
-    if (random() < 0.5) tail.reverse();
-    remaining.push(first, ...tail);
+    remaining.push(...shuffledRaceMaps(state?.last, random));
   }
   const next = { last: remaining.shift(), remaining };
   try {

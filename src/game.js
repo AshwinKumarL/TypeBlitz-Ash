@@ -1,5 +1,4 @@
-import { makeSoloPassage } from '../shared/passageLibrary.js';
-import { stepRouteMotion } from '../shared/vehicleMotion.js';
+import { makeQuickMatchTimeTrialPassage } from '../shared/passageLibrary.js';
 import { chooseStartupCar } from '../shared/startupCar.js';
 import * as THREE from 'three';
 import { StoryClient, openStoryMenu, freshCheckpoint, storySegmentFor } from './storyClient.js';
@@ -7,32 +6,35 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { StraightWorld, FINISH_LINE_Z } from './straightRoad.js';
+import { StraightWorld } from './straightRoad.js';
 import { SnowWorldView } from './snowWorldView.js';
 import { MeridianEndless, ShuffledMeridian } from './meridianEndless.js';
 import { SnowRaceView } from './snowRaceView.js';
-import { NeonWorldView } from './neonWorldView.js';
-import { updateHumanTypingPace, racePositionForProgress, quickMatchDistance } from '../shared/adaptiveBotPace.js';
+import { CastleView } from './castleView.js';
+import { EmberWorldView } from './emberWorld.js';
+import { RaceLoading } from './raceLoading.js';
+import { isStreamedRaceMap } from '../shared/raceMaps.js';
+import { RACE_DISTANCE_M } from '../shared/raceDrive.js';
 
-// Longer than the server's typing ceiling allows anyone to cover in a 60 s Quick Match.
-const QUICK_MATCH_ROUTE_M = 10500;
 import { createFordAngliaCar, VehicleController, PLAYER_LANE_X } from './car.js';
 import { createPlayerSupercarMesh } from './carModels.js';
 import { StraightChaseCamera } from './camera.js';
 import { SpeedEffects } from './speedEffects.js';
 import { TypingEngine } from './typingEngine.js';
 import { WPMCalculator } from './wpmCalculator.js';
+import { TypingTestSession, bestKey, licenceBest, licenceFor, paceTarget } from './typingTestSession.js';
+import { disposeObjectResources } from './dispose.js';
 import { AudioManager } from './audio.js';
 import { readSettings } from './settings.js';
 import { UIController } from './ui.js';
 import { pickRaceMap } from './raceMapRotation.js';
 import { BotManager } from './bots.js';
 import { CAR_CATALOG, getRandomFleet, getCarMesh, preloadAllCarModels, preloadModelKey, isCarModelReady } from './carCatalog.js';
-import { createCarReflectionEnvironment } from './carFinish.js';
+import { setCarReflection, createCarReflectionEnvironment } from './carFinish.js';
 import { CarPreviewShowcase } from './carPreview.js';
 import { NetworkClient } from './network.js';
 import { RemoteRacerManager } from './remoteRacers.js';
-import { LANE_CENTERS, PAINT_PALETTE, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
+import { LANE_CENTERS, PAINT_PALETTE } from '../shared/raceConfig.js';
 
 export class Game {
   constructor() {
@@ -46,8 +48,8 @@ export class Game {
     // Race Timing & Progress
     this.elapsedTimeSec = 0;
     this.sessionStartTime = 0;
-    this.typingTestDurationSec = 60;
-    this.typingTestStarted = false;
+    this.typingTest = null;      // Current TypingTestSession
+    this.typingTestSetup = null; // { durationSec, level }
     this.lastNetSendMs = 0;
     this.localRacerId = null;
     this.latestStandings = null;
@@ -66,7 +68,7 @@ export class Game {
     this._initScene();
     this.raceCarEnvironment = createCarReflectionEnvironment(this.renderer);
 
-    // 2. Straight Highway World (4 Lanes, Finish Line Arch at FINISH_LINE_Z, Continuous Terrain, 3 Playable Maps)
+    // 2. Straight Highway World (4 Lanes, Finish Line Arch, Continuous Terrain, 3 Playable Maps)
     const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const urlMap = urlParams?.get('map');
     this.currentMapId = (urlMap && ['alpine', 'forest', 'nightcity'].includes(urlMap))
@@ -78,13 +80,10 @@ export class Game {
     this.snowWorld = new SnowWorldView(this.scene, straightObjects);
     this.meridianWorld = new SnowWorldView(this.scene, straightObjects, MeridianEndless, '/models/meridian/endless');
     this.storyWorlds = {
-      ember: new SnowWorldView(this.scene, straightObjects, ShuffledMeridian, '/models/ember/endless'),
-      // Streamed city. The simpler set in /models/neon/endless is kept; swap this line to restore it.
-      neon: new NeonWorldView(this.scene, straightObjects, {
-        onDistrict: (name, distanceM) => this.ui.showZoneBanner(name, distanceM),
-      })
+      ember: new EmberWorldView(this.scene, straightObjects, this.camera),
+      castle: new CastleView(this.scene, straightObjects)
     };
-    this.snowRace = new SnowRaceView(this.scene, straightObjects);
+    this.snowRace = new SnowRaceView(this.scene, straightObjects, this.camera);
 
     // 3. Player Car (Overhauled Aerodynamic Low-Poly GT Supercar with Dual Exhausts)
     this.carMesh = createPlayerSupercarMesh(0xe11d48, 0x0f172a);
@@ -109,6 +108,7 @@ export class Game {
 
     // 5. Chase Camera
     this.chaseCamera = new StraightChaseCamera(this.camera, this.car);
+    this.raceLookTargetY = this.chaseCamera.lookTargetY;
     this.menuAngle = 0;
 
     // 6. Dynamic Speed Effects (Wind Streaks)
@@ -117,7 +117,9 @@ export class Game {
 
     // 7. Audio System (Engine Hum, Mechanical Key Clicks, Typo Sounds, Fanfare)
     this.audio = new AudioManager();
-    this.storyWorlds.neon.audio = this.audio;
+    this.castleRace = new CastleView(this.scene, straightObjects);
+    this.raceLoading = new RaceLoading();
+    this.loadGeneration = 0;
 
     // 8. Typing Engine & WPM Calculator
     this.typingEngine = new TypingEngine();
@@ -279,15 +281,7 @@ export class Game {
     this._refreshHomeProgress();
   }
 
-  _pickRandomMap(includeSnow = false) {
-    if (includeSnow && Math.random() < 0.25) {
-      this.currentMapId = 'snowworld';
-      this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
-      this.world.setMap('alpine');
-      this.audio?.setMapAmbience?.('alpine');
-      this.ui.setSelectedMap('snowworld');
-      return 'snowworld';
-    }
+  _pickRandomMap() {
     let storage;
     try {
       storage = globalThis.localStorage;
@@ -297,7 +291,7 @@ export class Game {
     this._raceMapRotation = pickRaceMap(this._raceMapRotation, storage);
     const picked = this._raceMapRotation.last;
     this.currentMapId = picked;
-    this.world.setMap(picked);
+    this.world.setMap(isStreamedRaceMap(picked) ? 'alpine' : picked);
     this.audio?.setMapAmbience?.(picked);
     this.ui.setSelectedMap(picked);
     return picked;
@@ -343,6 +337,26 @@ export class Game {
     }
   }
 
+  // Best WPM for each level and duration. Kept on this device, and topped up from saved results.
+  _loadTypingTestBests(recentTypingTests) {
+    let bests = {};
+    try {
+      bests = JSON.parse(localStorage.getItem(this._localTypingTestStorageKey('bests')) || '{}') || {};
+    } catch { /* start from the saved results */ }
+    for (const test of recentTypingTests) {
+      const key = bestKey(test.level || 'standard', test.durationSec);
+      bests[key] = Math.max(Number(bests[key]) || 0, Number(test.avgWpm) || 0);
+    }
+    return bests;
+  }
+
+  _recentTypingTests() {
+    return [
+      ...(this.network.user?.recentTypingTests || []),
+      ...this._loadRecentTypingTests(),
+    ].sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0)).slice(0, 8);
+  }
+
   _recordLocalTypingTest(record) {
     if (typeof localStorage === 'undefined') return;
     try {
@@ -377,18 +391,15 @@ export class Game {
       this.accountRecentUserId = userId || null;
       this.accountRecentRaces = null;
     }
-    const recentTypingTests = [
-      ...(this.network.user?.recentTypingTests || []),
-      ...this._loadRecentTypingTests(),
-    ].sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0)).slice(0, 8);
-    const localTypingStats = this._loadLocalTypingStats();
+    const recentTypingTests = this._recentTypingTests();
+    const typingTestBests = this._loadTypingTestBests(recentTypingTests);
     this.ui.updateProgress({
       user: this.network.user || null,
       recentRaces: this.network.user
         ? (this.accountRecentRaces || this._loadRecentRaces())
         : this._loadRecentRaces(),
       recentTypingTests,
-      localTypingStats,
+      typingTestBests,
     });
     if (!userId || typeof this.network.fetchRecentRaces !== 'function') {
       this.accountRecentRaces = null;
@@ -400,11 +411,8 @@ export class Game {
       this.ui.updateProgress({
         user: this.network.user,
         recentRaces: races,
-        recentTypingTests: [
-          ...(this.network.user?.recentTypingTests || []),
-          ...this._loadRecentTypingTests(),
-        ].sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0)).slice(0, 8),
-        localTypingStats: this._loadLocalTypingStats(),
+        recentTypingTests,
+        typingTestBests,
       });
     });
   }
@@ -554,27 +562,25 @@ export class Game {
       if (this.state === 'MENU') {
         this.startGame();
       }
-      this._startTypingTestTimer(nowMs);
       this.wpmCalc.recordKeystroke(true, nowMs);
       this.audio.playKeyClick(key === ' ');
       this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), charIndex);
+      const combo = this.typingEngine.cleanWordStreak;
+      if (this.ui.setCombo(combo)) this.audio.playUiSound('combo', Math.min(combo - 1, 6));
     };
 
     this.typingEngine.onIncorrectKey = (expected, typed, charIndex, nowMs) => {
       if (this.state === 'MENU') {
         this.startGame();
       }
-      this._startTypingTestTimer(nowMs);
       this.wpmCalc.recordKeystroke(false, nowMs);
       this.audio.playKeyError();
       this.ui.flashTypo();
+      this.ui.setCombo(0);
 
-      // Racing modes penalize errors; the timed test keeps errors visual and non-blocking.
-      if (this.mode !== 'TYPING_TEST') {
-        this.car.applyMistakePenalty(14);
-        if (this.speedEffects) {
-          this.speedEffects.spawnBrakePuff(this.car.position.x, this.car.position.z);
-        }
+      this.car.applyMistakePenalty(14);
+      if (this.speedEffects) {
+        this.speedEffects.spawnBrakePuff(this.car.position.x, this.car.position.z);
       }
     };
 
@@ -595,7 +601,7 @@ export class Game {
 
     // Multi-Tier Nitro Boost Triggered by clean streaks!
     this.typingEngine.onBoostTriggered = (info) => {
-      if (this.state === 'PLAYING' && this.mode !== 'TYPING_TEST') {
+      if (this.state === 'PLAYING') {
         const duration = info.durationSec || 3.2;
         const level = info.level || 1;
         const speedBonus = info.speedBonus || 30;
@@ -621,19 +627,19 @@ export class Game {
   _setupUIHooks() {
     this.ui.onPlay = () => this.startGame();
     this.ui.onPlayEndless = () => this.openStoryMenu();
-    this.ui.onPlayTypingTest = (durationSec) => this.startTypingTest(durationSec);
+    this.ui.onPlayTypingTest = (setup) => this.startTypingTest(setup);
+    this.ui.onExitTypingTest = () => this.exitTypingTest();
+    this.ui.onShowTypingTest = () => {
+      // Waits for the page's entrance animation, then gets the 3D side ready behind it.
+      clearTimeout(this._typingTestWarmup);
+      this._typingTestWarmup = setTimeout(() => this._prepareTypingTest(), 900);
+    };
+    this.ui.onTypingTestSound = (name, step) => this.audio.playUiSound(name, step);
     this.ui.onLeaveTypingTest = () => {
       // A finished or paused test must reset too: left in FINISHED, the next sign-in
       // hid the whole menu and Enter on the home screen started an unseen test.
       if (this.mode === 'TYPING_TEST' && this.state !== 'MENU') {
-        this.typingEngine.setActive(false);
-        this.audio.stopEngine();
-        this.audio.stopMusic();
-        this.audio.stopTireScreech();
-        this.typingTestStarted = false;
-        this.state = 'MENU';
-        this.mode = 'SOLO';
-        this.ui.setTypingTestHUD(false);
+        this._endTypingTest();
       }
     };
     this.ui.onQuickMatch = () => this.enterQuickMatch();
@@ -663,7 +669,7 @@ export class Game {
         this.returnToHome();
         this.openStoryMenu();
       } else if (this.mode === 'TYPING_TEST') {
-        this.startTypingTest(this.typingTestDurationSec);
+        this.startTypingTest(this.typingTestSetup);
       } else {
         this.restartGame();
       }
@@ -787,7 +793,7 @@ export class Game {
       this.state = 'LOBBY';
       if (msg.mapId && msg.mapId !== this.currentMapId) {
         this.currentMapId = msg.mapId;
-        this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
+        this.world.setMap(isStreamedRaceMap(this.currentMapId) ? 'alpine' : this.currentMapId);
         if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
         this.ui.setSelectedMap(this.currentMapId);
       }
@@ -809,7 +815,6 @@ export class Game {
       this.mode = 'ONLINE';
       this.state = 'COUNTDOWN';
       this.localRacerId = msg.yourId;
-      this.timedQuickMatch = Boolean(msg.timedQuickMatch);
       this.latestStandings = null;
       this.onlineRank = null;
       this.serverElapsedSec = 0;
@@ -825,9 +830,9 @@ export class Game {
       this.currentMapId = msg.mapId || 'alpine';
       this.snowRaceSeed = msg.worldSeed;
       // Online races finish at the finish line when the shared passage is completed.
-      this.world.setEndlessMode(Boolean(msg.timedQuickMatch));
+      this.world.setEndlessMode(false);
       this.ui.setEndlessHUD(false);
-      this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
+      this.world.setMap(isStreamedRaceMap(this.currentMapId) ? 'alpine' : this.currentMapId);
       if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(this.currentMapId);
       this.ui.setSelectedMap(this.currentMapId);
 
@@ -836,10 +841,8 @@ export class Game {
       const laneX = LANE_CENTERS[msg.yourLaneIndex] ?? 0;
       this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
       this.car.reset(laneX);
-      this.dynamicFinishZ = FINISH_LINE_Z;
-    this.finishLineLocked = false;
-      this.finishLineLocked = false;
       this.world.reset();
+      this.world.setFinishLineZ(RACE_DISTANCE_M);
       this.chaseCamera.snap();
       this.chaseCamera.startIntro();
       this.ui.showRaceIntro(this.currentMapId);
@@ -854,9 +857,17 @@ export class Game {
 
       this.ui.showHUD();
       this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
+      void this._loadDrive(null,null,true);
+    };
+
+    this.network.onMatchCancelled = (reason) => {
+      this.returnToHome();
+      this.ui.showConnectionNotice(reason || 'Match cancelled.');
+      setTimeout(() => this.ui.hideConnectionNotice(), 5000);
     };
 
     this.network.onCountdown = (val) => {
+      this.raceLoading.hide();
       if (val > 0) {
         this.ui.showCountdown(val);
         if (this.audio.playCountdownBeep) {
@@ -887,20 +898,26 @@ export class Game {
           this.elapsedTimeSec = msg.elapsedSec;
         }
       }
-      this.onlineRank = msg.racers?.find(r => r.id === this.localRacerId)?.rank ?? this.onlineRank;
+      const me = msg.racers?.find(r => r.id === this.localRacerId);
+      this.onlineRank = me?.rank ?? this.onlineRank;
+      if (me?.finished && this.state !== 'FINISHED' && this.typingEngine.isActive) {
+        this.typingEngine.setActive(false);
+        this.audio.playLapComplete();
+        this.ui.showConnectionNotice('You crossed the line! Waiting for the others…');
+      }
       this.remoteRacers.applyServerState(msg.racers);
     };
 
     this.network.onRoomRestored = (msg) => {
       this.ui.hideConnectionNotice();
+      const resumeWorld = this.state !== 'PLAYING' && this.state !== 'PAUSED';
       this.mode = 'ONLINE';
       this.localRacerId = msg.yourId;
-      this.timedQuickMatch = Boolean(msg.timedQuickMatch);
       this.snowRaceSeed = msg.worldSeed;
 
       if (msg.mapId && msg.mapId !== this.currentMapId) {
         this.currentMapId = msg.mapId;
-        this.world.setMap(this.currentMapId === 'snowworld' ? 'alpine' : this.currentMapId);
+        this.world.setMap(isStreamedRaceMap(this.currentMapId) ? 'alpine' : this.currentMapId);
         this.ui.setSelectedMap(this.currentMapId);
       }
 
@@ -940,11 +957,16 @@ export class Game {
       if (msg.status === 'COUNTDOWN') {
         this.state = 'COUNTDOWN';
         this.typingEngine.setActive(false);
-        this.ui.showCountdown(msg.countdown || 1);
+        if (msg.waitingForWorlds) void this._loadDrive(null, null, true);
+        else this.ui.showCountdown(msg.countdown || 1);
       } else {
         this.state = 'PLAYING';
         this.elapsedTimeSec = msg.elapsedSec || this.elapsedTimeSec;
         this.serverElapsedSec = this.elapsedTimeSec;
+        if (resumeWorld) {
+          void this._loadDrive(null, { elapsedMs: this.elapsedTimeSec * 1000 }, true, true);
+          return;
+        }
         this.typingEngine.setActive(true);
         this.ui.hideCountdown();
         this.audio.startEngine();
@@ -952,6 +974,8 @@ export class Game {
     };
 
     this.network.onRoomLost = (msg) => {
+      this.loadGeneration++;
+      this.raceLoading.hide();
       this.ui.hideConnectionNotice();
       this.typingEngine.setActive(false);
       this.audio.stopEngine();
@@ -975,6 +999,8 @@ export class Game {
 
     this.network.onMatchEnd = (msg) => {
       if (this.mode !== 'ONLINE') return;
+      this.loadGeneration++;
+      this.raceLoading.hide();
       this.latestStandings = (msg.standings || []).map(s => ({
         ...s,
         isLocal: s.id === this.localRacerId,
@@ -983,6 +1009,7 @@ export class Game {
       if (typeof msg.elapsedSec === 'number') this.elapsedTimeSec = msg.elapsedSec;
       this.typingEngine.setActive(false);
       this.audio.updateEngine(0, false);
+      this.ui.hideConnectionNotice();
       this.ui.hideLobby();
       this.ui.hideCountdown();
       this.ui.hidePause();
@@ -1052,7 +1079,13 @@ export class Game {
   }
 
   returnToHome() {
+    this.loadGeneration++;
+    this.raceLoading?.hide();
     this._saveStory();
+    this.castleRace?.stop();
+    this.snowRace?.stop();
+    this.endlessWorld?.stop();
+    this.endlessWorld = null;
     this.typingEngine.setActive(false);
     this.audio.stopEngine();
     this.audio.stopMusic();
@@ -1066,10 +1099,9 @@ export class Game {
     this.ui.hideFinish();
     this.ui.hideHUD();
     this.ui.hideTypingTestPage();
-    this.ui.setTypingTestHUD(false);
+    this._removeGhost();
     this.ui.setEndlessHUD(false);
     this.world.setEndlessMode(false);
-    this.typingTestStarted = false;
     this.mode = 'SOLO';
     this.state = 'MENU';
     this.currentMapId = 'forest';
@@ -1088,6 +1120,14 @@ export class Game {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       if (this.composer) {
         this.composer.setSize(window.innerWidth, window.innerHeight);
+      }
+    });
+
+    // Capture phase, so Escape leaves the test instead of opening the race pause menu.
+    window.addEventListener('keydown', (e) => this._onTypingTestKey(e), true);
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.hidden && this.mode === 'TYPING_TEST' && this.state === 'PLAYING' && this.typingTest.started) {
+        this.exitTypingTest('Test stopped because you left the page. Nothing was saved.');
       }
     });
 
@@ -1141,7 +1181,7 @@ export class Game {
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const mapToUse = this._pickRandomMap(true);
+    const mapToUse = this._pickRandomMap();
     this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now());
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
@@ -1154,14 +1194,12 @@ export class Game {
     this.chaseCamera.startIntro();
     this.ui.showRaceIntro(mapToUse);
 
-    this.typingEngine.reset(makeSoloPassage());
-    this.dynamicFinishZ = FINISH_LINE_Z;
-    this.finishLineLocked = false;
+    this.world.setFinishLineZ(RACE_DISTANCE_M);
+    this.typingEngine.reset(makeQuickMatchTimeTrialPassage());
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
     this.wpmCalc.start(this.sessionStartTime);
-    this.soloPace = null;
     this.botManager.reset();
 
     this.ui.hideGarage();
@@ -1170,6 +1208,48 @@ export class Game {
     this.ui.hideFinish();
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), this.typingEngine.getCharIndex());
+    void this._loadDrive();
+  }
+
+  async _loadDrive(streamed = null, checkpoint = null, online = false, restoring = false) {
+    const generation = ++this.loadGeneration;
+    this.state = 'LOADING';
+    this.typingEngine.setActive(false);
+    this.raceLoading.show(this.currentMapId);
+    try {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (generation !== this.loadGeneration) return;
+      let environment;
+      if (streamed) {
+        const distance = checkpoint.distanceM ?? (checkpoint.correctChars || 0) * 0.5;
+        environment = streamed.start(this.storyCheckpoint.routeSeed, distance);
+      } else if (this.currentMapId === 'castle') {
+        environment = this.castleRace.ensure(this.snowRaceSeed, 'castle');
+      } else if (isStreamedRaceMap(this.currentMapId)) {
+        environment = this.snowRace.ensure(this.snowRaceSeed, this.currentMapId, RACE_DISTANCE_M);
+      } else {
+        environment = this.world.preloadMap(this.currentMapId);
+      }
+      const ready = await this.raceLoading.track(environment, 'Loading the environment');
+      if (generation !== this.loadGeneration) return;
+      if (ready === false) throw new Error('Environment unavailable');
+      await this.raceLoading.ready(online && !restoring ? 'Waiting for racers' : 'Ready');
+      if (generation !== this.loadGeneration) return;
+      if (online && !restoring) {
+        this.network.worldReady();
+        return;
+      }
+      this.raceLoading.hide();
+      this.state = 'PLAYING';
+      this.typingEngine.setActive(true);
+      this.sessionStartTime = performance.now();
+      this.wpmCalc.start(this.sessionStartTime - (checkpoint?.elapsedMs || 0));
+    } catch (error) {
+      if (generation !== this.loadGeneration) return;
+      console.error('Unable to load environment', error);
+      this.state = 'LOAD_FAILED';
+      this.raceLoading.fail(() => online ? this.leaveOnlineMatch() : this.returnToHome());
+    }
   }
 
   _storyNotice(message) {
@@ -1196,7 +1276,9 @@ export class Game {
   }
   _saveStory() {
     if (this.mode !== 'ENDLESS' || !this.storyCheckpoint || !this.wpmCalc) return;
-    this.storyCheckpoint = { ...this.storyCheckpoint, charIndex: this.typingEngine.getCharIndex(),
+    this.storyCheckpoint = { ...this.storyCheckpoint,
+      ...(this.endlessWorld?.active && this.endlessWorld === this.storyWorlds?.castle ? { distanceM: this.endlessWorld.current - 40 } : {}),
+      charIndex: this.typingEngine.getCharIndex(),
       elapsedMs: Math.round(this.elapsedTimeSec * 1000), wordsCompleted: this.typingEngine.cumulativeWordsTyped || 0, correctChars: this.wpmCalc.totalCorrectChars,
       attempts: this.wpmCalc.totalAttemptedChars };
     this.storyClient.save(this.storyCheckpoint);
@@ -1230,7 +1312,7 @@ export class Game {
 
     this.world.setEndlessMode(true);
     if (!streamed) this.world.setMap(startMap);
-    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(story === 'neon' ? 'nightcity' : startMap);
+    if (this.audio && this.audio.setMapAmbience) this.audio.setMapAmbience(startMap);
     this.ui.setSelectedMap(startMap);
 
     this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
@@ -1269,30 +1351,15 @@ export class Game {
     this.ui.setEndlessHUD(true);
     this.ui.showHUD();
     this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
-    if (streamed) {
-      const seed = this.storyCheckpoint.routeSeed;
-      void streamed.start(seed, (checkpoint.correctChars || 0) * 0.5).then(loaded => {
-        if (loaded === false) {
-          this.endlessWorld = null;
-          this.world.setMap('alpine');
-          this.currentMapId = 'alpine';
-          this._storyNotice('The story route could not load. Using Alpine Pass for this session.');
-        }
-      });
-    }
+    void this._loadDrive(streamed,checkpoint);
   }
 
-  startTypingTest(durationSec = 60) {
+  startTypingTest(setup) {
+    this.typingTestSetup = setup;
+    this.typingTest = new TypingTestSession(setup);
     this.mode = 'TYPING_TEST';
     this.state = 'PLAYING';
-    this.ui.showTypingTestPage();
-    this.ui.typingTestPage?.clearResults?.();
-    this.ui.setTypingTestPageRunning(true);
-    this.typingTestDurationSec = TYPING_TEST_DURATIONS.includes(Number(durationSec)) ? Number(durationSec) : 60;
-    this.typingTestStarted = false;
     this.elapsedTimeSec = 0;
-    this.sessionStartTime = 0;
-    this.raceLogged = false;
     this.remoteRacers.clear();
     this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = false; });
     this.ui.updateNameplates([]);
@@ -1301,68 +1368,236 @@ export class Game {
     this.audio.stopMusic();
     this.audio.stopTireScreech();
     this.audio.init();
-    const mapToUse = this._pickRandomMap();
+    clearTimeout(this._typingTestWarmup);
+    this._pickTypingTestMap();
     this.world.setEndlessMode(true);
-    this.ui.setEndlessHUD(false);
-    this.ui.setTypingTestHUD(true);
 
     this.applySelectedPlayerCar(this.selectedCarId, this.selectedPaintHex);
     this.car.reset(PLAYER_LANE_X);
     this.world.reset();
+    this.chaseCamera.lookTargetY = -5.5; // Lifts the cars clear of the three-line text panel.
     this.chaseCamera.snap();
     this.speedEffects.reset();
+    this.typingEngine.setActive(false); // The session does its own scoring.
+    this.wpmCalc.reset();               // Rolling speed, used only to drive the car.
 
-    this.typingEngine.reset();
-    this.typingEngine.isRaceMode = false;
-    this.typingEngine.setActive(true);
-    this.wpmCalc.reset();
-
-    this.ui.hideGarage();
-    this.ui.hidePause();
-    this.ui.hideFinish();
-    this.ui.hideHUD();
-    this.ui.updateSentenceText(this.typingEngine.getCurrentSentence(), 0);
-    this.ui.updateHUD({
-      liveWpm: 0,
-      accuracy: 100,
-      speedKmh: 0,
-      elapsedTimeSec: 0,
-      timeRemainingSec: this.typingTestDurationSec,
-      wordsTyped: 0,
-      totalWords: this.typingEngine.getProgress().totalWords,
-      isTypingTest: true,
-    });
+    this.typingTestBests = this._loadTypingTestBests(this._recentTypingTests());
+    this.typingTestPace = paceTarget(this.typingTestBests, setup.level, setup.durationSec);
+    this._addGhost();
+    this.ui.typingTestPage.startRun(this.typingTest);
   }
 
-  _startTypingTestTimer(nowMs) {
-    if (this.mode !== 'TYPING_TEST' || this.typingTestStarted) return;
-    this.typingTestStarted = true;
-    this.sessionStartTime = nowMs;
-    this.wpmCalc.start(nowMs);
+  _onTypingTestKey(e) {
+    if (this.mode !== 'TYPING_TEST' || !['PLAYING', 'FINISHED'].includes(this.state)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.exitTypingTest();
+      return;
+    }
+    if (this.state !== 'PLAYING') return;
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (!e.repeat) this.startTypingTest(this.typingTestSetup);
+      return;
+    }
+
+    const test = this.typingTest;
+    const page = this.ui.typingTestPage;
+    const now = e.timeStamp; // When the key went down, not when a busy frame got to it.
+    page.setCapsLock(e.getModifierState('CapsLock'));
+
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      if (test.backspace(now, e.ctrlKey || e.altKey)) {
+        this.audio.playKeyClick(false);
+        page.refresh(test);
+      }
+      return;
+    }
+    const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState('AltGraph');
+    if (e.key.length !== 1 || shortcut) return;
+    e.preventDefault();
+    if (e.repeat) return; // Holding a key down is not typing.
+
+    const typed = test.type(e.key, now);
+    if (!typed) return;
+    this.wpmCalc.recordKeystroke(typed.correct, now);
+    page.refresh(test);
+    if (typed.correct) {
+      this.audio.playKeyClick(e.key === ' ');
+    } else {
+      this.audio.playKeyError();
+      page.showTypo();
+    }
+    // Clean streaks light the exhaust. They are for show and never change the score.
+    if (typed.clean && test.streak >= 5) {
+      const level = test.streak >= 20 ? 3 : test.streak >= 10 ? 2 : 1;
+      this.speedEffects.triggerBoost(level, 2.5);
+      if ([5, 10, 20].includes(test.streak)) this.audio.playBoostSound(level);
+    }
+  }
+
+  // The two lightest maps, always loaded: a typing test needs a steady frame rate more than variety.
+  _pickTypingTestMap() {
+    // A race in between may have left another map behind.
+    const usable = this.world.currentMapId === this.currentMapId && ['alpine', 'nightcity'].includes(this.currentMapId);
+    if (!this._typingTestMapReady || !usable) {
+      this.currentMapId = ['alpine', 'nightcity'][Math.floor(Math.random() * 2)];
+      this.world.setMap(this.currentMapId);
+    }
+    this._typingTestMapReady = false;
+  }
+
+  // Compiles the map's and ghost's shaders while the setup page covers the canvas.
+  // Without this the first run froze for seconds.
+  async _prepareTypingTest() {
+    if (this.state !== 'MENU' || !this.ui.isTypingTestOpen()) return;
+    this._typingTestMapReady = false;
+    this._pickTypingTestMap();
+    this._typingTestMapReady = true;
+    this.car.reset(PLAYER_LANE_X);
+    this.chaseCamera.snap();
+
+    const ghost = this._getGhost();
+    ghost.position.set(LANE_CENTERS[2], 0, this.car.position.z);
+    this.scene.add(ghost);
+    // Shaders differ between drawing to the screen and into the bloom pass.
+    this.renderer.setRenderTarget(this._usesBloom() ? this.composer.renderTarget1 : null);
+    const compiled = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    this.scene.remove(ghost);
+    await compiled;
+    if (this.state !== 'MENU' || !this.ui.isTypingTestOpen() || ghost !== this._ghost) return;
+    this.scene.add(ghost);
+    this._drawWorld(); // One unseen frame uploads the geometry and textures.
+    this.scene.remove(ghost);
+  }
+
+  _usesBloom() {
+    return Boolean(this.composer && this.bloomEnabled && (this.endlessWorld?.bloom || this.currentMapId === 'nightcity'));
+  }
+
+  // Runs every frame because car models can finish loading mid-race; a car is only touched when its reflection changes.
+  _matchCarReflections() {
+    if (!this.raceCarEnvironment) return;
+    // The street lights switch on with the city, also halfway through an Endless map change.
+    const night = this.world?.cityLightLeft?.intensity > 0 && !this.endlessWorld && this.currentMapId === 'nightcity';
+    if (night) this.nightCarEnvironment ??= createCarReflectionEnvironment(this.renderer, true);
+    const map = (night ? this.nightCarEnvironment : this.raceCarEnvironment).texture;
+    setCarReflection(this.car?.container.children[0], map);
+    setCarReflection(this._ghost, map);
+    for (const bot of this.botManager?.getBots() ?? []) setCarReflection(bot.mesh, map);
+    for (const racer of this.remoteRacers?.racers.values() ?? []) setCarReflection(racer.mesh, map);
+  }
+
+  _drawWorld() {
+    this._matchCarReflections();
+    if (this._usesBloom()) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  // A see-through copy of the player's car that drives at the pace to beat.
+  // Kept between runs, because its shaders are slow to compile.
+  _getGhost() {
+    const def = this.playerCarDef || CAR_CATALOG[0];
+    if (this._ghost && this._ghostCar === def) return this._ghost;
+    if (this._ghost) disposeObjectResources(this._ghost, { disposeGeometry: false, disposeMaterial: true });
+    this._ghostCar = def;
+    const ghost = getCarMesh(def, 0x65dce6, this.raceCarEnvironment?.texture);
+    ghost.traverse((child) => {
+      if (!child.isMesh) return;
+      child.castShadow = false;
+      const fade = (material) => {
+        const faded = material.clone();
+        faded.transparent = true;
+        faded.opacity = 0.34;
+        faded.depthWrite = false;
+        return faded;
+      };
+      child.material = Array.isArray(child.material) ? child.material.map(fade) : fade(child.material);
+    });
+    this._ghost = ghost;
+    return ghost;
+  }
+
+  _addGhost() {
+    this._removeGhost();
+    this.ghostMesh = this._getGhost();
+    this.ghostGap = 0;
+    this.scene.add(this.ghostMesh);
+  }
+
+  _placeGhost(now, dt) {
+    if (!this.ghostMesh) return;
+    const ghostChars = this.typingTestPace.wpm * 5 * this.typingTest.elapsedSec(now) / 60;
+    // Half a metre per character, kept within the camera's view.
+    const gap = Math.max(-3.5, Math.min(45, (ghostChars - this.typingTest.netChars) * 0.5));
+    this.ghostGap += (gap - this.ghostGap) * (1 - Math.exp(-4 * dt));
+    this.ghostMesh.position.set(LANE_CENTERS[2], 0, this.car.position.z + this.ghostGap);
+  }
+
+  _removeGhost() {
+    if (!this.ghostMesh) return;
+    this.scene.remove(this.ghostMesh);
+    this.ghostMesh = null;
+  }
+
+  _endTypingTest() {
+    this._removeGhost();
+    this.speedEffects.reset();
+    this.typingTest = null;
+    this.chaseCamera.lookTargetY = this.raceLookTargetY;
+    this.mode = 'SOLO';
+    this.state = 'MENU';
+    this.world.setEndlessMode(false);
+    this._typingTestMapReady = true; // Still built, so the next run can start on it at once.
+    this._menuCruiseZ = 0;
+    this.car.reset(PLAYER_LANE_X);
+  }
+
+  exitTypingTest(notice = '') {
+    if (this.mode !== 'TYPING_TEST') return;
+    this._endTypingTest();
+    this.ui.showTypingTestPage();
+    if (notice) this.ui.typingTestPage.showNotice(notice);
   }
 
   _finishTypingTest() {
-    if (this.mode !== 'TYPING_TEST' || this.state === 'FINISHED') return;
     this.state = 'FINISHED';
-    this.typingEngine.setActive(false);
-    this.audio.stopEngine();
-    this.audio.stopMusic();
-    this.ui.hideHUD();
-    this.ui.setTypingTestHUD(false);
+    this._removeGhost();
+    this.audio.playLapComplete();
 
-    const now = performance.now();
-    const progress = this.typingEngine.getProgress();
+    const result = this.typingTest.result();
+    const key = bestKey(result.level, result.durationSec);
+    const bests = this.typingTestBests;
+    const previousBest = bests[key] || 0;
+    const previousLicence = licenceFor(licenceBest(bests)).index;
+    // Random key mashing is not a result worth keeping.
+    const saved = result.wordsTyped > 0 && result.accuracy >= 50;
+    if (saved) {
+      bests[key] = Math.max(previousBest, result.avgWpm);
+      try {
+        localStorage.setItem(this._localTypingTestStorageKey('bests'), JSON.stringify(bests));
+      } catch { /* the result still shows */ }
+    }
+    this.ui.typingTestPage.showResults(result, {
+      pace: this.typingTestPace,
+      previousBest,
+      saved,
+      newLicence: saved && licenceFor(licenceBest(bests)).index > previousLicence,
+    });
+    if (!saved) return;
+
     const record = {
-      durationSec: this.typingTestDurationSec,
-      avgWpm: this.wpmCalc.getAverageWpm(now),
-      peakWpm: this.wpmCalc.getPeakWpm(),
-      accuracy: this.wpmCalc.getAccuracy(),
-      wordsTyped: progress.wordsTyped,
+      level: result.level,
+      durationSec: result.durationSec,
+      avgWpm: result.avgWpm,
+      peakWpm: result.peakWpm,
+      accuracy: result.accuracy,
+      wordsTyped: result.wordsTyped,
       completedAt: new Date().toISOString(),
     };
-    this.ui.setTypingTestPageRunning(false);
-    this.ui.typingTestPage?.showResults?.(record);
-
     if (this.network.token && this.network.recordTypingTestResult) {
       this.network.recordTypingTestResult(record).then((user) => {
         if (user) {
@@ -1439,13 +1674,15 @@ export class Game {
   }
 
   restartGame() {
+    this.castleRace?.stop();
+    this.snowRace?.stop();
     this.mode = 'SOLO';
     this.state = 'PLAYING';
     this.raceLogged = false;
     this.elapsedTimeSec = 0;
     this.sessionStartTime = performance.now();
 
-    const mapToUse = this._pickRandomMap(true);
+    const mapToUse = this._pickRandomMap();
     this.snowRaceSeed = globalThis.crypto?.randomUUID?.() || String(Date.now());
     this.world.setEndlessMode(false);
     this.ui.setEndlessHUD(false);
@@ -1453,7 +1690,6 @@ export class Game {
 
     this.car.reset(PLAYER_LANE_X);
     this.botManager.getBots().forEach(b => { if (b.mesh) b.mesh.visible = true; });
-    this.soloPace = null;
     this.botManager.reset();
     this.world.reset();
     this.chaseCamera.snap();
@@ -1461,9 +1697,8 @@ export class Game {
     this.ui.showRaceIntro(mapToUse);
     this.speedEffects.reset();
 
-    this.typingEngine.reset(makeSoloPassage());
-    this.dynamicFinishZ = FINISH_LINE_Z;
-    this.finishLineLocked = false;
+    this.world.setFinishLineZ(RACE_DISTANCE_M);
+    this.typingEngine.reset(makeQuickMatchTimeTrialPassage());
     this.typingEngine.isRaceMode = true;
     this.typingEngine.setActive(true);
     this.wpmCalc.reset();
@@ -1478,14 +1713,7 @@ export class Game {
 
     this.audio.startEngine();
     this.audio.startMusic();
-  }
-
-  // Render server-relative gaps in the locally driven vehicle coordinate frame.
-  _onlineVisualOffset() {
-    const chars = this.typingEngine.getCharIndex();
-    const mapped = this.timedQuickMatch ? quickMatchDistance(chars)
-      : racePositionForProgress(chars, this.typingEngine.getCurrentSentence().length, FINISH_LINE_Z);
-    return this.car.position.z - mapped;
+    void this._loadDrive();
   }
 
   _recordOnlineFinishOnce() {
@@ -1499,7 +1727,7 @@ export class Game {
       rank: myStanding.rank,
       wpm: myStanding.wpm || this.wpmCalc.getAverageWpm(performance.now()),
       accuracy: this.wpmCalc.getAccuracy(),
-      finishTimeSec: myStanding.finishTime || this.elapsedTimeSec,
+      finishTimeSec: myStanding.finishTime ?? this.elapsedTimeSec,
       carName: carDef ? carDef.name : 'Race Car',
       mapId: this.currentMapId,
     });
@@ -1566,8 +1794,7 @@ export class Game {
     // Solo has no server standing. (`false ?? z` stays false, which ranked every solo result last.)
     const serverZ = this.mode === 'ONLINE' ? this.latestStandings?.find(s => s.id === this.localRacerId)?.z : undefined;
     const distance = serverZ ?? this.car.position.z;
-    // A finite race on a generated route is scored over that route's length.
-    const onRoute = this.mode === 'ONLINE' && !this.timedQuickMatch && this.snowRace.active;
+    const isRace = this.mode === 'SOLO' || this.mode === 'ONLINE';
     const progress = this.typingEngine.getProgress();
 
     let rank =
@@ -1595,10 +1822,10 @@ export class Game {
       accuracy,
       wordsTyped: progress.wordsTyped,
       totalWords: progress.totalWords,
-      distance: this.mode === 'SOLO' ? 1750 : onRoute
-        ? Math.min(1, progress.charIndex / (this.typingEngine.getCurrentSentence().length || 1)) * 1750 : distance,
+      distance: isRace ? Math.min(distance, RACE_DISTANCE_M) : distance,
       standings: this.mode === 'ONLINE' ? this.latestStandings : null,
-      isTimedQuickMatch: this.mode === 'ONLINE' && this.timedQuickMatch,
+      isDistanceRace: isRace,
+      raceDistance: RACE_DISTANCE_M,
     });
   }
 
@@ -1612,16 +1839,32 @@ export class Game {
     const rawDt = this.timer.getDelta();
     const dt = Math.min(rawDt, 0.05);
     const now = performance.now();
+    const isRace = this.mode === 'SOLO' || this.mode === 'ONLINE';
+    // Races are timed, so a slow frame rate must not slow the cars down.
+    const raceDt = isRace ? Math.min(rawDt, 0.25) : dt;
+    const steps = Math.max(1, Math.ceil(raceDt / 0.05));
+    const driveCar = (target) => {
+      for (let i = 0; i < steps; i++) this.car.step(raceDt / steps, target);
+    };
+    this.car.raceMode = isRace;
     this.snowRace.restoreRacers();
-    const snowRaceWanted = ['SOLO', 'ONLINE'].includes(this.mode)
-      && ['COUNTDOWN', 'PLAYING', 'PAUSED', 'FINISHED'].includes(this.state);
-    const timedRoute = this.mode === 'ONLINE' && this.timedQuickMatch;
-    if (snowRaceWanted) this.snowRace.ensure(this.snowRaceSeed || this.currentMapId, this.currentMapId,
-      timedRoute ? QUICK_MATCH_ROUTE_M : undefined);
-    else if (this.snowRace.key) this.snowRace.stop();
-    if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['PLAYING', 'PAUSED'].includes(this.state))) {
+    this.castleRace.restoreRacers();
+    if (this.state !== 'PAUSED') this.storyWorlds.castle.restoreRacers();
+    const raceView = this.currentMapId === 'castle' ? this.castleRace : this.snowRace;
+    const raceWanted = isRace && ['LOADING','COUNTDOWN','PLAYING','PAUSED','FINISHED'].includes(this.state);
+    for (const view of [this.castleRace,this.snowRace]) if (view.key && (!raceWanted || view !== raceView)) view.stop();
+    this.world.setRaceLayout(raceWanted && !isStreamedRaceMap(this.currentMapId), raceWanted && !isStreamedRaceMap(this.currentMapId));
+    if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['LOADING', 'PLAYING', 'PAUSED'].includes(this.state))) {
       this.endlessWorld.stop();
       this.endlessWorld = null;
+    }
+
+    // The menus have solid backgrounds, so drawing the world behind them only slows them down.
+    const worldHidden = this.state === 'MENU' && this.ui.isMenuOpen();
+    if (worldHidden) {
+      if (this.garagePreview && this.ui.isGarageOpen()) this.garagePreview.render(dt);
+      else this.carPreview?.render(dt);
+      return;
     }
 
     if (this.state === 'MENU' || this.state === 'LOBBY') {
@@ -1643,9 +1886,9 @@ export class Game {
       );
     } else if (this.state === 'PAUSED' && this.mode === 'ONLINE') {
       // Local-only pause: remote racers and shared race clock continue advancing
-      this.elapsedTimeSec += dt;
-      this.car.step(dt, 0);
-      this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects, this._onlineVisualOffset());
+      this.elapsedTimeSec += raceDt;
+      driveCar(0);
+      this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects);
       this.world.update(this.car.position.z);
       this.chaseCamera.update(dt, this.car.getSpeedKmh());
       this.ui.updateNameplates(
@@ -1675,17 +1918,13 @@ export class Game {
         elapsedTimeSec: this.elapsedTimeSec,
         wordsTyped: progress.wordsTyped,
         totalWords: progress.totalWords,
-        position: this.remoteRacers.getLiveRank(this.car.position.z),
-        distanceM: this.car.position.z,
+        position: this.onlineRank ?? this.remoteRacers.getLiveRank(this.car.position.z),
+        distanceM: Math.min(this.car.position.z, RACE_DISTANCE_M),
+        isDistanceRace: true,
+        raceDistance: RACE_DISTANCE_M,
       });
     } else if (this.state === 'PLAYING') {
-      // The timed test clock starts on its first printable keystroke.
-      // It follows the wall clock (pauses excluded): summing capped frame steps made
-      // a session run long on slow devices.
-      if (this.mode !== 'TYPING_TEST') this.elapsedTimeSec += dt;
-      else if (this.typingTestStarted) {
-        this.elapsedTimeSec = Math.min(this.typingTestDurationSec, (now - this.wpmCalc.sessionStartTime) / 1000);
-      }
+      this.elapsedTimeSec += raceDt;
 
       // 2. Compute Live WPM and Accuracy
       const liveWpm = this.wpmCalc.getLiveWpm(now);
@@ -1695,7 +1934,8 @@ export class Game {
       // acceleration and drag. The WPM window already decays during idle.
       this.car.updateTargetSpeed(liveWpm, accuracy);
       this.endlessWorld?.carry?.(this.car);
-      this.car.step(dt);
+      // Once my online run is over the car just coasts to a stop.
+      driveCar(this.mode === 'ONLINE' && !this.typingEngine.isActive ? 0 : null);
 
       const playerZ = this.car.position.z;
       const speedKmh = this.car.getSpeedKmh();
@@ -1703,7 +1943,7 @@ export class Game {
       // 4. Update Opponents (Online Remote Racers vs Solo Bots; none in Endless Mode)
       let rank = 1;
       if (this.mode === 'ONLINE') {
-        this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects, this._onlineVisualOffset());
+        this.remoteRacers.update(dt, this.elapsedTimeSec, this.speedEffects);
         rank = this.onlineRank ?? this.remoteRacers.getLiveRank(playerZ);
         this.ui.updateNameplates(
           this.remoteRacers.getProjectedNameplates(this.camera, window.innerWidth, window.innerHeight)
@@ -1723,46 +1963,12 @@ export class Game {
           });
         }
       } else if (this.mode === 'SOLO') {
-        this.soloPace ??= { charIndex: 0 };
-        this.soloPace.charIndex = this.typingEngine.getCharIndex();
-        updateHumanTypingPace(this.soloPace, dt);
-        this.botManager.update(dt, this.elapsedTimeSec, true, playerZ, this.car.speed, liveWpm, this.speedEffects, this.soloPace, this.typingEngine.getCurrentSentence().length);
+        const average = this.elapsedTimeSec > 3 ? this.wpmCalc.getAverageWpm(now) : 0;
+        for (let i = 0; i < steps; i++)
+          this.botManager.update(raceDt / steps, this.elapsedTimeSec, true, average, this.speedEffects, {
+            z: playerZ - this.car.speed * raceDt * (steps - i - 1) / steps, speed: this.car.speed,
+          });
         rank = this.botManager.getLiveRank(playerZ, this.typingEngine.getCharIndex());
-      }
-
-      // Dynamically place the finish checkpoint from the leading car, then lock
-      // it in place once the first car reaches 80% so everyone crosses one fixed arch.
-      if ((this.mode === 'SOLO' || (this.mode === 'ONLINE' && !this.timedQuickMatch)) && !this.finishLineLocked) {
-        let leadZ = playerZ;
-        let leadProgress = this.typingEngine.getCompletionRatio();
-        const passageLen = this.typingEngine.getCurrentSentence().length || 1;
-        if (this.mode === 'SOLO') {
-          for (const bot of this.botManager.getBots()) {
-            const botZ = bot.mesh?.position?.z || 0;
-            const botProg = Math.min(1, (bot.typedProgress || 0) / passageLen);
-            if (botZ > leadZ) leadZ = botZ;
-            if (botProg > leadProgress) leadProgress = botProg;
-          }
-        } else {
-          for (const r of this.remoteRacers.getAllRacers()) {
-            const rZ = r.mesh?.position?.z || 0;
-            const rProg = Math.min(1, (r.z || 0) / FINISH_LINE_Z);
-            if (rZ > leadZ) leadZ = rZ;
-            if (rProg > leadProgress) leadProgress = rProg;
-          }
-        }
-        if (leadProgress > 0.05) {
-          const estMetersPerProgress = Math.max(900, Math.min(2600, leadZ / leadProgress));
-          const targetFinishZ = leadZ + (1 - leadProgress) * estMetersPerProgress;
-          this.dynamicFinishZ ??= Math.max(FINISH_LINE_Z, targetFinishZ);
-          if (leadProgress >= 0.80) {
-            this.finishLineLocked = true;
-            this.dynamicFinishZ = Math.max(leadZ + 120, targetFinishZ);
-          } else {
-            this.dynamicFinishZ += (targetFinishZ - this.dynamicFinishZ) * (1 - Math.exp(-3.5 * dt));
-          }
-          this.world.setFinishLineZ(this.dynamicFinishZ);
-        }
       }
 
       // 5. Endless Mode: Smoothly blend into next biome every 400m
@@ -1796,46 +2002,39 @@ export class Game {
       this.speedEffects.update(dt, playerZ, speedKmh, this.car.position.x,
         this.mode === 'ENDLESS' && this.endlessWorld ? this.car.container : null);
 
-      // 9. Update Engine Sound Pitch, Gearbox & Aerodynamic Wind (silent in Typing Test)
-      if (this.mode !== 'TYPING_TEST') {
+      if (this.mode === 'TYPING_TEST') {
+        this._placeGhost(now, dt);
+        if (this.typingTest.isOver(now)) this._finishTypingTest();
+        else this.ui.typingTestPage.tick(this.typingTest, this.typingTestPace, now);
+      } else {
+        // 9. Update Engine Sound Pitch, Gearbox & Aerodynamic Wind
         this.audio.updateEngine(speedKmh, false, dt);
+
+        // 10. Update HUD Metrics
+        const progress = this.typingEngine.getProgress();
+        this.ui.updateHUD({
+          liveWpm,
+          accuracy,
+          speedKmh,
+          engine: this.audio.getEngineOperatingPoint(speedKmh),
+          nitroActive: this.car.boostTimeRemaining > 0,
+          elapsedTimeSec: this.elapsedTimeSec,
+          wordsTyped: progress.wordsTyped,
+          totalWords: progress.totalWords,
+          position: rank,
+          distanceM: isRace ? Math.min(playerZ, RACE_DISTANCE_M) : playerZ,
+          isEndless: this.mode === 'ENDLESS',
+          isDistanceRace: isRace,
+          raceDistance: RACE_DISTANCE_M,
+        });
       }
-
-      // 10. Update HUD Metrics
-      const progress = this.typingEngine.getProgress();
-      const timeRemainingSec = this.mode === 'TYPING_TEST'
-        ? Math.max(0, this.typingTestDurationSec - this.elapsedTimeSec)
-        : undefined;
-
-      this.ui.updateHUD({
-        liveWpm,
-        accuracy,
-        speedKmh,
-        engine: this.audio.getEngineOperatingPoint(speedKmh),
-        nitroActive: this.car.boostTimeRemaining > 0,
-        elapsedTimeSec: this.elapsedTimeSec,
-        wordsTyped: progress.wordsTyped,
-        totalWords: progress.totalWords,
-        position: rank,
-        distanceM: this.mode === 'ONLINE' && this.timedQuickMatch ? quickMatchDistance(progress.charIndex)
-          : this.snowRace.active
-            ? Math.min(1, progress.charIndex / (this.typingEngine.getCurrentSentence().length || 1)) * 1750
-            : this.mode === 'SOLO' ? playerZ * 1750 / FINISH_LINE_Z : playerZ,
-        isEndless: this.mode === 'ENDLESS',
-        isTimedQuickMatch: this.mode === 'ONLINE' && this.timedQuickMatch,
-        isTypingTest: this.mode === 'TYPING_TEST',
-        timeRemainingSec,
-        typingTestLap: this.typingEngine.sentencesCompleted + 1,
-      });
 
       if (this.mode === 'ENDLESS') {
         if (now - this.lastStorySave >= 5000) {
           this.lastStorySave = now; this._saveStory();
         }
       }
-      if (this.mode === 'TYPING_TEST' && this.typingTestStarted && timeRemainingSec <= 0) {
-        this._finishTypingTest();
-      } else if (this.mode !== 'ENDLESS' && this.mode !== 'TYPING_TEST' && this.mode !== 'ONLINE' && this.typingEngine.isFinished) {
+      if (this.mode === 'SOLO' && (playerZ >= RACE_DISTANCE_M || this.typingEngine.isFinished)) {
         this._finishChallenge();
       }
     } else if (this.state === 'FINISHED') {
@@ -1845,7 +2044,7 @@ export class Game {
 
       // Bots continue coasting / finishing (only in SOLO mode)
       if (this.mode === 'SOLO') {
-        this.botManager.update(dt, this.elapsedTimeSec, false, this.car.position.z, this.car.speed, 0);
+        this.botManager.update(dt, this.elapsedTimeSec, false);
       }
 
       this.world.update(this.car.position.z);
@@ -1856,30 +2055,20 @@ export class Game {
       }
     }
 
-    if (this.snowRace.active) {
-      const chars = this.typingEngine.getCharIndex();
-      const length = this.typingEngine.getCurrentSentence().length || 1;
-      const timed = this.mode === 'ONLINE' && this.timedQuickMatch;
-      const distance = timed ? quickMatchDistance(chars) : Math.min(1, chars / length) * 1750;
-      this.snowRace.place(distance, this.car.position, this.car.laneX,
+    if (raceView.active) {
+      raceView.place(this.car.position.z, this.car.position, this.car.laneX,
         this.state === 'COUNTDOWN' ? 'red' : 'green', dt);
+      raceView.pose?.(this.carMesh);
       if (this.mode === 'ONLINE') {
         for (const racer of this.remoteRacers.racers.values())
-          // Timed rivals report real metres: keep their true gap from the player's car.
-          this.snowRace.projectRacer(racer.mesh, timed
-            ? this.snowRace.visualDistance + (racer.z - distance)
-            : racer.z / FINISH_LINE_Z * 1750, racer.laneX);
+          raceView.projectRacer(racer.mesh, racer.mesh.position.z, racer.laneX);
         this.ui.updateNameplates(this.remoteRacers.getProjectedNameplates(this.camera, window.innerWidth, window.innerHeight));
       } else if (this.mode === 'SOLO') {
         for (const bot of this.botManager.getBots())
-          this.snowRace.projectRacer(bot.mesh, bot.mesh.position.z / FINISH_LINE_Z * 1750, bot.laneX);
+          raceView.projectRacer(bot.mesh, bot.mesh.position.z, bot.laneX);
       }
     }
-    if (this.composer && this.bloomEnabled && (this.endlessWorld?.bloom || this.currentMapId === 'nightcity')) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this._drawWorld();
     this.ui?.updateTypingContrast?.(this.canvas);
   }
 }

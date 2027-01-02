@@ -2,6 +2,14 @@ import { normalizePassage } from './normalizePassage.js';
 
 // Each episode is part of a fixed story. The later road scenes continue in order.
 const scenes = {
+  castle: [
+    'At first light Ada found a brass key in the dry bowl of the fountain. A wet leaf clung to its ring. High on the wall a boy rang the bell for water but no one came.',
+    'The gate keeper held a lamp over the key. It bore a sun above two waves. He opened the arch and sent Ada to find the old wheel house by the spring.',
+    'In the great hall a line of damp stones led behind the blue cloth. Ada heard a slow drip below the floor. She took a lamp and followed the sound down the ramp.',
+    'A little boat lay on its side in the vault. Its painter had caught in the gate of the stream. Ada knelt on the bank and used the key to free the rusty chain.',
+    'Water ran into the wheel house. The first bucket filled and tipped over. One by one the dry teeth began to turn. A silver fish shot past her boot.',
+    'From the crown tower Ada watched the blue thread wind back through the town. The fountain tossed her wet leaf into the air. She left the brass key on a hook beside the gate.'
+  ],
   meridian: [
     'Mara saw a light blink on the map in her garage. It came from the old sea road. Her lost brother used that same light to call for help. She took her keys and drove into the rain.',
     'Water ran across the road near the sea. A man waved from a dry path by the trees. His name was Ivo and he knew her brother. He got in the car and showed her a small gold compass.',
@@ -29,20 +37,6 @@ const scenes = {
     'A young man sat by the lake with the wheel. He wanted the clock in exchange. Lena asked him to ride with them instead. He put the wheel back and turned the truck toward town.',
     'Rain hit the road and filled the dry lake. The truck could not climb the last hill alone. The drivers tied their cars to it and pulled. At the top a big wheel began to turn.',
     'By morning the lake had come back. The girl drew a road on the back of the map. It led to a hill with no name. Lena wound the clock and drove east with her new friends.'
-  ],
-  neon: [
-    'Jin got a call from a street that was gone from the city map. The voice on the radio sounded like his own. He turned off the car guide. Then he followed the violet lights under the train tracks.',
-    'Every light turned green at once. Vale the mechanic opened a side gate. She gave Jin a small drive full of city maps. The first map showed his car leaving the city with no one beside him.',
-    'The glass towers made each street look the same. Jin found one red light that did not match its copy. Vale told him to turn there. A small box was sending the names of lost drivers.',
-    'Rain hid the lines on the road. Jin put the drive in the box and saw many paths fold into one. The city had kept a memory it could not let go. Vale knew the name of the person who made it.',
-    'The tunnel ran under the old computer hall. Tiny lights moved when cars turned above. Jin pulled out the drive but the lights stayed on. A voice asked which city he wanted to keep.',
-    'At the bridge Jin sent the lost paths back to the drivers. The towers changed shape in the dawn. Vale pointed to a road beyond the city. A new name flashed on the radio.',
-    'A woman named Echo waited at a shut train stop. Her bag held old street signs. She said the city once let drivers pick their own roads. Now it even picked the dreams they saw at night.',
-    'Vale opened the mail room with a bent wire. Paper notes filled every shelf. Echo found one dated tomorrow. Outside a train rolled in on tracks that had been gone for years.',
-    'They put the bag on the train and drove beside it. The train stopped between two towers. Its doors opened on a city where all the clocks stood still. Jin saw a way to start them again.',
-    'Jin had one minute to plug in the drive. Vale counted the lights as Echo laid down the street signs. Each sign brought back a turn in the road. The last one pointed through the glass.',
-    'The car went through the glass without a sound. Inside the tunnel Jin saw his father holding a map. It showed a way out the city had never saved. He followed it with both hands on the wheel.',
-    'At dawn they reached the edge of the city. Jin kept the wheel in his own hands. A voice from another town asked for help. This time he gave directions and waited for a reply.'
   ],
   whiteout: [
     'A call came over the radio in the mountain garage. It came from a station shut for many years. Nia put a heater and a radio in her car. Snow had covered every road but one.',

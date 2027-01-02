@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { makePassage } from '../shared/passageLibrary.js';
 import { createSimulatedRacer } from '../server/botSimulator.js';
-import { stepRaceBot } from '../server/botRaceAdapter.js';
+import { stepSimulatedRacer } from '../server/botSimulator.js';
+import { RACE_DISTANCE_M } from '../shared/raceDrive.js';
 
 const easy = new Set();
 for (let i=0;i<100;i++) {
@@ -16,12 +17,18 @@ for (const difficulty of ['easy','solo','balanced','medium','hard']) {
   }
   assert.ok(count>=10);
 }
-const bot=createSimulatedRacer('quick',1,new Set());
-Object.assign(bot,{mistakeCooldown:Infinity,boostCooldown:Infinity});
-let last=0;
-for(let i=1;i<=1200;i++) {
-  const t=i*0.05, human={z:Math.min(t,30)*18,speed:t<30?18:0,wpm:t<30?60:0};
-  stepRaceBot(bot,0.05,t,human,10000,true);
-  assert.ok(bot.z>=last && !bot.finished); last=bot.z;
+// Rivals drive the full 2 km on their own, and faster when the leading human is faster.
+function finishTime(wpm) {
+  const bot = createSimulatedRacer('quick', 1, new Set());
+  let last = 0, t = 0;
+  while (!bot.finished && t < 240) {
+    t += 0.05;
+    stepSimulatedRacer(bot, 0.05, t, { wpm });
+    assert.ok(bot.z >= last && bot.z <= RACE_DISTANCE_M);
+    last = bot.z;
+  }
+  assert.ok(bot.finished, 'Rival reaches the line');
+  return bot.finishTime;
 }
-console.log('Quick Match passage mix and original bot controller integration passed.');
+assert.ok(finishTime(110) < finishTime(0));
+console.log('Quick Match passage mix and rival pacing passed.');

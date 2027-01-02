@@ -1,8 +1,6 @@
-export { updateHumanTypingPace } from '../shared/adaptiveBotPace.js';
-import { adaptiveBotTarget, racePositionForProgress, stepBotTypingRate } from '../shared/adaptiveBotPace.js';
+import { createDriver, stepDriver, RACE_DISTANCE_M } from '../shared/raceDrive.js';
 import {
   CAR_SUMMARY_LIST,
-  FINISH_LINE_Z,
   PAINT_PALETTE,
   RACER_ALIAS_POOL,
 } from '../shared/raceConfig.js';
@@ -76,69 +74,23 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
 }
 
 /**
- * Advance a bot using the leader's recent validated typing pace. Position and
- * finish are derived from passage characters, as they are for human racers.
+ * Advance a rival along the 2 km road, pacing itself against the leading human.
  */
-export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman, passageLength) {
-  if (!Number.isFinite(dt) || dt <= 0 || !Number.isSafeInteger(passageLength) || passageLength <= 0) return;
+export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman) {
+  if (!Number.isFinite(dt) || dt <= 0) return;
   if (racer.finished) { racer.speed = 0; racer.isBoosting = false; racer.isStumbling = false; return; }
-  racer.typedProgress ??= racer.charIndex || 0;
-  racer.typingRate ??= 0;
-  racer.skillMultiplier ??= randFloat(0.84, 0.96);
-  const primaryWave = Math.sin(elapsedSec * (racer.variationFreq || 0.8) + (racer.variationPhase || 0));
-  const secondaryWave = 0.35 * Math.sin(elapsedSec * ((racer.variationFreq || 0.8) * 2.13) + (racer.variationPhase || 0) * 1.7);
-  const wave = Math.max(-1, Math.min(1, primaryWave * 0.75 + secondaryWave));
-
-  if (racer.isStumbling) {
-    racer.stumbleTimeRemaining -= dt;
-    if (racer.stumbleTimeRemaining <= 0) racer.isStumbling = false;
-  } else {
-    racer.mistakeCooldown = (racer.mistakeCooldown ?? 12) - dt;
-    if (racer.mistakeCooldown <= 0 && elapsedSec > 3) {
-      racer.isStumbling = true;
-      racer.stumbleTimeRemaining = randFloat(1.3, 2.0);
-      racer.mistakeCooldown = randFloat(10, 21);
-      racer.typingRate = Math.max(0, (racer.typingRate || 0) * randFloat(0.58, 0.72));
-      racer.isBoosting = false;
-    }
-  }
-  if (racer.isBoosting) {
-    racer.boostTimeRemaining -= dt;
-    if (racer.boostTimeRemaining <= 0) {
-      racer.isBoosting = false;
-      racer.boostCooldown = randFloat(9, 18);
-    }
-  } else {
-    racer.boostCooldown = (racer.boostCooldown ?? 12) - dt;
-    if (!racer.isStumbling && racer.boostCooldown <= 0 && elapsedSec > 3) {
-      racer.isBoosting = true;
-      racer.boostTimeRemaining = randFloat(2, 3.2);
-    }
-  }
-
-  const pace = Math.max(0, referenceHuman?.typingPace || 0);
-  const humanChars = referenceHuman?.charIndex || 0;
-  // Smooth tanh-saturated pacing keeps opponents close without slingshot snapping.
-  let target = adaptiveBotTarget({
-    pace,
-    leaderProgress: humanChars,
-    botProgress: racer.typedProgress,
-    leadOffset: racer.leadOffset || 0,
-    wave,
-    skillMultiplier: racer.skillMultiplier,
-    passageLength,
-  });
-  if (racer.isStumbling) target *= 0.68;
-  if (racer.isBoosting && !racer.isStumbling) target *= 1.18;
-  target = Math.min(28, target);
-  racer.typingRate = stepBotTypingRate(racer.typingRate, target, dt);
-  racer.typedProgress = Math.min(passageLength, racer.typedProgress + racer.typingRate * dt);
+  const driver = racer.driver ??= { ...createDriver(), distance: racer.z || 0, speed: racer.speed || 0 };
+  driver.mistakeIn = racer.mistakeCooldown ?? driver.mistakeIn;
+  stepDriver(driver, dt, elapsedSec, elapsedSec > 3 ? referenceHuman?.wpm : 0, referenceHuman);
+  racer.mistakeCooldown = driver.mistakeIn;
+  racer.typedProgress = (racer.typedProgress || 0) + driver.pace * 5 / 60 * dt;
   racer.charIndex = Math.floor(racer.typedProgress);
-  racer.z = racePositionForProgress(racer.typedProgress, passageLength, FINISH_LINE_Z);
-  racer.speed = Math.min(65, racer.typingRate * FINISH_LINE_Z / passageLength);
-  // Averaged like a human's figure, so the standings' WPM agrees with distance.
+  racer.z = racer.motionZ = Math.min(RACE_DISTANCE_M, driver.distance);
+  racer.speed = driver.speed;
+  racer.isBoosting = driver.boostLeft > 0;
+  racer.isStumbling = driver.stumbleLeft > 0;
   racer.wpm = elapsedSec > 0 ? Math.round((racer.charIndex / 5) / (elapsedSec / 60)) : 0;
-  if (racer.charIndex >= passageLength) {
+  if (driver.distance >= RACE_DISTANCE_M) {
     racer.finished = true;
     racer.finishTime = elapsedSec;
     racer.speed = 0;

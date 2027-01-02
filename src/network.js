@@ -354,6 +354,10 @@ export class NetworkClient {
         case 'COUNTDOWN':
           if (this.onCountdown) this.onCountdown(msg.value);
           break;
+        case 'MATCH_CANCELLED':
+          this.activeSession = null;
+          this.onMatchCancelled?.(msg.reason);
+          break;
         case 'RACE_STATE':
           if (this.onRaceState) this.onRaceState(msg);
           break;
@@ -478,6 +482,7 @@ export class NetworkClient {
       mapId,
       roomAction,
       roomCode,
+      waitsForWorld: true,
     };
 
     this.activeSession = null;
@@ -505,5 +510,9 @@ export class NetworkClient {
       type: 'PLAYER_STATE',
       ...state,
     });
+  }
+
+  worldReady() {
+    return this._send({ type: 'WORLD_READY' });
   }
 }

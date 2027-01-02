@@ -1,3 +1,4 @@
+import { RACE_MAPS } from '../shared/raceMaps.js';
 import assert from 'assert';
 import fs from 'fs';
 import os from 'os';
@@ -215,8 +216,8 @@ async function run() {
     assert.strictEqual(room1Ids.size, 1, 'Players 1-4 share Room 1');
     assert.strictEqual(room2Ids.size, 1, 'Players 5-8 share Room 2');
     assert.notStrictEqual(first8Matches[0].roomId, first8Matches[4].roomId, 'Room 1 and Room 2 are distinct');
-    assert.strictEqual(first8Matches[0].mapId, 'alpine', 'Match 1 uses map1 (alpine)');
-    assert.strictEqual(first8Matches[4].mapId, 'forest', 'Match 2 uses map2 (forest)');
+    const seenMaps = new Set([first8Matches[0].mapId, first8Matches[4].mapId]);
+    assert.equal(seenMaps.size, 2);
 
     // Remaining 2 players (9 & 10) cannot force-start with START_NOW
     tenPlayers[8].ws.send(JSON.stringify({ type: 'START_NOW' }));
@@ -231,7 +232,8 @@ async function run() {
     assert(backfillElapsedMs >= 1600, `Remaining 2 players must wait for queueWaitSeconds (~2000ms), got ${backfillElapsedMs}ms`);
     assert.strictEqual(last2Matches[0].roomId, last2Matches[1].roomId, 'Players 9-10 share Room 3');
     assert.strictEqual(last2Matches[0].racers.length, 4, 'Room 3 backfilled to 4 racers');
-    assert.strictEqual(last2Matches[0].mapId, 'nightcity', 'Match 3 uses map3 (nightcity)');
+    seenMaps.add(last2Matches[0].mapId);
+    assert.equal(seenMaps.size, 3);
     assert(!JSON.stringify(last2Matches[0].racers).toLowerCase().includes('bot'), 'Zero bot strings in racers');
     assert(!JSON.stringify(last2Matches[0].racers).includes('reconnectToken'), 'Reconnect tokens never leak in racers[]');
 
@@ -256,9 +258,11 @@ async function run() {
     assert(queueAck.yourReconnectToken, 'Owning client receives private reconnectToken');
 
     const matchFound = await waitForMsg(cheater.messages, 'MATCH_FOUND');
-    assert.strictEqual(matchFound.mapId, 'snowworld', 'Match 4 uses Snow World');
+    seenMaps.add(matchFound.mapId);
+    assert.equal(seenMaps.size, 4);
+    assert.ok([...seenMaps].every(id => RACE_MAPS.includes(id)));
     assert(typeof matchFound.worldSeed === 'string' && matchFound.worldSeed.length > 0, 'Snow World supplies a shared seed');
-    assert.strictEqual(matchFound.timedQuickMatch, true, 'Public Snow World matches use the timed trial');
+    assert.strictEqual(matchFound.raceDistance, 2000, 'Quick Match is a 2 km race');
     const origToken = matchFound.yourReconnectToken;
     const ownedRacer = srv.roomManager.rooms.get(matchFound.roomId).racers.find(r => r.id === matchFound.yourId);
     assert.strictEqual(ownedRacer.userId, account.user.id, 'WebSocket identity comes from the validated token');
@@ -375,8 +379,7 @@ async function run() {
 
     // Wait for the configured short test deadline to complete the timed match.
     const timeoutEnd = await waitForMsg(reconnected.messages, 'MATCH_END', 'timeout MATCH_END', 5000);
-    assert.strictEqual(timeoutEnd.reason, 'completed', 'Timed Quick Match completes at the deadline');
-    assert.strictEqual(timeoutEnd.timedQuickMatch, true);
+    assert.strictEqual(timeoutEnd.reason, 'timeout', 'An unfinished race ends at the safety limit');
     assert.strictEqual(timeoutEnd.standings.length, 4, 'Standings include all 4 racers');
     const updatedRaceStats = await waitForMsg(reconnected.messages, 'RACE_STATS_UPDATED', 'race stats update');
     assert.strictEqual(updatedRaceStats.stats.races, 1, 'Authenticated multiplayer finish updates career races once');

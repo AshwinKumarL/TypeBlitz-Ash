@@ -79,9 +79,9 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
 export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman) {
   if (!Number.isFinite(dt) || dt <= 0) return;
   if (racer.finished) { racer.speed = 0; racer.isBoosting = false; racer.isStumbling = false; return; }
-  const driver = racer.driver ??= createDriver();
+  const driver = racer.driver ??= { ...createDriver(), distance: racer.z || 0, speed: racer.speed || 0 };
   driver.mistakeIn = racer.mistakeCooldown ?? driver.mistakeIn;
-  stepDriver(driver, dt, elapsedSec, elapsedSec > 3 ? referenceHuman?.wpm : 0);
+  stepDriver(driver, dt, elapsedSec, elapsedSec > 3 ? referenceHuman?.wpm : 0, referenceHuman);
   racer.mistakeCooldown = driver.mistakeIn;
   racer.typedProgress = (racer.typedProgress || 0) + driver.pace * 5 / 60 * dt;
   racer.charIndex = Math.floor(racer.typedProgress);

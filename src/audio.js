@@ -392,6 +392,40 @@ export class AudioManager {
    * playKeyError — muted tactile rubber bumper "clunk"
    * Organic and dry, giving instant tactile feedback without annoying high-pitched buzzers.
    */
+  // Quiet menu tones. `step` picks a note on a scale, so neighbouring choices sound related.
+  playUiSound(name, step = 0) {
+    // Hovering may come before the browser allows sound; only a click may start it.
+    if (name === 'badge' && this.audioCtx?.state !== 'running') return;
+    this.init();
+    if (!this.audioCtx) return;
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
+    const note = scale[step % scale.length];
+    // Each tone: pitch, delay, length.
+    const [volume, tones] = {
+      open: [0.03, [[392, 0, 0.2], [587.33, 0.08, 0.3]]],
+      pick: [0.05, [[note, 0, 0.09], [note * 2, 0.015, 0.06]]],
+      badge: [0.022, [[note, 0, 0.16]]],
+      combo: [0.02, [[note, 0.02, 0.14]]],
+      start: [0.05, [[440, 0, 0.12], [659.25, 0.08, 0.12], [880, 0.16, 0.3]]],
+      licence: [0.06, [[783.99, 0, 0.2], [987.77, 0.09, 0.2], [1174.66, 0.18, 0.25], [1567.98, 0.27, 0.7]]],
+    }[name];
+    const ctx = this.audioCtx;
+    for (const [frequency, delay, length] of tones) {
+      const at = ctx.currentTime + delay;
+      const tone = ctx.createOscillator();
+      const gain = ctx.createGain();
+      tone.type = 'triangle';
+      tone.frequency.setValueAtTime(frequency, at);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(volume, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+      tone.connect(gain);
+      gain.connect(this.uiBus);
+      tone.start(at);
+      tone.stop(at + length + 0.02);
+    }
+  }
+
   playKeyError() {
     this._ensureInit();
     if (!this.audioCtx) return;

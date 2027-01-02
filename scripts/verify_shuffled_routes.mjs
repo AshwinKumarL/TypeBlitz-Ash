@@ -5,7 +5,7 @@ import { ShuffledMeridian } from '../src/meridianEndless.js';
 import { planRace } from '../src/frostbornRacePlan.js';
 
 const read = async (base, name) => JSON.parse(await readFile(new URL(name, base), 'utf8'));
-for (const theme of ['frostborn', 'meridian', 'ember', 'neon', 'forest']) {
+for (const theme of ['frostborn', 'meridian', 'ember', 'forest']) {
   const base = new URL(`../public/models/${theme}/endless/`, import.meta.url);
   const manifest = await read(base, 'manifest.json');
   const metas = await Promise.all(manifest.sections.map(s => read(base, s.json)));

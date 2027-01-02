@@ -330,7 +330,7 @@ create index if not exists story_ranked_scores_wpm_idx on public.story_ranked_sc
 -- The original Meridian checkpoint remains in story_progress.
 create table if not exists public.story_collection_progress (
   user_id uuid not null references auth.users(id) on delete cascade,
-  story_id text not null check (story_id in ('ember', 'neon', 'whiteout')),
+  story_id text not null check (story_id in ('ember', 'neon', 'whiteout', 'castle')),
   checkpoint jsonb not null,
   revision integer not null check (revision > 0),
   updated_at timestamptz not null default now(),
@@ -345,7 +345,7 @@ create or replace function public.save_story_collection_checkpoint(
 ) returns integer language plpgsql security invoker set search_path = '' as $$
 declare next_revision integer;
 begin
-  if p_user_id is null or p_story_id is null or p_story_id not in ('ember', 'neon', 'whiteout')
+  if p_user_id is null or p_story_id is null or p_story_id not in ('ember', 'neon', 'whiteout', 'castle')
      or p_checkpoint is null or p_revision is null or p_revision < 0 then
     raise exception 'Invalid checkpoint';
   end if;

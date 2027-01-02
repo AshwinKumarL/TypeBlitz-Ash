@@ -294,7 +294,7 @@ export class BotManager {
 
   // -------------------------------------------------------------------------
   // Each rival drives the same physics as the player (see shared/raceDrive.js).
-  update(dt, raceTimeSec = 0, isRacing = true, playerWpm = 0, speedEffects = null) {
+  update(dt, raceTimeSec = 0, isRacing = true, playerWpm = 0, speedEffects = null, reference = null) {
     this.bots.forEach(bot => {
       const driver = bot.driver ??= createDriver();
       driver.speed = bot.speed || 0;
@@ -306,7 +306,7 @@ export class BotManager {
       } else {
         driver.mistakeIn = bot.mistakeCooldown ?? driver.mistakeIn;
         const before = driver.distance;
-        const mistake = stepDriver(driver, dt, raceTimeSec, playerWpm);
+        const mistake = stepDriver(driver, dt, raceTimeSec, playerWpm, reference);
         bot.mesh.position.z += driver.distance - before;
         bot.mistakeCooldown = driver.mistakeIn;
         bot.isStumbling = driver.stumbleLeft > 0;

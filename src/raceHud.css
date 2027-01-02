@@ -408,3 +408,40 @@
   text-shadow: 0 0 2px #56050b, 0 0 7px #ff263d, 0 0 15px rgba(255, 38, 61, .8) !important;
   animation: none !important;
 }
+
+/* Words in a row without a mistake, at the top of the screen. */
+#word-combo {
+  --combo: #f4f7f8;
+  position: absolute;
+  left: 50%;
+  top: calc(max(var(--hud-top-controls), env(safe-area-inset-top, 0px)) + 1vh);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--combo);
+  font: 500 17px/1 var(--font-nav);
+  letter-spacing: .1em;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #101923, 0 0 7px #101923b0;
+  opacity: 0;
+  transform: translate(-50%, 0);
+  transition: opacity .15s, transform .15s, color .15s;
+}
+#word-combo strong { display: inline-block; font-size: 56px; font-style: italic; font-weight: 300; letter-spacing: 0; transform-origin: 50% 90%; }
+/* Cancels the gap after the last letter, so the word sits centred under the number. */
+#word-combo span { margin-right: -.1em; }
+#word-combo[data-tier="1"] { --combo: #7dd3fc; }
+#word-combo[data-tier="2"] { --combo: #fdba74; }
+#word-combo[data-tier="3"] { --combo: #f0abfc; }
+#word-combo.is-on { opacity: 1; }
+#word-combo.is-lost { --combo: #ff7b82; transform: translate(-50%, 10px); transition: opacity .35s .1s, transform .45s ease-in; }
+#hud-root.is-typing-test #word-combo { display: none; }
+/* Phones have no free space in the top middle, so it sits under the pause and sound buttons. */
+@media (max-width: 750px) {
+  #word-combo { left: auto; right: calc(var(--hud-side) + 4px); top: calc(var(--hud-top-controls) + 66px); transform: none; }
+  #word-combo { font-size: 13px; gap: 3px; }
+  #word-combo strong { font-size: 42px; }
+  #word-combo.is-lost { transform: translateY(10px); }
+}
+@media (prefers-reduced-motion: reduce) { #word-combo, #word-combo.is-lost { transition: none; } }

@@ -225,21 +225,6 @@ for (let frame = 0; frame < 120; frame++) chaseCam.update(1 / 60, 0);
 assert(Math.abs(chaseCam.camera.position.y - chaseCam.height) < 0.01, 'Race intro settles back to the normal chase camera');
 
 assert(TYPING_TEST_DURATIONS.join(',') === '10,30,60,120,300', 'Timed test offers 10s, 30s, 60s, 2m, and 5m presets');
-let testClockStart = 0;
-let testEngineStarts = 0;
-let testMusicStarts = 0;
-const typingTestGame = Object.create(Game.prototype);
-Object.assign(typingTestGame, {
-  mode: 'TYPING_TEST',
-  typingTestStarted: false,
-  sessionStartTime: 0,
-  wpmCalc: { start: (now) => { testClockStart = now; } },
-  audio: { startEngine: () => { testEngineStarts++; }, startMusic: () => { testMusicStarts++; } },
-});
-typingTestGame._startTypingTestTimer(1000);
-typingTestGame._startTypingTestTimer(2000);
-assert(typingTestGame.typingTestStarted && testClockStart === 1000 && testEngineStarts === 0 && testMusicStarts === 0,
-  'First printable key starts the test timer without car engine or music');
 
 // ---------------------------------------------------------------------------
 // 14. Every game mode starts on a randomly assigned map

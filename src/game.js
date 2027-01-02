@@ -156,7 +156,15 @@ export class Game {
 
     // Connect WebSocket & restore auth/guest profile
     this.network.connect();
-    this._initAuthAndMenu();
+    window.bootProgress?.('game');
+    // The startup screen opens only once the destination is actually on screen.
+    this._initAuthAndMenu().then(() => {
+      if (urlParams?.get('start') === 'garage') this.ui.showGarage();
+      window.bootReady?.();
+    }).catch(err => {
+      console.error('Startup failed:', err);
+      window.bootFailed?.();
+    });
 
     if (urlMap) {
       this.ui.setSelectedMap(this.currentMapId);
@@ -1240,6 +1248,7 @@ export class Game {
         return;
       }
       this.raceLoading.hide();
+      if (!online && !await this._startCountdown(generation)) return;
       this.state = 'PLAYING';
       this.typingEngine.setActive(true);
       this.sessionStartTime = performance.now();
@@ -1250,6 +1259,23 @@ export class Game {
       this.state = 'LOAD_FAILED';
       this.raceLoading.fail(() => online ? this.leaveOnlineMatch() : this.returnToHome());
     }
+  }
+
+  async _startCountdown(generation) {
+    this.state = 'COUNTDOWN';
+    for (let count = 3; count > 0; count--) {
+      if (generation !== this.loadGeneration) return false;
+      this.ui.showCountdown(count);
+      this.audio.playCountdownBeep?.(false);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (generation !== this.loadGeneration) return false;
+    this.ui.showCountdown(0);
+    this.audio.playCountdownBeep?.(true);
+    setTimeout(() => {
+      if (generation === this.loadGeneration) this.ui.hideCountdown();
+    }, 700);
+    return true;
   }
 
   _storyNotice(message) {
@@ -1854,7 +1880,7 @@ export class Game {
     const raceWanted = isRace && ['LOADING','COUNTDOWN','PLAYING','PAUSED','FINISHED'].includes(this.state);
     for (const view of [this.castleRace,this.snowRace]) if (view.key && (!raceWanted || view !== raceView)) view.stop();
     this.world.setRaceLayout(raceWanted && !isStreamedRaceMap(this.currentMapId), raceWanted && !isStreamedRaceMap(this.currentMapId));
-    if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['LOADING', 'PLAYING', 'PAUSED'].includes(this.state))) {
+    if (this.endlessWorld && (this.mode !== 'ENDLESS' || !['LOADING', 'COUNTDOWN', 'PLAYING', 'PAUSED'].includes(this.state))) {
       this.endlessWorld.stop();
       this.endlessWorld = null;
     }
@@ -2075,11 +2101,12 @@ export class Game {
 
 // Auto-boot game when DOM is ready
 if (typeof document !== 'undefined') {
+  window.bootProgress?.('module');
+  const start = () => new Game();
+  const boot = () => (window.bootAfterPaint ? window.bootAfterPaint(start) : start());
   if (document.readyState === 'loading') {
-    window.addEventListener('DOMContentLoaded', () => {
-      new Game(); window.bootReady?.();
-    });
+    window.addEventListener('DOMContentLoaded', boot);
   } else {
-    new Game(); window.bootReady?.();
+    boot();
   }
 }

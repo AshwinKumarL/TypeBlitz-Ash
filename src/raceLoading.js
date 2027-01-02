@@ -1,7 +1,7 @@
 const covers = {
   castle: 'castle',
-  meridian: 'meridian',
-  ember: 'ember', whiteout: 'whiteout', snowworld: 'whiteout', alpine: 'whiteout',
+  meridian: 'meridian', nightcity: 'nightcity', forest: 'forest',
+  ember: 'ember', whiteout: 'whiteout', snowworld: 'whiteout', alpine: 'alpine',
 };
 const names = {
   castle: 'Castle Run',
@@ -38,8 +38,8 @@ export class RaceLoading {
     }
     this.el.hidden = false;
     this.shownAt = performance.now();
-    const cover = covers[map];
-    this.el.style.backgroundImage = `linear-gradient(0deg,#09121ff5,#09121f28 85%),${cover ? `url('/story-covers/${cover}.webp')` : 'linear-gradient(#234,#112)'}`;
+    const cover = covers[map] || 'forest';
+    this.el.style.backgroundImage = `linear-gradient(0deg,#09121ff5,#09121f28 85%),url('${import.meta.env.BASE_URL}loading-scenes/${cover}.webp')`;
     this.el.querySelector('h2').textContent = names[map] || names.forest;
     this.el.querySelector('button').hidden = true;
     this.progress(0, 'Preparing the environment');
@@ -60,7 +60,7 @@ export class RaceLoading {
   }
   async ready(message = 'Ready') {
     this.progress(100, message);
-    const remaining = Math.max(0, 2000 - (performance.now() - this.shownAt));
+    const remaining = Math.max(0, 2500 - (performance.now() - this.shownAt));
     if (remaining) await new Promise(resolve => setTimeout(resolve, remaining));
   }
   hide() { if (this.el) this.el.hidden = true; }

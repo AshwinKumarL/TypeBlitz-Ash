@@ -165,7 +165,7 @@ export class RoomManager {
         passage: makePassage({ difficulty: 'easy', targetWords: 85 }),
         racers: [],
         queueRemaining: this.queueWaitSeconds,
-        currentCountdown: 2,
+        currentCountdown: 3,
         queueTimer: null,
         countdownTimer: null,
         tickTimer: null,
@@ -282,7 +282,7 @@ export class RoomManager {
     // Long enough that nobody runs out of words before the 2 km line.
     room.passage = makeQuickMatchTimeTrialPassage();
     room.worldSeed = crypto.randomUUID();
-    room.currentCountdown = 2;
+    room.currentCountdown = 3;
     if (room.queueTimer) {
       clearInterval(room.queueTimer);
       room.queueTimer = null;

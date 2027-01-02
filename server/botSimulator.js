@@ -1,6 +1,6 @@
+import { createDriver, stepDriver, RACE_DISTANCE_M } from '../shared/raceDrive.js';
 import {
   CAR_SUMMARY_LIST,
-  FINISH_LINE_Z,
   PAINT_PALETTE,
   RACER_ALIAS_POOL,
 } from '../shared/raceConfig.js';
@@ -57,9 +57,10 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
     minFloorSpeed,
     targetSpeed: baseSpeed,
     acceleration: randFloat(8.2, 10.0),
-    leadOffset: randFloat(-1.5, 1.5),
-    variationAmp: randFloat(1.0, 1.8),
-    variationFreq: randFloat(0.6, 1.1),
+    skillMultiplier: randFloat(0.82, 1.03),
+    leadOffset: randFloat(-3.0, 3.0),
+    variationAmp: randFloat(1.0, 2.2),
+    variationFreq: randFloat(0.55, 1.25),
     variationPhase: randFloat(0, Math.PI * 2),
     isBoosting: false,
     boostTimeRemaining: 0,
@@ -73,105 +74,25 @@ export function createSimulatedRacer(id, laneIndex, usedNamesSet) {
 }
 
 /**
- * Steps a simulated racer forward by dt seconds.
+ * Advance a rival along the 2 km road, pacing itself against the leading human.
  */
 export function stepSimulatedRacer(racer, dt, elapsedSec, referenceHuman) {
-  if (racer.finished) {
-    racer.speed = Math.max(0, racer.speed - 7.0 * dt);
-    racer.isBoosting = false;
-    racer.isStumbling = false;
-    racer.z += racer.speed * dt;
-    return;
-  }
-
-  const wave = Math.sin(elapsedSec * racer.variationFreq + racer.variationPhase) * racer.variationAmp;
-
-  // 1. Occasional typing mistake stumble
-  if (racer.isStumbling) {
-    racer.stumbleTimeRemaining -= dt;
-    if (racer.stumbleTimeRemaining <= 0) {
-      racer.isStumbling = false;
-      racer.stumbleTimeRemaining = 0;
-    }
-  } else {
-    racer.mistakeCooldown -= dt;
-    if (racer.mistakeCooldown <= 0 && elapsedSec > 3.0) {
-      racer.isStumbling = true;
-      racer.stumbleTimeRemaining = randFloat(1.3, 2.0);
-      racer.mistakeCooldown = randFloat(10.0, 21.0);
-      racer.speed = Math.max(racer.minFloorSpeed * 0.65, racer.speed - randFloat(3.8, 5.0));
-      if (racer.isBoosting) {
-        racer.isBoosting = false;
-        racer.boostTimeRemaining = 0;
-      }
-    }
-  }
-
-  // 2. Autonomous Nitro Boost
-  if (racer.isBoosting) {
-    racer.boostTimeRemaining -= dt;
-    if (racer.boostTimeRemaining <= 0) {
-      racer.isBoosting = false;
-      racer.boostCooldown = randFloat(9.0, 18.0);
-    }
-  } else {
-    racer.boostCooldown -= dt;
-    if (!racer.isStumbling && racer.boostCooldown <= 0 && elapsedSec > 3.0) {
-      racer.isBoosting = true;
-      racer.boostTimeRemaining = randFloat(2.0, 3.2);
-    }
-  }
-
-  // 3. Adaptive Target Speed with Honest Floor
-  const refSpeed = referenceHuman ? referenceHuman.speed : 0;
-  const refZ = referenceHuman ? referenceHuman.z : 0;
-  const refWpm = referenceHuman ? referenceHuman.wpm : 0;
-
-  if (refSpeed > 1.0) {
-    const gapZ = racer.z - refZ;
-    const errorZ = gapZ - (racer.leadOffset + wave);
-    let adaptiveSpeed = refSpeed;
-
-    if (errorZ > 0) {
-      const braking = clamp(errorZ * 1.4, 0, refSpeed * 0.35);
-      adaptiveSpeed = Math.max(racer.minFloorSpeed, refSpeed - braking);
-    } else {
-      const catchup = clamp(-errorZ * 1.9, 0, 9.0);
-      adaptiveSpeed = Math.max(racer.minFloorSpeed, refSpeed + catchup);
-    }
-
-    if (refZ > FINISH_LINE_Z - 160) {
-      if (refWpm > 35 || refSpeed > 18.0) {
-        adaptiveSpeed = Math.max(racer.minFloorSpeed, adaptiveSpeed * 0.84);
-      } else {
-        adaptiveSpeed = Math.max(racer.baseSpeed, adaptiveSpeed);
-      }
-    }
-    racer.targetSpeed = adaptiveSpeed;
-  } else {
-    racer.targetSpeed = racer.baseSpeed;
-  }
-
-  if (racer.isStumbling) {
-    racer.targetSpeed = Math.max(racer.minFloorSpeed * 0.70, racer.targetSpeed * 0.72);
-  }
-  if (racer.isBoosting && !racer.isStumbling) {
-    const inFinishStretch = refZ > FINISH_LINE_Z - 160 && (refWpm > 35 || refSpeed > 18.0);
-    racer.targetSpeed += inFinishStretch ? 2.0 : 6.2;
-  }
-
-  if (racer.speed < racer.targetSpeed) {
-    racer.speed = Math.min(racer.targetSpeed, racer.speed + racer.acceleration * dt);
-  } else if (racer.speed > racer.targetSpeed) {
-    racer.speed = Math.max(racer.targetSpeed, racer.speed - 8.0 * dt);
-  }
-
-  racer.z += racer.speed * dt;
-  // Derive realistic WPM readout from current speed (~3.6 km/h per 0.78 WPM approx)
-  racer.wpm = Math.max(0, Math.round((racer.speed * 3.6) * 0.76));
-
-  if (!racer.finished && racer.z >= FINISH_LINE_Z) {
+  if (!Number.isFinite(dt) || dt <= 0) return;
+  if (racer.finished) { racer.speed = 0; racer.isBoosting = false; racer.isStumbling = false; return; }
+  const driver = racer.driver ??= { ...createDriver(), distance: racer.z || 0, speed: racer.speed || 0 };
+  driver.mistakeIn = racer.mistakeCooldown ?? driver.mistakeIn;
+  stepDriver(driver, dt, elapsedSec, elapsedSec > 3 ? referenceHuman?.wpm : 0, referenceHuman);
+  racer.mistakeCooldown = driver.mistakeIn;
+  racer.typedProgress = (racer.typedProgress || 0) + driver.pace * 5 / 60 * dt;
+  racer.charIndex = Math.floor(racer.typedProgress);
+  racer.z = racer.motionZ = Math.min(RACE_DISTANCE_M, driver.distance);
+  racer.speed = driver.speed;
+  racer.isBoosting = driver.boostLeft > 0;
+  racer.isStumbling = driver.stumbleLeft > 0;
+  racer.wpm = elapsedSec > 0 ? Math.round((racer.charIndex / 5) / (elapsedSec / 60)) : 0;
+  if (driver.distance >= RACE_DISTANCE_M) {
     racer.finished = true;
     racer.finishTime = elapsedSec;
+    racer.speed = 0;
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { stepRemoteMotion } from '../shared/remoteMotion.js';
 import { LANE_CENTERS } from '../shared/raceConfig.js';
-import { CAR_CATALOG, getCarMesh } from './carCatalog.js';
+import { CAR_CATALOG, getCarMesh, isCarModelReady, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
 /**
@@ -45,6 +46,7 @@ export class RemoteRacerManager {
       mesh.position.set(laneX, 0, info.z || 0);
       this.scene.add(mesh);
 
+      const carBounds = this._localCarBounds(mesh);
       const { flameGroup, flamePipes } = this._createDualFlames(def, mesh);
 
       this.racers.set(info.id, {
@@ -54,13 +56,17 @@ export class RemoteRacerManager {
         laneIndex: info.laneIndex,
         laneX,
         mesh,
+        carBounds,
         flameGroup,
         flamePipes,
         sparkLevel: def.sparkLevel || 2,
         wheelRadius: mesh.userData.wheelRadius || 0.295,
         wheelSpin: 0,
         z: info.z || 0,
-        targetZ: info.z || 0,
+        targetZ: info.motionZ ?? info.z ?? 0,
+        targetSpeed: info.speed || 0,
+        snapshotAge: 0,
+        visualOffset: null,
         speed: info.speed || 0,
         wpm: info.wpm || 0,
         isBoosting: false,
@@ -69,7 +75,31 @@ export class RemoteRacerManager {
         finished: false,
         finishTime: null,
       });
+      if (!isCarModelReady(def.key)) {
+        preloadModelKey(def.key).then(() => {
+          const racer = this.racers.get(info.id);
+          if (!racer || racer.mesh !== mesh || !mesh.parent) return;
+          const replacement = getCarMesh(def, paintHex, this.carReflectionMap);
+          if (!replacement) return;
+          replacement.position.copy(mesh.position);
+          replacement.rotation.copy(mesh.rotation);
+          this.scene.remove(mesh);
+          disposeObjectResources(mesh, { disposeGeometry: true, disposeMaterial: true });
+          this.scene.add(replacement);
+          racer.carBounds = this._localCarBounds(replacement);
+          const flames = this._createDualFlames(def, replacement);
+          racer.mesh = replacement;
+          racer.flameGroup = flames.flameGroup;
+          racer.flamePipes = flames.flamePipes;
+          racer.wheelRadius = replacement.userData.wheelRadius || 0.295;
+        }).catch(() => {});
+      }
     }
+  }
+
+  _localCarBounds(mesh) {
+    mesh.updateWorldMatrix(true, true);
+    return new THREE.Box3().setFromObject(mesh).applyMatrix4(mesh.matrixWorld.clone().invert());
   }
 
   _createDualFlames(def, carMesh) {
@@ -130,8 +160,9 @@ export class RemoteRacerManager {
     for (const s of racersList) {
       const r = this.racers.get(s.id);
       if (!r) continue;
-      r.targetZ = s.z ?? r.targetZ;
-      r.speed = s.speed ?? r.speed;
+      r.targetZ = s.motionZ ?? s.z ?? r.targetZ;
+      r.targetSpeed = s.speed ?? r.targetSpeed;
+      r.snapshotAge = 0;
       r.wpm = s.wpm ?? r.wpm;
       r.isBoosting = Boolean(s.isBoosting);
       r.isStumbling = Boolean(s.isStumbling);
@@ -140,23 +171,22 @@ export class RemoteRacerManager {
     }
   }
 
-  update(dt, raceTimeSec, speedEffects = null) {
+  update(dt, raceTimeSec, speedEffects = null, coordinateOffset = 0) {
     if (!this.active) return;
 
-    const lerpFactor = 1.0 - Math.exp(-12.0 * dt);
-
     for (const r of this.racers.values()) {
-      // Smoothly advance and reconcile with server targetZ
-      const predictedZ = r.z + r.speed * dt;
-      r.z = THREE.MathUtils.lerp(predictedZ, r.targetZ, lerpFactor);
-      r.mesh.position.z = r.z;
+      stepRemoteMotion(r, dt);
+      r.visualOffset ??= coordinateOffset;
+      r.visualOffset += (coordinateOffset - r.visualOffset) * (1 - Math.exp(-0.75 * dt));
+      const nextZ = r.z + r.visualOffset;
+      r.mesh.position.z = Math.max(r.mesh.position.z, nextZ);
 
       // Lateral wobble & brake smoke when stumbling
       if (r.isStumbling) {
         if (!r.wasStumbling && speedEffects && speedEffects.spawnBrakePuff) {
-          speedEffects.spawnBrakePuff(r.laneX, r.z);
+          speedEffects.spawnBrakePuff(r.laneX, r.mesh.position.z);
         }
-        r.mesh.position.x = r.laneX + Math.sin(raceTimeSec * 24) * 0.14;
+        r.mesh.position.x = r.laneX;
       } else {
         r.mesh.position.x = r.laneX;
       }
@@ -210,7 +240,7 @@ export class RemoteRacerManager {
   getLiveRank(playerZ) {
     let rank = 1;
     for (const r of this.racers.values()) {
-      if (r.z > playerZ) rank++;
+      if (r.mesh.position.z > playerZ) rank++;
     }
     return rank;
   }
@@ -221,23 +251,23 @@ export class RemoteRacerManager {
 
   getProjectedNameplates(camera, width, height) {
     const plates = [];
-    const vec = new THREE.Vector3();
+    camera.updateMatrixWorld();
+    const point = new THREE.Vector3();
     for (const r of this.racers.values()) {
-      vec.set(r.mesh.position.x, 2.15, r.mesh.position.z);
-      vec.project(camera);
-      // Only show if in front of camera
-      if (vec.z > 1 || vec.z < -1) continue;
-      const x = (vec.x * 0.5 + 0.5) * width;
-      const y = (-vec.y * 0.5 + 0.5) * height;
-      if (x < -80 || x > width + 80 || y < -40 || y > height + 40) continue;
-      plates.push({
-        id: r.id,
-        name: r.name,
-        wpm: r.wpm,
-        isBoosting: r.isBoosting,
-        x,
-        y,
-      });
+      if (!r.carBounds || r.carBounds.isEmpty()) continue;
+      r.mesh.updateWorldMatrix(true, false);
+      const box = r.carBounds;
+      let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity, valid = true;
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        point.set(x, y, z).applyMatrix4(r.mesh.matrixWorld).project(camera);
+        if (point.z < -1 || point.z > 1) { valid = false; continue; }
+        const sx = (point.x * 0.5 + 0.5) * width, sy = (-point.y * 0.5 + 0.5) * height;
+        left = Math.min(left, sx); right = Math.max(right, sx);
+        top = Math.min(top, sy); bottom = Math.max(bottom, sy);
+      }
+      if (!valid || right < 0 || left > width || bottom < 0 || top > height) continue;
+      plates.push({ id: r.id, name: r.name, wpm: r.wpm, isBoosting: r.isBoosting,
+        x: (left + right) / 2, bounds: { left, right, top, bottom } });
     }
     return plates;
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stepDrive, brakeForMistake, raceSpeedForWpm, MAX_RACE_SPEED } from '../shared/raceDrive.js';
 import { disposeObjectResources } from './dispose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FORD_ANGLIA_GLB_BASE64 } from './fordAngliaModelData.js';
@@ -168,6 +169,7 @@ export class VehicleController {
     this.laneX = PLAYER_LANE_X;
     this.position = new THREE.Vector3(this.laneX, 0, 0);
     this.speed = 0; // m/s forward
+    this.longitudinalAcceleration = 0;
     this.targetSpeed = 0; // m/s target derived from WPM
 
     // Vehicle physics tuning
@@ -207,17 +209,15 @@ export class VehicleController {
   applyBoost(durationSec = 3.2, speedBonusKmh = 35) {
     this.boostTimeRemaining = durationSec;
     this.boostBonusSpeed = speedBonusKmh / 3.6;
-    // Sudden forward kick
-    this.speed = Math.min(this.maxSpeed + 8.0, this.speed + 4.5);
+    // The boosted target is approached through the normal acceleration curve.
   }
 
-  // Speed penalty applied on typing error (immediate stumble & speed drop)
-  applyMistakePenalty(penaltyKmh = 14) {
-    const penaltyMs = penaltyKmh / 3.6;
-    this.speed = Math.max(0, this.speed - penaltyMs);
+  // A typing error brakes the car smoothly rather than dropping its speed at once.
+  applyMistakePenalty() {
+    brakeForMistake(this);
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
-    this.suspensionPitch = -0.045; // brief visual nose dip
+    this.suspensionPitch = -0.025;
   }
 
   setLaneX(x = PLAYER_LANE_X) {
@@ -231,6 +231,8 @@ export class VehicleController {
     this.position.set(this.laneX, 0, 0);
     this.speed = 0;
     this.targetSpeed = 0;
+    this.longitudinalAcceleration = 0;
+    this.brake = 0;
     this.wheelSpin = 0;
     this.boostTimeRemaining = 0;
     this.boostBonusSpeed = 0;
@@ -240,6 +242,11 @@ export class VehicleController {
 
   // Set the target speed based on live WPM and accuracy
   updateTargetSpeed(liveWpm, accuracy = 100) {
+    // Races use their own speed curve; typos already brake, so accuracy is not applied twice.
+    if (this.raceMode) {
+      this.targetSpeed = raceSpeedForWpm(liveWpm);
+      return;
+    }
     const rawTargetKmh = wpmToTargetKmh(liveWpm);
     const accuracyFactor = Math.max(0.65, accuracy / 100.0);
     const effectiveKmh = rawTargetKmh * accuracyFactor;
@@ -248,36 +255,25 @@ export class VehicleController {
 
   // Delta-time physics step
   step(dt, targetSpeedOverride = null) {
-    let target = (targetSpeedOverride !== null) ? targetSpeedOverride : this.targetSpeed;
-
-    if (this.boostTimeRemaining > 0) {
-      this.boostTimeRemaining -= dt;
-      target = Math.min(this.maxSpeed + 8.0, target + (this.boostBonusSpeed || 9.0));
-      // Fast surge acceleration
-      this.speed = Math.min(target, this.speed + (this.acceleration * 2.2) * dt);
-    } else {
-      if (this.speed < target) {
-        // Accelerate smoothly towards target speed
-        this.speed = Math.min(target, this.speed + this.acceleration * dt);
-      } else if (this.speed > target) {
-        // Decelerate naturally due to friction and drag
-        this.speed = Math.max(target, this.speed - this.deceleration * dt);
-      }
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    let target = Math.max(0, targetSpeedOverride ?? this.targetSpeed);
+    const boosting = this.boostTimeRemaining > 0 && targetSpeedOverride === null && target > 0;
+    if (boosting) {
+      this.boostTimeRemaining = Math.max(0, this.boostTimeRemaining - dt);
+      target = Math.min((this.raceMode ? MAX_RACE_SPEED : this.maxSpeed) + 8, target + (this.boostBonusSpeed || 9));
+    } else if (target === 0) {
+      this.boostTimeRemaining = 0;
     }
-
-    // Clean complete stop when target is 0 and speed is near zero
-    if (target === 0 && this.speed < 0.05) {
-      this.speed = 0;
-    }
+    const advance = stepDrive(this, target, dt);
 
     // Move strictly forward along +Z axis
-    this.position.z += this.speed * dt;
+    this.position.z += advance;
     this.position.x = this.laneX; // Guaranteed locked to assigned lane
     this.position.y = 0; // Flat on ground
 
     // Smooth recovery of suspension pitch
     if (this.suspensionPitch) {
-      this.suspensionPitch *= 0.88;
+      this.suspensionPitch *= Math.exp(-8 * dt);
       if (Math.abs(this.suspensionPitch) < 0.001) this.suspensionPitch = 0;
     }
 

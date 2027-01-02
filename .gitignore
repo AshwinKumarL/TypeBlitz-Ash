@@ -5,3 +5,16 @@ server/data/
 blender_workspace/
 .DS_Store
 *.log
+
+# Supabase CLI local linkage metadata
+supabase/.temp/
+
+# Trailer exports, caches and generated media
+/promo-video/*
+!/promo-video/remotion/
+!/promo-video/analyze-beats.mjs
+!/promo-video/beats.json
+/promo-video/remotion/temp/
+/promo-video/remotion/public/
+/promo-video/remotion/render.log
+/gameplay-screenshots.zip

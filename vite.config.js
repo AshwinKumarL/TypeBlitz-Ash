@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 const isSingleFile = process.env.SINGLE_FILE === 'true';
+const apiOrigin = process.env.TYPEBLITZ_API_ORIGIN || 'http://127.0.0.1:3001';
 
 export default defineConfig({
   plugins: isSingleFile ? [viteSingleFile()] : [],
@@ -9,11 +10,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: apiOrigin,
         changeOrigin: true,
       },
       '/ws': {
-        target: 'ws://localhost:3001',
+        target: apiOrigin,
         ws: true,
         changeOrigin: true,
       },

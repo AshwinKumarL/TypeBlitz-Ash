@@ -392,6 +392,40 @@ export class AudioManager {
    * playKeyError — muted tactile rubber bumper "clunk"
    * Organic and dry, giving instant tactile feedback without annoying high-pitched buzzers.
    */
+  // Quiet menu tones. `step` picks a note on a scale, so neighbouring choices sound related.
+  playUiSound(name, step = 0) {
+    // Hovering may come before the browser allows sound; only a click may start it.
+    if (name === 'badge' && this.audioCtx?.state !== 'running') return;
+    this.init();
+    if (!this.audioCtx) return;
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
+    const note = scale[step % scale.length];
+    // Each tone: pitch, delay, length.
+    const [volume, tones] = {
+      open: [0.03, [[392, 0, 0.2], [587.33, 0.08, 0.3]]],
+      pick: [0.05, [[note, 0, 0.09], [note * 2, 0.015, 0.06]]],
+      badge: [0.022, [[note, 0, 0.16]]],
+      combo: [0.02, [[note, 0.02, 0.14]]],
+      start: [0.05, [[440, 0, 0.12], [659.25, 0.08, 0.12], [880, 0.16, 0.3]]],
+      licence: [0.06, [[783.99, 0, 0.2], [987.77, 0.09, 0.2], [1174.66, 0.18, 0.25], [1567.98, 0.27, 0.7]]],
+    }[name];
+    const ctx = this.audioCtx;
+    for (const [frequency, delay, length] of tones) {
+      const at = ctx.currentTime + delay;
+      const tone = ctx.createOscillator();
+      const gain = ctx.createGain();
+      tone.type = 'triangle';
+      tone.frequency.setValueAtTime(frequency, at);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(volume, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+      tone.connect(gain);
+      gain.connect(this.uiBus);
+      tone.start(at);
+      tone.stop(at + length + 0.02);
+    }
+  }
+
   playKeyError() {
     this._ensureInit();
     if (!this.audioCtx) return;
@@ -534,6 +568,19 @@ export class AudioManager {
     }, 380);
   }
 
+  getEngineOperatingPoint(speedKmh) {
+    let targetGear = 1;
+    for (let i = 0; i < this._gearbox.length; i++) {
+      const g = this._gearbox[i];
+      if (speedKmh >= g.minSpeed) {
+        targetGear = g.gear;
+      }
+    }
+    const gear = this._gearbox[targetGear - 1];
+    const ratio = Math.max(0, Math.min(1, (speedKmh - gear.minSpeed) / Math.max(1, gear.maxSpeed - gear.minSpeed)));
+    return { gear: targetGear, rpm: gear.minRpm + ratio * (gear.maxRpm - gear.minRpm) };
+  }
+
   /**
    * updateEngine — update RPM, gear shifting, exhaust pitch and intake roar
    * @param {number} speedKmh 0 - 180 km/h
@@ -557,13 +604,7 @@ export class AudioManager {
     }
 
     // --- 1. Transmission Gear Calculation & Shift Logic ---
-    let targetGear = 1;
-    for (let i = 0; i < this._gearbox.length; i++) {
-      const g = this._gearbox[i];
-      if (speedKmh >= g.minSpeed) {
-        targetGear = g.gear;
-      }
-    }
+    const { gear: targetGear, rpm: baseRpm } = this.getEngineOperatingPoint(speedKmh);
 
     // Detect Upshift / Downshift
     if (targetGear !== this._currentGear) {
@@ -576,12 +617,7 @@ export class AudioManager {
     }
 
     // --- 2. Calculate Virtual RPM ---
-    const activeGear = this._gearbox[this._currentGear - 1] || this._gearbox[0];
-    const gearSpan = Math.max(1, activeGear.maxSpeed - activeGear.minSpeed);
-    const speedRatio = Math.max(0, Math.min(1.0, (speedKmh - activeGear.minSpeed) / gearSpan));
-
-    // Base RPM in gear
-    let rpm = activeGear.minRpm + speedRatio * (activeGear.maxRpm - activeGear.minRpm);
+    let rpm = baseRpm;
 
     // Add active typing throttle boost (+800 RPM while actively typing)
     if (this._shiftThrottleCut > 0) {
@@ -1158,7 +1194,11 @@ export class AudioManager {
     let targetFreq = 400;
     let targetVol = 0.06;
 
-    if (mapId === 'nightcity') {
+    if (mapId === 'meridian') {
+      this._ambientFilter.type = 'lowpass';
+      targetFreq = 530;
+      targetVol = 0.065;
+    } else if (mapId === 'nightcity') {
       // Night city: low urban rumble and distant breeze
       this._ambientFilter.type = 'lowpass';
       targetFreq = 280;
@@ -1193,6 +1233,11 @@ export class AudioManager {
   // ─────────────────────────────────────────────────────────────────────────
   // MUTE & MASTER VOLUME CONTROLS
   // ─────────────────────────────────────────────────────────────────────────
+
+  setMusicVolume(volume) {
+    this._musicVolume = Math.max(0, Math.min(1, Number(volume) || 0));
+    if (this._musicAudio) this._musicAudio.volume = this._muted ? 0 : this._musicVolume;
+  }
 
   setMuted(muted) {
     this._muted = muted;

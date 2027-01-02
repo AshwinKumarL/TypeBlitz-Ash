@@ -1,11 +1,12 @@
+import { createDriver, stepDriver, brakeForMistake, RACE_DISTANCE_M } from '../shared/raceDrive.js';
 import * as THREE from 'three';
 import {
   createLamborghiniMesh,
   createMercedesMesh,
   createPorscheMesh,
 } from './carModels.js';
-import { LANE_CENTERS, FINISH_LINE_Z } from './straightRoad.js';
-import { getCarMesh } from './carCatalog.js';
+import { LANE_CENTERS } from './straightRoad.js';
+import { getCarMesh, isCarModelReady, preloadModelKey } from './carCatalog.js';
 import { disposeObjectResources } from './dispose.js';
 
 export class BotManager {
@@ -14,11 +15,11 @@ export class BotManager {
     this.scene = scene;
     this.bots = [];
 
-    // Competitor Bot Cars:
+    // Competitor Bot Cars (4 equal 4.8m lanes centered around roadCenterX = +2.4):
     // Lane 0: x = -4.8 (Mercedes-Benz AMG GT, Sleek Metallic Silver)
     // Lane 1: x =  0.0 (Player: Ford Anglia / Apex GT)
     // Lane 2: x = +4.8 (Lamborghini Aventador, Vibrant Yellow)
-    // Lane 3: x = +9.2 (Porsche 911 Turbo, Racing Red)
+    // Lane 3: x = +9.6 (Porsche 911 Turbo, Racing Red)
     const botConfigs = [
       {
         id: 1,
@@ -75,7 +76,7 @@ export class BotManager {
         name: '911 GT3 RS',
         modelName: 'Porsche',
         laneIndex: 3,
-        x: LANE_CENTERS[3], // +9.2
+        x: LANE_CENTERS[3], // +9.6
         meshFactory: () => createPorscheMesh(0xdc2626, 0x1f2937),
         baseSpeed: 13.6,      // ~49 km/h (~37 WPM equivalent)
         minFloorSpeed: 10.6,  // ~38 km/h (~29 WPM floor)
@@ -208,11 +209,11 @@ export class BotManager {
    * Randomize bot car 3D models from the catalog.
    * Swaps in fresh 3D low-poly models, custom paints, and calibrated exhaust flames.
    */
-  randomizeFleet(botFleetList) {
+  randomizeFleet(botFleetList, startIndex = 0) {
     if (!Array.isArray(botFleetList) || botFleetList.length === 0) return;
 
     botFleetList.forEach((item, idx) => {
-      const bot = this.bots[idx];
+      const bot = this.bots[idx + startIndex];
       if (!bot) return;
 
       const def = item.def;
@@ -245,6 +246,16 @@ export class BotManager {
         bot.isStumbling = false;
         bot.stumbleTimeRemaining = 0;
         bot.mistakeCooldown = THREE.MathUtils.randFloat(7.0, 16.0);
+        if (!isCarModelReady(def.key)) {
+          preloadModelKey(def.key).then(() => {
+            if (bot.mesh !== newMesh || !newMesh.parent) return;
+            const position = newMesh.position.clone();
+            const rotation = newMesh.rotation.clone();
+            this.randomizeFleet([item], idx + startIndex);
+            bot.mesh.position.copy(position);
+            bot.mesh.rotation.copy(rotation);
+          }).catch(() => {});
+        }
       }
     });
   }
@@ -252,10 +263,13 @@ export class BotManager {
   reset() {
     this.bots.forEach(bot => {
       bot.speed = 0;
+      bot.typedProgress = 0;
+      bot.typingRate = 0;
       bot.wheelSpin = 0;
       bot.finished = false;
       bot.finishTime = null;
-      bot.targetSpeed = bot.baseSpeed;
+      bot.targetSpeed = 0;
+      bot.skillMultiplier = THREE.MathUtils.randFloat(0.88, 1.12);
       bot.mesh.position.set(bot.laneX, 0, 0);
       bot.mesh.rotation.set(0, 0, 0);
 
@@ -271,6 +285,7 @@ export class BotManager {
       bot.isStumbling = false;
       bot.stumbleTimeRemaining = 0;
       bot.mistakeCooldown = THREE.MathUtils.randFloat(7.0, 16.0);
+      bot.driver = createDriver();
 
       // Reset wheel rotations
       this._spinWheels(bot, 0);
@@ -278,164 +293,43 @@ export class BotManager {
   }
 
   // -------------------------------------------------------------------------
-  // Bot AI Update (Fair Racing Speed Floor + Dynamic Competition + Bot Boosts)
-  // - If the player is typing poorly or stops, bots DO NOT wait; they maintain
-  //   their honest racing speed floor and cross the finish line to win!
-  // - Competitor bots also trigger autonomous turbo boost flame animations.
-  // -------------------------------------------------------------------------
-  update(dt, raceTimeSec = 0, isRacing = true, playerZ = 0, playerSpeed = 0, playerWpm = 0, speedEffects = null) {
+  // Each rival drives the same physics as the player (see shared/raceDrive.js).
+  update(dt, raceTimeSec = 0, isRacing = true, playerWpm = 0, speedEffects = null, reference = null) {
     this.bots.forEach(bot => {
-      if (!isRacing && bot.finished) {
-        // Natural coasting deceleration after crossing finish line
-        bot.speed = Math.max(0, bot.speed - 7.0 * dt);
-        if (bot.flameGroup) bot.flameGroup.visible = false;
-      } else if (isRacing) {
-        // Dynamic micro-wave for organic engine throttle variations
-        const wave = Math.sin(raceTimeSec * bot.variationFreq + bot.variationPhase) * bot.variationAmp;
-
-        // 1. Bot Mistake / Stumble Logic (Simulated missed shifts & errors under pressure)
-        if (bot.isStumbling) {
-          bot.stumbleTimeRemaining -= dt;
-          if (bot.stumbleTimeRemaining <= 0) {
-            bot.isStumbling = false;
-            bot.stumbleTimeRemaining = 0;
-            bot.mesh.position.x = bot.laneX;
-          }
-        } else {
-          bot.mistakeCooldown -= dt;
-          if (bot.mistakeCooldown <= 0 && raceTimeSec > 3.0) {
-            // Trigger bot mistake!
-            bot.isStumbling = true;
-            bot.stumbleTimeRemaining = THREE.MathUtils.randFloat(1.3, 2.1);
-            bot.mistakeCooldown = THREE.MathUtils.randFloat(10.0, 22.0);
-
-            // Immediate speed penalty: drop ~14-18 km/h (3.8 - 5.0 m/s)
-            const penalty = THREE.MathUtils.randFloat(3.8, 5.0);
-            bot.speed = Math.max(bot.minFloorSpeed * 0.65, bot.speed - penalty);
-
-            // Mistake immediately cancels boost
-            if (bot.isBoosting) {
-              bot.isBoosting = false;
-              bot.boostTimeRemaining = 0;
-              if (bot.flameGroup) bot.flameGroup.visible = false;
-            }
-
-            // Spawn brake tire smoke puff on the track
-            if (speedEffects && typeof speedEffects.spawnBrakePuff === 'function') {
-              speedEffects.spawnBrakePuff(bot.laneX, bot.mesh.position.z);
-            }
-          }
-        }
-
-        // 2. Bot Turbo Boost Logic
-        if (bot.isBoosting) {
-          bot.boostTimeRemaining -= dt;
-          if (bot.flameGroup) {
-            bot.flameGroup.visible = true;
-
-            // Flame flicker animation
-            bot.flamePipes.forEach(pipe => {
-              const flickerZ = 1.0 + Math.random() * 0.65;
-              const flickerXY = 0.85 + Math.random() * 0.35;
-              pipe.outer.scale.set(flickerXY, flickerXY, flickerZ);
-              pipe.core.scale.set(flickerXY * 0.9, flickerXY * 0.9, flickerZ * 1.1);
-
-              // Spawn shower of sparks from bot tailpipes if speedEffects provided
-              if (speedEffects && Math.random() < 0.65) {
-                speedEffects.spawnSpark(
-                  bot.mesh.position.x + pipe.pos.x,
-                  bot.mesh.position.y + pipe.pos.y,
-                  bot.mesh.position.z + pipe.pos.z,
-                  bot.sparkLevel
-                );
-              }
-            });
-          }
-
-          if (bot.boostTimeRemaining <= 0) {
-            bot.isBoosting = false;
-            bot.boostCooldown = THREE.MathUtils.randFloat(10.0, 20.0);
-            if (bot.flameGroup) bot.flameGroup.visible = false;
-          }
-        } else {
-          bot.boostCooldown -= dt;
-          // Trigger bot boost if cooldown expired and not currently stumbling
-          if (!bot.isStumbling && bot.boostCooldown <= 0 && raceTimeSec > 3.0) {
-            bot.isBoosting = true;
-            bot.boostTimeRemaining = THREE.MathUtils.randFloat(2.2, 3.4);
-            if (bot.flameGroup) bot.flameGroup.visible = true;
-          }
-        }
-
-        // 3. Target Speed Calculation with Strict Fair Speed Floor
-        // If the player stops or is bad at typing, the bots keep moving at or above minFloorSpeed.
-        const minFloor = bot.minFloorSpeed; // 10.0 - 11.2 m/s (~36 - 40 km/h)
-
-        if (playerSpeed > 1.0) {
-          // Player is driving: Bot adjusts dynamically to player's velocity & relative distance
-          const gapZ = bot.mesh.position.z - playerZ;
-          const targetGap = bot.leadOffset + wave;
-          const errorZ = gapZ - targetGap;
-
-          let adaptiveSpeed = playerSpeed;
-
-          if (errorZ > 0) {
-            // Bot is leading too far ahead: ease off throttle, BUT NEVER drop below minFloor!
-            const brakingFactor = THREE.MathUtils.clamp(errorZ * 1.5, 0, playerSpeed * 0.35);
-            adaptiveSpeed = Math.max(minFloor, playerSpeed - brakingFactor);
-          } else {
-            // Bot is lagging behind: press accelerator to stay in the contest
-            const catchupFactor = THREE.MathUtils.clamp(-errorZ * 2.0, 0, 10.0);
-            adaptiveSpeed = Math.max(minFloor, playerSpeed + catchupFactor);
-          }
-
-          // Near finish line (< 160m remaining):
-          // Keep the mid-race battle intense, but ease bot throttle & curb finish-line boost slingshots
-          // when the player is typing solidly. If the player stalls, bots still cross to win!
-          const inFinishStretch = playerZ > FINISH_LINE_Z - 160;
-          if (inFinishStretch) {
-            if (playerWpm > 35 || playerSpeed > 18.0) {
-              adaptiveSpeed = Math.max(minFloor, adaptiveSpeed * 0.84);
-            } else {
-              adaptiveSpeed = Math.max(bot.baseSpeed, adaptiveSpeed);
-            }
-          }
-
-          bot.targetSpeed = adaptiveSpeed;
-        } else {
-          // Player has stopped typing or is idling:
-          // The bots DO NOT stop! They race forward at full baseSpeed to win!
-          bot.targetSpeed = bot.baseSpeed;
-        }
-
-        // If bot is stumbling from a mistake, throttle target speed down
-        if (bot.isStumbling) {
-          bot.targetSpeed = Math.max(bot.minFloorSpeed * 0.70, bot.targetSpeed * 0.72);
-        }
-
-        // Apply bot turbo boost speed surge (tamed in the final stretch so bots don't unfairly slingshot at the line)
-        if (bot.isBoosting && !bot.isStumbling) {
-          const inFinishStretch = playerZ > FINISH_LINE_Z - 160 && (playerWpm > 35 || playerSpeed > 18.0);
-          bot.targetSpeed += inFinishStretch ? 2.0 : 6.5;
-        }
-
-        // Smooth physical acceleration / braking
-        if (bot.speed < bot.targetSpeed) {
-          bot.speed = Math.min(bot.targetSpeed, bot.speed + bot.acceleration * dt);
-        } else if (bot.speed > bot.targetSpeed) {
-          bot.speed = Math.max(bot.targetSpeed, bot.speed - 8.0 * dt);
-        }
-      }
-
-      // Move forward along the assigned lane (+Z)
-      bot.mesh.position.z += bot.speed * dt;
-      if (bot.isStumbling) {
-        // High frequency chassis wobble while recovering from missed shift
-        const wobbleX = Math.sin(raceTimeSec * 24) * 0.14;
-        bot.mesh.position.x = bot.laneX + wobbleX;
+      const driver = bot.driver ??= createDriver();
+      driver.speed = bot.speed || 0;
+      if (bot.finished || !isRacing) {
+        // Coast gently after the line
+        driver.speed = Math.max(0, driver.speed - 7.0 * dt);
+        bot.mesh.position.z += driver.speed * dt;
+        bot.isBoosting = false;
       } else {
-        bot.mesh.position.x = bot.laneX; // strictly locked to its own highway lane
+        driver.mistakeIn = bot.mistakeCooldown ?? driver.mistakeIn;
+        const before = driver.distance;
+        const mistake = stepDriver(driver, dt, raceTimeSec, playerWpm, reference);
+        bot.mesh.position.z += driver.distance - before;
+        bot.mistakeCooldown = driver.mistakeIn;
+        bot.isStumbling = driver.stumbleLeft > 0;
+        bot.isBoosting = driver.boostLeft > 0;
+        if (mistake) speedEffects?.spawnBrakePuff?.(bot.laneX, bot.mesh.position.z);
       }
+      bot.speed = driver.speed;
+
+      if (bot.flameGroup) bot.flameGroup.visible = bot.isBoosting;
+      if (bot.isBoosting) {
+        bot.flamePipes?.forEach(pipe => {
+          const flickerZ = 1.0 + Math.random() * 0.65;
+          const flickerXY = 0.85 + Math.random() * 0.35;
+          pipe.outer.scale.set(flickerXY, flickerXY, flickerZ);
+          pipe.core.scale.set(flickerXY * 0.9, flickerXY * 0.9, flickerZ * 1.1);
+          if (speedEffects && Math.random() < 0.65) {
+            speedEffects.spawnSpark(bot.mesh.position.x + pipe.pos.x,
+              bot.mesh.position.y + pipe.pos.y, bot.mesh.position.z + pipe.pos.z, bot.sparkLevel);
+          }
+        });
+      }
+
+      bot.mesh.position.x = bot.laneX;
       bot.mesh.position.y = 0;
 
       // Continuous exhaust & tire smoke trail for moving bots
@@ -455,7 +349,7 @@ export class BotManager {
       this._spinWheels(bot, bot.wheelSpin);
 
       // Check if crossed the finish line
-      if (!bot.finished && bot.mesh.position.z >= FINISH_LINE_Z) {
+      if (!bot.finished && bot.mesh.position.z >= RACE_DISTANCE_M) {
         bot.finished = true;
         bot.finishTime = raceTimeSec;
       }
@@ -481,13 +375,8 @@ export class BotManager {
   // Live Placement Calculation (1st, 2nd, 3rd, 4th)
   // -------------------------------------------------------------------------
   getLiveRank(playerZ) {
-    let rank = 1;
-    for (const bot of this.bots) {
-      if (bot.mesh.position.z > playerZ) {
-        rank++;
-      }
-    }
-    return rank;
+    // A rival that already crossed the line stays ahead, wherever it coasts to.
+    return 1 + this.bots.filter(bot => bot.finished || bot.mesh.position.z > playerZ).length;
   }
 
   getBots() {

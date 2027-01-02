@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 58" fill="none">
+<defs><linearGradient id="metal" x1="0" y1="4" x2="0" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#ffffff"/><stop offset=".46" stop-color="#e4edef"/><stop offset=".52" stop-color="#b9cbd0"/><stop offset="1" stop-color="#f3f8f8"/></linearGradient><linearGradient id="accent" x1="130" y1="49" x2="315" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#00a9bc"/><stop offset="1" stop-color="#52f5e4"/></linearGradient></defs>
+<g transform="translate(13 1) skewX(-13)" fill="url(#metal)" fill-rule="evenodd">
+<path d="M0 6H38L34 16H23V44H11V16H0z M39 17h11l7 16 9-16h12L59 49H46l6-10z"/>
+<path d="M78 17h25l6 6v13l-7 7H89v8H78zm11 9v9h12l2-3v-4l-2-2z M116 17h30v8h-20v3h17v7h-17v3h20v7h-30l-5-6V24z"/>
+<path d="M154 6h29l8 7v10l-5 5 6 5v5l-7 6h-31zm12 9v8h12l3-3v-3l-3-2zm0 15v6h13l2-2v-2l-2-2z M199 6h11v30h18l-3 8h-26z M235 17h11v27h-11z M237 6h11v8h-11z M253 8h11v9h13l-3 8h-10v10h10l-3 9h-13l-5-5V25h-5l3-8h5z M281 17h33v7l-19 13h19l-3 7h-35v-7l20-13h-17z"/>
+</g><path d="M143 51h172l-7 4H132z" fill="url(#accent)"/>
+</svg>

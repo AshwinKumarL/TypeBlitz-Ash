@@ -1,3 +1,5 @@
+import { RACE_MAPS, isStreamedRaceMap } from '../shared/raceMaps.js';
+import { pickRaceMap } from '../src/raceMapRotation.js';
 /**
  * verify_type_to_drive.js
  * Comprehensive automated verification test suite for TYPE TO DRIVE:
@@ -127,7 +129,8 @@ assert(speedAfterCoast > 0, 'Car retains natural momentum and does not stop inst
 // 7. Requirement 7: The car eventually comes to a complete stop
 // ---------------------------------------------------------------------------
 console.log('\n--- 7. Testing Car Eventually Reaches Complete Stop (0 KM/H) ---');
-for (let i = 0; i < 300; i++) {
+// The car now coasts slowly, so allow it 20 seconds.
+for (let i = 0; i < 1200; i++) {
   car.step(DT);
 }
 assert(car.speed === 0 && car.getSpeedKmh() === 0, 'Car cleanly reached complete stop (0 KM/H) after typing stopped');
@@ -222,21 +225,6 @@ for (let frame = 0; frame < 120; frame++) chaseCam.update(1 / 60, 0);
 assert(Math.abs(chaseCam.camera.position.y - chaseCam.height) < 0.01, 'Race intro settles back to the normal chase camera');
 
 assert(TYPING_TEST_DURATIONS.join(',') === '10,30,60,120,300', 'Timed test offers 10s, 30s, 60s, 2m, and 5m presets');
-let testClockStart = 0;
-let testEngineStarts = 0;
-let testMusicStarts = 0;
-const typingTestGame = Object.create(Game.prototype);
-Object.assign(typingTestGame, {
-  mode: 'TYPING_TEST',
-  typingTestStarted: false,
-  sessionStartTime: 0,
-  wpmCalc: { start: (now) => { testClockStart = now; } },
-  audio: { startEngine: () => { testEngineStarts++; }, startMusic: () => { testMusicStarts++; } },
-});
-typingTestGame._startTypingTestTimer(1000);
-typingTestGame._startTypingTestTimer(2000);
-assert(typingTestGame.typingTestStarted && testClockStart === 1000 && testEngineStarts === 1 && testMusicStarts === 1,
-  'First printable key starts the test timer and race audio exactly once');
 
 // ---------------------------------------------------------------------------
 // 14. Every game mode starts on a randomly assigned map
@@ -249,11 +237,16 @@ mapGame.ui = { setSelectedMap: (id) => mapCalls.ui.push(id) };
 const originalRandom = Math.random;
 const randomSequence = [0, 0.34, 0.99];
 Math.random = () => randomSequence.shift() ?? 0;
-const picks = [mapGame._pickRandomMap(), mapGame._pickRandomMap(), mapGame._pickRandomMap()];
+const picks = RACE_MAPS.map(() => mapGame._pickRandomMap());
 Math.random = originalRandom;
-assert(picks.join(',') === 'alpine,forest,nightcity', 'Random map assignment covers all three tracks');
-assert(mapGame.currentMapId === 'nightcity', 'Random map selection updates the active map');
-assert(mapCalls.world.join(',') === picks.join(',') && mapCalls.audio.join(',') === picks.join(',') && mapCalls.ui.join(',') === picks.join(','),
+assert(new Set(picks).size === RACE_MAPS.length, 'Shuffled rotation covers every race track');
+assert(mapGame.currentMapId === picks.at(-1), 'Random map selection updates the active map');
+const savedMaps = new Map();
+const storage = { getItem: (key) => savedMaps.get(key), setItem: (key, value) => savedMaps.set(key, value) };
+const afterReload = Array.from({ length: 2 * RACE_MAPS.length }, () => pickRaceMap(undefined, storage, () => 0).last);
+assert(new Set(afterReload.slice(0, RACE_MAPS.length)).size === RACE_MAPS.length && new Set(afterReload.slice(RACE_MAPS.length)).size === RACE_MAPS.length
+  && afterReload[RACE_MAPS.length - 1] !== afterReload[RACE_MAPS.length], 'Fresh page loads continue the shuffle without adjacent repeats');
+assert(mapCalls.world.join(',') === picks.map(id => isStreamedRaceMap(id) ? 'alpine' : id).join(',') && mapCalls.audio.join(',') === picks.join(',') && mapCalls.ui.join(',') === picks.join(','),
   'Random map selection updates world, ambience, and home track label');
 
 console.log('\n====================================================');

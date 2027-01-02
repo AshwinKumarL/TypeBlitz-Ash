@@ -1,739 +1,543 @@
-import { TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
-import { FONT_DISPLAY as ORBITRON, FONT_STAT, FONT_MONO as MONO } from './theme.js';
+import { CAR_SUMMARY_LIST, PAINT_PALETTE, TYPING_TEST_DURATIONS } from '../shared/raceConfig.js';
+import { TEST_LEVELS } from '../shared/testWords.js';
+import { LICENCES, LICENCE_MIN_SECONDS, bestKey, licenceBest, licenceFor, paceTarget } from './typingTestSession.js';
+
+const SETUP_KEY = 'ttd_typing_test_setup';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
-    if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
-    else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key.startsWith('aria-') || key === 'role') node.setAttribute(key, value);
     else node[key] = value;
   }
-  children.forEach(child => {
-    if (child) node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
-  });
+  node.append(...children.filter(child => child !== null));
   return node;
 }
 
-function svgEl(tag, attrs = {}, children = []) {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    node.setAttribute(key, String(value));
+function svg(tag, attrs = {}, children = []) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  node.append(...children);
+  return node;
+}
+
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+const durationLabel = seconds => (seconds < 60 ? `${seconds} sec` : `${seconds / 60} min`);
+const clock = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const signed = value => (value > 0 ? `+${value}` : value < 0 ? `−${-value}` : '±0');
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// The same showroom pictures as the Garage.
+const sceneUrl = (carId, paint) => `${import.meta.env.BASE_URL}showroom-scenes/${carId}--${paint}.webp?v=5`;
+
+// A colour and a taste of the text for each level.
+const LEVEL_STYLE = {
+  standard: { color: '#5fe3d2', sample: 'abc' },
+  pro: { color: '#a3a0ff', sample: 'Ab,c!' },
+  expert: { color: '#ff9d5c', sample: 'A1,b2!' },
+};
+
+function loadSetup() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETUP_KEY)) || {};
+    return {
+      durationSec: TYPING_TEST_DURATIONS.includes(saved.durationSec) ? saved.durationSec : 60,
+      level: TEST_LEVELS.some(level => level.id === saved.level) ? saved.level : 'standard',
+    };
+  } catch {
+    return { durationSec: 60, level: 'standard' };
   }
-  children.forEach(child => {
-    if (child) node.appendChild(child);
+}
+
+// One symbol for each licence, on a 24 x 24 grid: wheel, road, flag, gauge, helmet, corner, cup.
+const EMBLEMS = [
+  { line: 'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M4 10.5l5.5 1M20 10.5l-5.5 1M12 15v5.5', fill: 'M15.2 12a3.2 3.2 0 1 1-6.4 0a3.2 3.2 0 1 1 6.4 0' },
+  { fill: 'M8 2h8l5.5 20h-19zM11.2 4.5v3.5h1.6V4.5zM11 10.5v4h2v-4zM10.8 17v5h2.4v-5z' },
+  { line: 'M8 3h12v12H8z', fill: 'M5 2h2.2v21H5zM8 3h4v4H8zM16 3h4v4h-4zM12 7h4v4h-4zM8 11h4v4H8zM16 11h4v4h-4z' },
+  { line: 'M4.5 18.5a9.5 9.5 0 1 1 15 0M12 14l4.5-6', fill: 'M14.5 14a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0' },
+  { fill: 'M12 3C6.5 3 2.5 7 2.5 12.5V18c0 1.6 1 2.7 2.6 2.7H12.5l2-4.2h7V12C21.5 6.7 17.5 3 12 3zM11.5 8.8h8.7c.7 1.2 1 2.6 1 4.2h-8.5c-1.5 0-2.5-1-2.5-2.3c0-1.1.5-1.9 1.3-1.9z' },
+  { road: 'M6 22v-8a8 8 0 0 1 8-8h8', fill: 'M19 16.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0' },
+  { line: 'M7 5H3.5v2A4 4 0 0 0 7.5 11M17 5h3.5v2a4 4 0 0 1-4 4', fill: 'M6.8 2.5h10.4v7.5a5.2 5.2 0 0 1-10.4 0zM10.8 14h2.4v4h-2.4zM7 18h10v3.5H7z' },
+];
+
+// What surrounds the disc. Each licence is dressed a little more than the last.
+function badgeRim(tier) {
+  const ring = (r, className, dash = '', offset = 0) => svg('circle', {
+    cx: 40, cy: 40, r, class: className, ...(dash ? { 'stroke-dasharray': dash, 'stroke-dashoffset': offset, pathLength: 48 } : {}),
   });
-  return node;
+  switch (tier) {
+    case 1: return [ring(32, 'rim thin')];
+    case 2: return [ring(31, 'rim check', '1 1'), ring(34, 'rim check', '1 1', 1)];
+    case 3: return [ring(32.5, 'rim', '6 2', -1)];
+    case 4: return [ring(31, 'rim cream'), ring(35.5, 'rim')];
+    case 5: return [ring(33, 'rim kerb-light'), ring(33, 'rim kerb', '2 2')];
+    case 6: {
+      const leaves = [-38, -16, 6, 28, 50, 72].map(angle => svg('ellipse', {
+        cx: 0, cy: 0, rx: 6.2, ry: 2.8, class: 'leaf',
+        transform: `rotate(${angle} 40 40) translate(74.5 40) rotate(-62)`,
+      }));
+      return [ring(31, 'rim'), svg('g', {}, leaves), svg('g', { transform: 'matrix(-1 0 0 1 80 0)' }, leaves.map(leaf => leaf.cloneNode()))];
+    }
+    default: return [];
+  }
 }
 
-function durationLabel(seconds) {
-  if (seconds < 60) return `${seconds} SEC`;
-  if (seconds === 60) return '1 MIN';
-  return `${seconds / 60} MIN`;
+function licenceBadge(licence, size = '') {
+  const { line, road, fill } = EMBLEMS[licence.index];
+  const badge = el('span', { className: `tt-badge ${size}`, 'aria-hidden': 'true' }, [
+    svg('svg', { viewBox: '0 0 80 80' }, [
+      svg('circle', { cx: 40, cy: 40, r: [28, 33, 35, 34, 37, 36, 32][licence.index], class: 'base' }),
+      ...badgeRim(licence.index),
+      svg('circle', { cx: 40, cy: 40, r: 27, class: 'disc' }),
+      svg('circle', { cx: 40, cy: 40, r: 23.5, class: 'inline' }),
+      svg('g', { transform: 'translate(25.6 25.6) scale(1.2)' }, [
+        ...(line ? [svg('path', { d: line, class: 'mark-line' })] : []),
+        ...(road ? [svg('path', { d: road, class: 'mark-line is-road' })] : []),
+        svg('path', { d: fill, class: 'mark', 'fill-rule': 'evenodd' }),
+      ]),
+    ]),
+  ]);
+  badge.style.setProperty('--licence', licence.color);
+  return badge;
 }
 
-function timeLabel(seconds) {
-  const value = Math.max(0, Math.ceil(Number(seconds) || 0));
-  return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
-}
-
-function buildCarMascotSvg() {
-  const wheelRear = svgEl('g', { transform: 'translate(36 47)' }, [
-    svgEl('g', { class: 'ttd-wheel ttd-wheel-rear' }, [
-      svgEl('circle', { r: 9.8, fill: '#060c1a', stroke: '#38bdf8', 'stroke-width': 2.3 }),
-      svgEl('circle', { r: 6.4, fill: 'none', stroke: '#7dd3fc', 'stroke-width': 0.9, opacity: 0.75 }),
-      svgEl('circle', { r: 3.4, fill: '#0c203d', stroke: '#38bdf8', 'stroke-width': 1.2 }),
-      svgEl('path', { d: 'M-6.2 0 L6.2 0 M0 -6.2 L0 6.2 M-4.4 -4.4 L4.4 4.4 M-4.4 4.4 L4.4 -4.4', stroke: '#7dd3fc', 'stroke-width': 1.25, 'stroke-linecap': 'round' }),
-    ]),
-  ]);
-
-  const wheelFront = svgEl('g', { transform: 'translate(96 47)' }, [
-    svgEl('g', { class: 'ttd-wheel ttd-wheel-front' }, [
-      svgEl('circle', { r: 9.8, fill: '#060c1a', stroke: '#38bdf8', 'stroke-width': 2.3 }),
-      svgEl('circle', { r: 6.4, fill: 'none', stroke: '#7dd3fc', 'stroke-width': 0.9, opacity: 0.75 }),
-      svgEl('circle', { r: 3.4, fill: '#0c203d', stroke: '#38bdf8', 'stroke-width': 1.2 }),
-      svgEl('path', { d: 'M-6.2 0 L6.2 0 M0 -6.2 L0 6.2 M-4.4 -4.4 L4.4 4.4 M-4.4 4.4 L4.4 -4.4', stroke: '#7dd3fc', 'stroke-width': 1.25, 'stroke-linecap': 'round' }),
-    ]),
-  ]);
-
-  const exhaustGroup = svgEl('g', { class: 'ttd-exhaust-group' }, [
-    svgEl('polygon', {
-      class: 'ttd-exhaust-flame ttd-exhaust-outer',
-      points: '20,40 3,35 9,41 1,45 20,46',
-      fill: '#fb923c',
-    }),
-    svgEl('polygon', {
-      class: 'ttd-exhaust-flame ttd-exhaust-inner',
-      points: '20,41.5 9,39.5 13,42.5 8,44.5 20,45',
-      fill: '#fde047',
-    }),
-    svgEl('polygon', {
-      class: 'ttd-exhaust-puff ttd-puff-1',
-      points: '6,31 11,28 15,32 10,35',
-      fill: '#38bdf8',
-    }),
-    svgEl('polygon', {
-      class: 'ttd-exhaust-puff ttd-puff-2',
-      points: '1,41 5,38 8,42 4,45',
-      fill: '#f59e0b',
-    }),
-  ]);
-
-  const skidSparks = svgEl('g', { class: 'ttd-skid-sparks' }, [
-    svgEl('polygon', { points: '18,52 8,47 13,53 5,56 19,56', fill: '#ef4444' }),
-    svgEl('polygon', { points: '25,54 16,51 20,56 14,58 26,57', fill: '#fb923c' }),
-    svgEl('circle', { cx: 20, cy: 36, r: 5, fill: '#ef4444', opacity: 0.85 }),
-  ]);
-
-  const headlightBeam = svgEl('polygon', {
-    class: 'ttd-headlight-beam',
-    points: '117,35 136,27 136,49 117,43',
-    fill: 'url(#ttd-beam-grad)',
-  });
-
-  const chassis = svgEl('g', { class: 'ttd-car-chassis' }, [
-    // Sleek fastback coupe silhouette — upper ice-cyan faceted roofline & hood
-    svgEl('polygon', { points: '18,33 34,27 52,18 76,18 93,28 117,34 119,41 111,46 21,46 16,40', fill: '#0284c7', stroke: '#7dd3fc', 'stroke-width': 1.25 }),
-    // Glowing cyan/ice-blue faceted roofline & shoulder highlight
-    svgEl('polygon', { points: '34,27 52,18 76,18 93,28 84,29 53,21 37,28', fill: '#7dd3fc' }),
-    svgEl('polygon', { points: '18,33 36,28 88,28 117,34 114,37 22,36', fill: '#38bdf8' }),
-    // Side body low-poly facets
-    svgEl('polygon', { points: '22,36 86,36 74,43 24,43', fill: '#0369a1' }),
-    svgEl('polygon', { points: '86,36 114,37 110,43 74,43', fill: '#38bdf8', opacity: 0.82 }),
-    // Dark cockpit window
-    svgEl('polygon', { points: '41,28 53,20 75,20 88,28', fill: '#071226', stroke: '#38bdf8', 'stroke-width': 0.9 }),
-    svgEl('polygon', { points: '63,20 66,20 64,28 61,28', fill: '#1e3a5f' }),
-    // Amber lower rocker accent stripe
-    svgEl('polygon', { points: '25,43.5 107,43.5 105,46 23,46', fill: '#fb923c' }),
-    // Subtle amber taillight glint (flares red on brake via .ttd-brake-light)
-    svgEl('polygon', { class: 'ttd-brake-light', points: '16,35 22,34 21,39 16,39', fill: '#f59e0b' }),
-    // Sharp amber/orange headlight
-    svgEl('polygon', { class: 'ttd-car-headlight', points: '108,34 118,35.5 117,39.5 106,38.5', fill: '#fb923c', stroke: '#fde047', 'stroke-width': 0.7 }),
-    // Chomping front bumper / splitter jaw
-    svgEl('g', { class: 'ttd-car-jaw' }, [
-      svgEl('polygon', { points: '106,40 120,40.5 118,46.5 104,46.5', fill: '#0284c7', stroke: '#7dd3fc', 'stroke-width': 0.9 }),
-      svgEl('polygon', { points: '106,44 119,44 118,46.5 104,46.5', fill: '#fb923c' }),
-      svgEl('polygon', { points: '113,41 118,43.5 113,45.5', fill: '#060b19' }),
-    ]),
-  ]);
-
-  const defs = svgEl('defs', {}, [
-    svgEl('linearGradient', { id: 'ttd-beam-grad', x1: '0%', y1: '50%', x2: '100%', y2: '50%' }, [
-      svgEl('stop', { offset: '0%', 'stop-color': '#fb923c', 'stop-opacity': '0.52' }),
-      svgEl('stop', { offset: '45%', 'stop-color': '#7dd3fc', 'stop-opacity': '0.26' }),
-      svgEl('stop', { offset: '100%', 'stop-color': '#38bdf8', 'stop-opacity': '0' }),
-    ]),
-  ]);
-
-  return svgEl('svg', {
-    class: 'ttd-car-svg',
-    viewBox: '0 0 136 62',
-    width: '124',
-    height: '56',
-    'aria-hidden': 'true',
-  }, [defs, headlightBeam, exhaustGroup, skidSparks, chassis, wheelRear, wheelFront]);
-}
-
-export function buildTypingTestOverlay({ onStart, onRestart, onBack }) {
+export function buildTypingTestOverlay({ getCar, onStart, onRestart, onExit, onSound }) {
   if (typeof document === 'undefined') return null;
-  if (!document.getElementById('ttd-typing-page-styles')) {
-    const style = document.createElement('style');
-    style.id = 'ttd-typing-page-styles';
-    style.textContent = `
-      #typing-test-page {
-        position: relative; width: 100%; flex: 1 1 0; min-height: 0; overflow-y: auto; display: none; pointer-events: auto;
-        color: var(--ink); background: transparent;
-        scrollbar-width: thin;
-        scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
-      }
-      .ttd-test-page-shell { width: min(1240px, 100%); min-height: 100%; margin: auto; padding: clamp(16px, 2.8vh, 36px) clamp(16px, 3vw, 48px) 52px; }
-      .ttd-test-kicker { font: 700 11px/1.2 ${MONO}; letter-spacing: .16em; color: #9bced7; }
-      .ttd-test-restart {
-        padding: 12px 18px; color: #e2f4f8; background: rgba(39, 64, 75, 0.85);
-        border: 1px solid #52727f; border-radius: 8px;
-        font: 700 12px ${ORBITRON}; letter-spacing: 0.8px; cursor: pointer;
-        transition: border-color .16s, color .16s, transform .16s;
-      }
-      .ttd-test-restart:hover:not(:disabled) { color: #fff; border-color: #7dd3fc; transform: translateY(-1px); }
-      .ttd-test-restart:disabled { cursor: default; }
+  const setup = loadSetup();
+  let bests = {};
+  let phase = 'setup';
 
-      .ttd-test-hero { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: end; padding: 6px 0 20px; }
-      .ttd-test-title {
-        margin: 5px 0 0; color: #f1f7fa; font: italic 700 clamp(28px, 4.4vh, 52px)/1 ${ORBITRON};
-        letter-spacing: -.025em; text-shadow: none;
-      }
-      .ttd-test-subtitle { max-width: 580px; margin: 10px 0 0; color: #b4c8d0; font: 13px/1.6 ${MONO}; }
-      .ttd-test-badge-card {
-        padding: 12px 20px; text-align: right;
-        background: rgba(20, 34, 54, 0.72);
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px;
-        box-shadow: inset 0 1px rgba(220, 245, 255, 0.08);
-      }
-      .ttd-test-number { color: #f59e0b; font: italic 700 36px/.95 ${ORBITRON}; letter-spacing: -1px; }
-      .ttd-test-number-label { margin-top: 4px; color: #9bced7; font: 700 11px ${FONT_STAT}; letter-spacing: 1.8px; }
+  // ---- Setup -------------------------------------------------------------
+  const carImage = el('img', { className: 'tt-car' });
+  carImage.onerror = () => { carImage.hidden = true; };
+  const carNameEl = el('strong');
+  const carPaintEl = el('span');
+  const noticeEl = el('p', { className: 'tt-notice', role: 'status', hidden: true });
+  const paceEl = el('p', { className: 'tt-pace-line' });
+  const startButton = el('button', { className: 'tt-primary', onclick: () => { onSound('start'); onStart({ ...setup }); } }, ['Start test']);
+  const choice = (key, value, children) => {
+    const button = el('button', {
+      className: 'tt-choice',
+      onclick: () => {
+        setup[key] = value;
+        onSound('pick', (key === 'level' ? TEST_LEVELS.findIndex(level => level.id === value) * 2 : TYPING_TEST_DURATIONS.indexOf(value)));
+        try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch { /* choice still applies */ }
+        renderSetup();
+      },
+    }, children);
+    return { key, value, button };
+  };
+  const durationChoices = TYPING_TEST_DURATIONS.map(s => choice('durationSec', s, [durationLabel(s)]));
+  const levelChoices = TEST_LEVELS.map(level => {
+    const item = choice('level', level.id, [
+      el('span', { className: 'tt-sample', 'aria-hidden': 'true' }, [LEVEL_STYLE[level.id].sample]),
+      el('strong', {}, [level.name]),
+      el('small', {}, [level.detail]),
+    ]);
+    item.button.style.setProperty('--level', LEVEL_STYLE[level.id].color);
+    return item;
+  });
+  const group = (label, choices, className = '') => el('div', { className: 'tt-group', role: 'group', 'aria-label': label }, [
+    el('span', { className: 'tt-group-label' }, [label]),
+    el('div', { className: `tt-choices ${className}` }, choices.map(({ button }) => button)),
+  ]);
 
-      .ttd-session-rail {
-        display: flex; align-items: center; gap: 8px; margin: 4px 0 20px; padding: 10px 14px;
-        background: rgba(20, 34, 54, 0.72);
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px;
-        box-shadow: inset 0 1px rgba(220, 245, 255, 0.08);
-      }
-      .ttd-session-label { display: flex; align-items: center; padding: 0 10px 0 4px; color: #b4c8d0; font: 700 11px ${ORBITRON}; letter-spacing: 1.2px; white-space: nowrap; }
-      .ttd-session-btn {
-        position: relative; min-width: 78px; padding: 9px 14px; color: #b4c8d0;
-        background: rgba(15, 26, 44, 0.78); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 8px;
-        font: 700 11px ${ORBITRON}; letter-spacing: 0.6px; cursor: pointer;
-        transition: color .16s, background .16s, border-color .16s, transform .16s;
-      }
-      .ttd-session-btn:hover:not([data-selected="true"]) { color: #f1f7fa; border-color: rgba(56, 189, 248, 0.5); transform: translateY(-1px); }
-      .ttd-session-btn[data-selected="true"] {
-        color: #061217; background: #38bdf8;
-        border-color: #7dd3fc; box-shadow: 0 0 14px rgba(56, 189, 248, 0.28);
-      }
+  const ladderItems = LICENCES.map((licence, index) => {
+    const bar = el('i');
+    const item = el('li', {}, [
+      licenceBadge({ ...licence, index }),
+      el('strong', {}, [licence.name]),
+      el('small', {}, [licence.wpm ? `${licence.wpm} WPM` : 'Start']),
+      el('span', { className: 'tt-step-bar', 'aria-hidden': 'true' }, [bar]),
+    ]);
+    item.style.setProperty('--licence', licence.color);
+    item.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') onSound('badge', index); });
+    return { item, bar };
+  });
+  const ladder = el('ol', { className: 'tt-ladder' }, ladderItems.map(({ item }) => item));
+  const ladderNote = el('p', { className: 'tt-muted' });
+  const historyList = el('ol', { className: 'tt-history' });
 
-      .ttd-test-workspace {
-        position: relative; padding: 20px 22px 22px;
-        background: rgba(20, 34, 54, 0.72);
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px;
-        box-shadow: inset 0 1px rgba(220, 245, 255, 0.08);
-      }
-      .ttd-workspace-head {
-        display: flex; justify-content: space-between; gap: 12px; align-items: center;
-        margin-bottom: 14px; font: 700 11px ${MONO}; letter-spacing: 1.4px; color: #9bced7;
-      }
-      .ttd-test-lights { display: flex; gap: 6px; align-items: center; }
-      .ttd-test-lights i { width: 8px; height: 8px; border-radius: 50%; background: rgba(148, 163, 184, 0.28); }
-      .ttd-test-lights i:nth-child(1) { background: #38bdf8; box-shadow: 0 0 6px rgba(56, 189, 248, 0.65); }
-      .ttd-test-lights i:nth-child(2) { background: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.65); }
-      .ttd-typo-badge {
-        padding: 3px 10px; border-radius: 999px; color: #fff1f2;
-        background: rgba(153, 27, 27, 0.94); border: 1px solid #fca5a5;
-        font: 700 11px/1.2 ${MONO}; letter-spacing: .06em;
-        box-shadow: 0 0 12px rgba(239, 68, 68, 0.45);
-      }
-      .ttd-typo-badge[hidden] { display: none; }
+  const hero = el('section', { className: 'tt-card tt-hero' }, [
+      carImage,
+      el('div', { className: 'tt-hero-main' }, [
+        el('h1', {}, ['Typing Test']),
+        el('p', { className: 'tt-lead' }, ['Your typing drives the car. The clock starts on your first key, and only correctly typed words count. Use Backspace to fix mistakes.']),
+        noticeEl,
+        group('Time', durationChoices),
+        group('Text', levelChoices, 'tt-choices--wide'),
+        el('div', { className: 'tt-start' }, [startButton, paceEl]),
+      ]),
+      el('p', { className: 'tt-car-name' }, [carNameEl, carPaintEl]),
+  ]);
+  const setupView = el('div', { className: 'tt-setup' }, [
+    hero,
+    el('section', { className: 'tt-card tt-licences' }, [
+      el('header', {}, [el('h2', {}, ['Your licence']), ladderNote]),
+      ladder,
+    ]),
+    el('section', { className: 'tt-card tt-recent' }, [el('h2', {}, ['Recent tests']), historyList]),
+  ]);
 
-      /* Arcade Road / Tape Typing Stage */
-      .ttd-arcade-stage {
-        position: relative; height: 124px; overflow: hidden;
-        background: rgba(11, 20, 36, 0.84);
-        border: 1px solid rgba(148, 163, 184, 0.24); border-radius: 12px;
-        box-shadow: inset 0 0 24px rgba(2, 6, 18, 0.65);
-      }
-      .ttd-arcade-stage.is-typo-flash {
-        border-color: #ef4444;
-        box-shadow: inset 0 0 28px rgba(185, 28, 28, 0.45);
-      }
-      .ttd-road-surface { position: absolute; inset: 0; pointer-events: none; }
-      .ttd-road-curb {
-        position: absolute; left: 0; right: 0; height: 3px;
-        background: repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.45) 0 24px, rgba(251, 146, 60, 0.35) 24px 48px);
-      }
-      .ttd-road-curb--top { top: 6px; opacity: 0.7; }
-      .ttd-road-curb--bottom { bottom: 8px; opacity: 0.7; }
-      .ttd-road-dashes {
-        position: absolute; left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%);
-        background: repeating-linear-gradient(90deg, rgba(148, 163, 184, 0.22) 0 28px, transparent 28px 56px);
-        background-size: 56px 2px;
-      }
-      .ttd-arcade-stage.is-running .ttd-road-dashes {
-        animation: ttd-road-scroll var(--road-dur, 0.55s) linear infinite;
-      }
-      @keyframes ttd-road-scroll {
-        from { background-position: 0 0; }
-        to { background-position: -56px 0; }
-      }
+  function renderSetup() {
+    for (const { key, value, button } of [...durationChoices, ...levelChoices]) {
+      button.setAttribute('aria-pressed', String(setup[key] === value));
+    }
+    setupView.style.setProperty('--level', LEVEL_STYLE[setup.level].color);
+    const pace = paceTarget(bests, setup.level, setup.durationSec);
+    paceEl.replaceChildren(el('i', { className: 'tt-ghost-dot' }), pace.isBest
+      ? `Race the ghost of your best: ${Math.round(pace.wpm)} WPM`
+      : `Race the ghost at ${pace.label}: ${pace.wpm} WPM`);
 
-      /* Eaten wake behind the car */
-      .ttd-eaten-wake {
-        position: absolute; left: 0; top: 50%; width: 120px; transform: translateY(-50%);
-        display: flex; justify-content: flex-end; overflow: hidden; pointer-events: none; z-index: 2;
-        mask-image: linear-gradient(90deg, transparent 5%, rgba(0, 0, 0, 0.45) 70%, transparent 100%);
-        -webkit-mask-image: linear-gradient(90deg, transparent 5%, rgba(0, 0, 0, 0.45) 70%, transparent 100%);
-      }
-      .ttd-eaten-wake .typed {
-        white-space: pre; color: rgba(56, 189, 248, 0.55);
-        font: 600 clamp(16px, 1.8vw, 20px)/1 ${MONO};
-        filter: blur(0.4px);
-      }
-
-      /* Car Mascot Bay */
-      .ttd-car-bay {
-        position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
-        width: 124px; height: 56px; z-index: 4; pointer-events: none;
-        display: flex; align-items: center; justify-content: center;
-      }
-      .ttd-car-svg { display: block; overflow: visible; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.65)); }
-      .ttd-car-bay.is-chomping .ttd-car-chassis {
-        animation: ttd-car-chomp 140ms cubic-bezier(0.22, 1, 0.36, 1);
-      }
-      .ttd-car-bay.is-chomping .ttd-car-jaw {
-        animation: ttd-jaw-snap 140ms ease-out;
-        transform-origin: 106px 43px;
-      }
-      @keyframes ttd-car-chomp {
-        0% { transform: translate(0, 0) scale(1); }
-        45% { transform: translate(5px, -2px) scale(1.03, 0.96); }
-        100% { transform: translate(0, 0) scale(1); }
-      }
-      @keyframes ttd-jaw-snap {
-        0% { transform: rotate(0deg); }
-        45% { transform: rotate(-14deg) translateX(2px); }
-        100% { transform: rotate(0deg); }
-      }
-
-      .ttd-wheel { transform-box: fill-box; transform-origin: center; }
-      .ttd-arcade-stage.is-running .ttd-wheel {
-        animation: ttd-wheel-spin var(--wheel-dur, 0.45s) linear infinite;
-      }
-      @keyframes ttd-wheel-spin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-      }
-
-      .ttd-car-headlight { filter: drop-shadow(0 0 6px #7dd3fc); }
-      .ttd-exhaust-group { opacity: 0; transition: opacity 0.2s ease; }
-      .ttd-car-bay[data-turbo="1"] .ttd-exhaust-group { opacity: 0.72; transform: scale(0.85); transform-origin: 22px 40px; }
-      .ttd-car-bay[data-turbo="2"] .ttd-exhaust-group { opacity: 0.95; transform: scale(1.05); transform-origin: 22px 40px; }
-      .ttd-car-bay[data-turbo="3"] .ttd-exhaust-group { opacity: 1; transform: scale(1.25); transform-origin: 22px 40px; }
-      .ttd-car-bay[data-turbo="1"] .ttd-exhaust-flame,
-      .ttd-car-bay[data-turbo="2"] .ttd-exhaust-flame,
-      .ttd-car-bay[data-turbo="3"] .ttd-exhaust-flame {
-        animation: ttd-flame-flicker 110ms ease-in-out infinite alternate;
-        transform-origin: 22px 40px;
-      }
-      .ttd-car-bay[data-turbo="2"] .ttd-exhaust-puff,
-      .ttd-car-bay[data-turbo="3"] .ttd-exhaust-puff {
-        animation: ttd-puff-drift 320ms ease-out infinite;
-      }
-      @keyframes ttd-flame-flicker {
-        from { transform: scaleX(0.88) scaleY(0.95); }
-        to { transform: scaleX(1.16) scaleY(1.06); }
-      }
-      @keyframes ttd-puff-drift {
-        0% { transform: translate(0, 0) scale(0.8); opacity: 0.85; }
-        100% { transform: translate(-14px, -4px) scale(1.3); opacity: 0; }
-      }
-
-      .ttd-skid-sparks { opacity: 0; transition: opacity 0.12s ease; }
-      .ttd-car-bay.is-braking .ttd-skid-sparks { opacity: 1; }
-      .ttd-car-bay.is-braking .ttd-brake-light { filter: drop-shadow(0 0 8px #ef4444); }
-      .ttd-car-bay.is-braking .ttd-car-svg { animation: ttd-car-brake 220ms cubic-bezier(.36,.07,.19,.97); }
-      @keyframes ttd-car-brake {
-        0%, 100% { transform: translateX(0) rotate(0deg); }
-        25% { transform: translateX(-5px) rotate(-3deg); }
-        60% { transform: translateX(2px) rotate(1deg); }
-      }
-
-      /* Typing Tape Viewport right at the car's chomping bumper */
-      .ttd-tape-viewport {
-        position: absolute; left: 132px; right: 18px; top: 50%; transform: translateY(-50%);
-        overflow: hidden; z-index: 3; padding: 10px 0;
-        mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%);
-        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%);
-      }
-      .ttd-tape-track {
-        display: inline-flex; align-items: center; white-space: pre;
-        font: 700 clamp(20px, 2.2vw, 26px)/1.2 ${MONO}; letter-spacing: 0.3px;
-        will-change: transform;
-      }
-      .ttd-tape-track .current {
-        display: inline-block; min-width: 0.65ch; text-align: center;
-        padding: 4px 5px; margin-right: 2px; border-radius: 4px;
-        color: #ffffff; background: rgba(251, 146, 60, 0.24);
-        border: 1px solid #fb923c; border-bottom: 3px solid #38bdf8;
-        box-shadow: 0 0 16px rgba(56, 189, 248, 0.38);
-      }
-      @keyframes ttd-typo-shake {
-        0%, 100% { transform: translateX(0); }
-        25% { transform: translateX(-4px); }
-        50% { transform: translateX(4px); }
-        75% { transform: translateX(-2px); }
-      }
-      .ttd-tape-track .current.is-typo {
-        color: #fff; background: #b91c1c; border-color: #fca5a5; border-bottom-color: #ef4444;
-        box-shadow: 0 0 18px #ef4444;
-        animation: ttd-typo-shake 220ms cubic-bezier(.36,.07,.19,.97);
-      }
-      .ttd-tape-track .remaining { color: #cbd5e1; }
-
-      .ttd-stage-progress {
-        position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
-        background: rgba(15, 23, 42, 0.9); z-index: 5;
-      }
-      .ttd-stage-progress-fill {
-        display: block; height: 100%; width: 0%;
-        background: linear-gradient(90deg, var(--blue), var(--orange));
-        box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
-        transition: width 90ms linear;
-      }
-
-      /* Telemetry & Actions Footer */
-      .ttd-workspace-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 18px; }
-      .ttd-start-btn {
-        padding: 13px 24px; color: #061217;
-        background: #38bdf8;
-        border: 1px solid #7dd3fc; border-radius: 8px;
-        font: 800 12px ${ORBITRON}; letter-spacing: 0.9px; cursor: pointer;
-        box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
-        transition: filter .16s, transform .16s;
-      }
-      .ttd-start-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
-      .ttd-start-btn:disabled { cursor: default; }
-
-      .ttd-live-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; }
-      .ttd-live-cell {
-        position: relative; overflow: hidden;
-        padding: 14px 16px;
-        background: rgba(20, 34, 54, 0.72);
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px;
-        box-shadow: inset 0 1px rgba(220, 245, 255, 0.08);
-      }
-      .ttd-live-index {
-        position: absolute; right: 12px; top: 10px;
-        font: 700 11px ${MONO}; color: #91abb7;
-      }
-      .ttd-live-label { display: block; color: #b4c8d0; font: 700 11px ${FONT_STAT}; font-variant-numeric: tabular-nums; letter-spacing: 1.2px; }
-      .ttd-live-value { display: block; margin-top: 4px; color: var(--cell-accent, #38bdf8); font: 700 30px/1.05 ${FONT_STAT}; font-variant-numeric: tabular-nums; }
-
-      /* Timing Board & Personal Records */
-      .ttd-history { margin-top: 28px; }
-      .ttd-history-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; padding-bottom: 12px; }
-      .ttd-history-title { margin: 0; color: #eaf5fa; font: italic 700 clamp(18px, 2.7vh, 28px)/1 ${ORBITRON}; letter-spacing: -.015em; text-shadow: none; }
-      .ttd-history-sub { color: #aac0ca; font: 500 12px ${MONO}; }
-      .ttd-history-grid { display: grid; grid-template-columns: minmax(0, 1fr) 295px; gap: 16px; margin-top: 8px; }
-      .ttd-history-panel {
-        padding: 18px 20px;
-        background: rgba(20, 34, 54, 0.72);
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px;
-        box-shadow: inset 0 1px rgba(220, 245, 255, 0.08);
-      }
-      .ttd-history-row { display: grid; grid-template-columns: 86px 1fr 84px 62px; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.14); font: 11px ${MONO}; }
-      .ttd-history-row:last-child { border-bottom: 0; }
-      .ttd-history-date { color: #91abb7; }
-      .ttd-history-bar { height: 7px; background: rgba(15, 26, 44, 0.85); border-radius: 999px; overflow: hidden; }
-      .ttd-history-bar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #f59e0b); }
-      .ttd-history-wpm { color: #ffc27c; text-align: right; }
-      .ttd-history-accuracy { color: #65dce6; text-align: right; }
-      .ttd-history-wpm, .ttd-history-accuracy { font: 700 16px ${FONT_STAT}; font-variant-numeric: tabular-nums; }
-      .ttd-history-empty { color: #b4c8d0; font: 14px/1.7 ${MONO}; }
-      .ttd-session-result {
-        display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
-        margin-top: 16px; padding: 14px 16px;
-        background: rgba(14, 24, 40, 0.85);
-        border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px;
-      }
-      .ttd-session-result[hidden] { display: none; }
-      .ttd-result-item span { display: block; color: #91abb7; font: 700 10px ${MONO}; letter-spacing: 1px; }
-      .ttd-result-item strong { display: block; margin-top: 4px; font: 700 22px ${FONT_STAT}; font-variant-numeric: tabular-nums; color: #eaf5fa; }
-
-      @media (max-width: 760px) {
-        .ttd-test-page-shell { padding: 16px 14px 40px; }
-        .ttd-test-hero { grid-template-columns: 1fr; padding-top: 20px; }
-        .ttd-test-badge-card { display: none; }
-        .ttd-session-rail { overflow-x: auto; }
-        .ttd-session-label { min-width: 80px; padding-left: 4px; }
-        .ttd-session-btn { min-width: 72px; }
-        .ttd-test-workspace { padding: 14px; }
-        .ttd-arcade-stage { height: 102px; }
-        .ttd-car-bay { left: 6px; width: 88px; height: 42px; }
-        .ttd-car-svg { width: 88px; height: 40px; }
-        .ttd-eaten-wake { width: 84px; }
-        .ttd-tape-viewport { left: 96px; right: 10px; }
-        .ttd-tape-track { font-size: 18px; }
-        .ttd-workspace-foot { align-items: stretch; flex-direction: column; }
-        .ttd-live-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
-        .ttd-live-value { font-size: 21px; }
-        .ttd-history-grid { grid-template-columns: 1fr; }
-        .ttd-history-row { grid-template-columns: 70px 1fr 64px 50px; gap: 7px; }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        #typing-test-page *, #typing-test-page *::before, #typing-test-page *::after {
-          animation-duration: 0.001ms !important;
-          animation-iteration-count: 1 !important;
-          transition-duration: 0.001ms !important;
-        }
-      }
-    `;
-    document.head.appendChild(style);
+    const best = licenceBest(bests);
+    const current = licenceFor(best);
+    ladderItems.forEach(({ item, bar }, index) => {
+      item.className = index === current.index ? 'is-current' : index < current.index ? 'is-earned' : 'is-locked';
+      if (index === current.index) item.setAttribute('aria-current', 'true');
+      else item.removeAttribute('aria-current');
+      // The current licence fills up as you close in on the next one.
+      const part = current.next ? (best - current.wpm) / (current.next.wpm - current.wpm) : 1;
+      bar.style.width = `${index < current.index ? 100 : index === current.index ? part * 100 : 0}%`;
+    });
+    ladderNote.textContent = (best
+      ? `Best so far: ${Math.round(best)} WPM. ${current.next ? `${Math.max(1, Math.ceil(current.next.wpm - best))} more for ${current.next.name}.` : 'Top licence earned.'} `
+      : '') + `Earned on tests of ${LICENCE_MIN_SECONDS} seconds or longer.`;
   }
 
-  let selectedDuration = 60;
-  let running = false;
-  let typoTimer = null;
-  let chompTimer = null;
-  let brakeTimer = null;
-  let lastSentence = '';
-  let lastCharIndex = 0;
-
-  const durationButtons = [];
-  const typed = el('span', { className: 'typed' });
-  const current = el('span', { className: 'current', textContent: ' ' });
-  const remaining = el('span', { className: 'remaining', textContent: 'PRESS START SESSION TO HIT THE ROAD...' });
-  const tapeTrack = el('div', { className: 'ttd-tape-track' }, [current, remaining]);
-  const progressFill = el('span', { className: 'ttd-stage-progress-fill' });
-  const carBay = el('div', { className: 'ttd-car-bay' }, [buildCarMascotSvg()]);
-  carBay.dataset.turbo = '0';
-
-  const arcadeStage = el('div', { className: 'ttd-arcade-stage' }, [
-    el('div', { className: 'ttd-road-surface' }, [
-      el('div', { className: 'ttd-road-curb ttd-road-curb--top' }),
-      el('div', { className: 'ttd-road-dashes' }),
-      el('div', { className: 'ttd-road-curb ttd-road-curb--bottom' }),
+  // ---- Live run ----------------------------------------------------------
+  const timeEl = el('strong', { className: 'tt-time' });
+  const timeBar = el('i');
+  const wpmEl = el('strong', {}, ['0']);
+  const licenceEl = el('span', { className: 'tt-hud-sub' });
+  const accuracyEl = el('strong', {}, ['100%']);
+  const streakEl = el('span', { className: 'tt-hud-sub tt-streak' });
+  const gapEl = el('span', { className: 'tt-gap' });
+  const caret = el('i', { className: 'tt-caret', 'aria-hidden': 'true' });
+  const wordsEl = el('div', { className: 'tt-words' }, [caret]);
+  const panel = el('div', { className: 'tt-panel' }, [el('div', { className: 'tt-window' }, [wordsEl])]);
+  const promptEl = el('p', { className: 'tt-prompt' }, ['Start typing when you are ready']);
+  const capsEl = el('span', { className: 'tt-caps', hidden: true }, ['Caps Lock is on']);
+  const liveView = el('div', { className: 'tt-live', hidden: true }, [
+    el('div', { className: 'tt-timebar' }, [timeBar]),
+    el('div', { className: 'tt-hud' }, [
+      el('div', { className: 'tt-dial' }, [el('span', {}, ['WPM']), wpmEl, licenceEl]),
+      el('div', { className: 'tt-clock' }, [timeEl, gapEl]),
+      el('div', { className: 'tt-dial' }, [el('span', {}, ['Accuracy']), accuracyEl, streakEl]),
     ]),
-    el('div', { className: 'ttd-eaten-wake' }, [typed]),
-    carBay,
-    el('div', { className: 'ttd-tape-viewport' }, [tapeTrack]),
-    el('div', { className: 'ttd-stage-progress' }, [progressFill]),
+    el('div', { className: 'tt-dock' }, [
+      promptEl,
+      panel,
+      el('div', { className: 'tt-keys' }, [
+        el('button', { onclick: () => onRestart() }, [el('kbd', {}, ['Tab']), 'Restart']),
+        el('button', { onclick: () => onExit() }, [el('kbd', {}, ['Esc']), 'Leave']),
+        capsEl,
+      ]),
+    ]),
   ]);
 
-  const typoBadge = el('span', { className: 'ttd-typo-badge', hidden: true });
-  const wpmValue = el('span', { className: 'ttd-live-value', textContent: '0' });
-  const accuracyValue = el('span', { className: 'ttd-live-value', textContent: '100%' });
-  const timeValue = el('span', { className: 'ttd-live-value', textContent: timeLabel(selectedDuration) });
-  const startButton = el('button', { className: 'ttd-start-btn', textContent: 'START SESSION' });
-  const historyList = el('div');
-  const statBest = el('strong', { textContent: '—' });
-  const statAverage = el('strong', { textContent: '—' });
-  const statAccuracy = el('strong', { textContent: '—' });
-  const statCount = el('strong', { textContent: '0' });
-  const restartButton = el('button', { className: 'ttd-test-restart', textContent: 'RESTART SESSION', onclick: () => onRestart && onRestart() });
+  let wordNodes = [];
+  let activeIndex = 0;
+  let lastNumbersAt = 0;
 
-  const page = el('div', { id: 'typing-test-page' });
-  const shell = el('div', { className: 'ttd-test-page-shell' });
-  const selectDuration = (seconds) => {
-    selectedDuration = seconds;
-    durationButtons.forEach(({ seconds: value, button }) => {
-      button.dataset.selected = String(value === selectedDuration);
+  function appendWords(session) {
+    for (let i = wordNodes.length; i < session.words.length; i++) {
+      const node = el('span', { className: 'tt-word' });
+      wordNodes.push(node);
+      renderWord(session, i);
+      wordsEl.append(node);
+    }
+  }
+
+  function renderWord(session, i) {
+    const target = session.words[i];
+    const input = session.inputs[i] ?? '';
+    const node = wordNodes[i];
+    node.classList.toggle('is-wrong', i < session.index && input !== target);
+    node.replaceChildren(...Array.from({ length: Math.max(target.length, input.length) }, (_, c) => {
+      const state = c >= target.length ? 'is-extra' : c >= input.length ? '' : input[c] === target[c] ? 'is-ok' : 'is-bad';
+      return el('span', { className: state }, [c < target.length ? target[c] : input[c]]);
+    }));
+  }
+
+  function placeCaret(session) {
+    const word = wordNodes[session.index];
+    const typed = session.inputs[session.index].length;
+    const last = word.children[Math.min(typed, word.children.length) - 1];
+    const x = word.offsetLeft + (last ? last.offsetLeft + last.offsetWidth : 0);
+    caret.style.transform = `translate(${x}px, ${word.offsetTop}px)`;
+    // Keep the active line second, so the next words are always visible.
+    const line = word.offsetHeight;
+    wordsEl.style.transform = `translateY(${-Math.max(0, word.offsetTop - line)}px)`;
+  }
+
+  function refresh(session) {
+    appendWords(session);
+    const from = Math.min(activeIndex, session.index);
+    for (let i = from; i <= Math.max(activeIndex, session.index); i++) renderWord(session, i);
+    activeIndex = session.index;
+    promptEl.classList.toggle('is-gone', session.started);
+    placeCaret(session);
+    setText(streakEl, session.streak >= 3 ? `${session.streak} clean words` : 'Clean streak');
+    streakEl.dataset.tier = session.streak >= 20 ? '3' : session.streak >= 10 ? '2' : session.streak >= 5 ? '1' : '0';
+  }
+
+  let liveSession = null;
+  new ResizeObserver(() => { if (phase === 'live' && liveSession) placeCaret(liveSession); }).observe(panel);
+  // Letter widths change when the web font arrives.
+  document.fonts?.ready.then(() => { if (phase === 'live' && liveSession) placeCaret(liveSession); });
+
+  // ---- Results -----------------------------------------------------------
+  const resultsView = el('div', { className: 'tt-results', hidden: true });
+
+  function buildChart(result, pace) {
+    const W = 640, H = 210, L = 38, R = 12, T = 12, B = 26;
+    // The first seconds of a running average swing wildly, so they are left out.
+    const skip = Math.min(2, result.timeline.length - 2);
+    const points = result.timeline.map((p, i) => ({ ...p, second: i + 1 })).slice(skip);
+    // Long tests are averaged into at most 60 points to keep the raw line readable.
+    const size = Math.ceil(points.length / 60);
+    const data = [];
+    for (let i = 0; i < points.length; i += size) {
+      const part = points.slice(i, i + size);
+      data.push({
+        second: part.at(-1).second,
+        net: part.at(-1).net,
+        raw: part.reduce((sum, p) => sum + p.raw, 0) / part.length,
+        errors: part.reduce((sum, p) => sum + p.errors, 0),
+      });
+    }
+    const top = Math.max(20, Math.ceil(Math.max(pace.wpm, ...data.flatMap(p => [p.net, p.raw])) / 20) * 20);
+    const first = data[0].second;
+    const x = s => L + ((s - first) / Math.max(1, result.durationSec - first)) * (W - L - R);
+    const y = v => T + (1 - v / top) * (H - T - B);
+    const path = key => data.map((p, i) => `${i ? 'L' : 'M'}${x(p.second).toFixed(1)} ${y(p[key]).toFixed(1)}`).join('');
+    const label = (tx, ty, text, anchor) => svg('text', { x: tx, y: ty, 'text-anchor': anchor }, [text]);
+
+    const cross = svg('line', { y1: T, y2: H - B, class: 'tt-cross', visibility: 'hidden' });
+    const dot = svg('circle', { r: 4.5, class: 'tt-dot', visibility: 'hidden' });
+    const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Speed through the test, finishing at ${Math.round(result.avgWpm)} WPM` }, [
+      ...[0, top / 2, top].flatMap(v => [
+        svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'tt-grid' }),
+        label(L - 8, y(v) + 4, String(Math.round(v)), 'end'),
+      ]),
+      label(L, H - 6, `${first}s`, 'start'),
+      label(W - R, H - 6, `${result.durationSec}s`, 'end'),
+      svg('line', { x1: L, x2: W - R, y1: y(pace.wpm), y2: y(pace.wpm), class: 'tt-pace' }),
+      svg('path', { d: path('raw'), class: 'tt-raw' }),
+      svg('path', { d: path('net'), class: 'tt-net' }),
+      ...data.filter(p => p.errors).map(p => svg('path', {
+        d: `M${x(p.second) - 3} ${H - B - 9}l6 6m0 -6l-6 6`, class: 'tt-miss',
+      })),
+      cross, dot,
+    ]);
+    const tip = el('div', { className: 'tt-tip', hidden: true });
+    const wrap = el('div', { className: 'tt-chart' }, [chart, tip]);
+    wrap.addEventListener('pointermove', event => {
+      const box = chart.getBoundingClientRect();
+      const px = ((event.clientX - box.left) / box.width) * W;
+      const p = data.reduce((a, b) => (Math.abs(x(b.second) - px) < Math.abs(x(a.second) - px) ? b : a));
+      for (const [key, value] of [['x1', x(p.second)], ['x2', x(p.second)], ['visibility', 'visible']]) cross.setAttribute(key, value);
+      for (const [key, value] of [['cx', x(p.second)], ['cy', y(p.net)], ['visibility', 'visible']]) dot.setAttribute(key, value);
+      tip.textContent = `${p.second}s: ${Math.round(p.net)} WPM, raw ${Math.round(p.raw)}${p.errors ? `, ${p.errors} missed` : ''}`;
+      tip.hidden = false;
+      tip.style.left = `${Math.min(78, Math.max(22, (x(p.second) / W) * 100))}%`;
     });
-    timeValue.textContent = timeLabel(seconds);
-  };
-
-  TYPING_TEST_DURATIONS.forEach(seconds => {
-    const button = el('button', {
-      className: 'ttd-session-btn',
-      textContent: durationLabel(seconds),
-      onclick: () => !running && selectDuration(seconds),
+    wrap.addEventListener('pointerleave', () => {
+      tip.hidden = true;
+      cross.setAttribute('visibility', 'hidden');
+      dot.setAttribute('visibility', 'hidden');
     });
-    durationButtons.push({ seconds, button });
-  });
-  selectDuration(selectedDuration);
+    const key = (className, text) => el('span', { className }, [text]);
+    return el('figure', { className: 'tt-figure' }, [
+      el('figcaption', {}, [
+        key('k-net', 'WPM so far'), key('k-raw', 'Raw speed'),
+        key('k-pace', `Ghost (${Math.round(pace.wpm)})`),
+        result.wrongKeys ? key('k-miss', 'Missed key') : null,
+      ]),
+      wrap,
+    ]);
+  }
 
-  const resLen = el('strong', { textContent: '01:00' });
-  const resAvg = el('strong', { textContent: '0.0', style: { color: '#38bdf8' } });
-  const resPeak = el('strong', { textContent: '0.0', style: { color: '#34d399' } });
-  const resAcc = el('strong', { textContent: '100.0%' });
-  const resWords = el('strong', { textContent: '0', style: { color: '#fb923c' } });
-  const sessionResultBox = el('div', { className: 'ttd-session-result', hidden: true }, [
-    el('div', { className: 'ttd-result-item' }, [el('span', { textContent: 'TEST LENGTH' }), resLen]),
-    el('div', { className: 'ttd-result-item' }, [el('span', { textContent: 'AVG WPM' }), resAvg]),
-    el('div', { className: 'ttd-result-item' }, [el('span', { textContent: 'PEAK WPM' }), resPeak]),
-    el('div', { className: 'ttd-result-item' }, [el('span', { textContent: 'ACCURACY' }), resAcc]),
-    el('div', { className: 'ttd-result-item' }, [el('span', { textContent: 'WORDS TYPED' }), resWords]),
-  ]);
+  function countUp(node, value) {
+    if (reducedMotion()) { node.textContent = String(value); return; }
+    const start = performance.now();
+    const step = now => {
+      const t = Math.min(1, Math.max(0, (now - start) / 900));
+      node.textContent = String(Math.round(value * (1 - (1 - t) ** 3)));
+      if (t < 1 && node.isConnected) requestAnimationFrame(step);
+    };
+    step(start);
+  }
 
-  const workspace = el('section', { className: 'ttd-test-workspace' }, [
-    el('div', { className: 'ttd-workspace-head' }, [
-      el('span', { textContent: 'ARCADE ROAD STAGE · LIVE SPLIT' }),
-      typoBadge,
-      el('span', { className: 'ttd-test-lights' }, [el('i'), el('i'), el('i')]),
-    ]),
-    arcadeStage,
-    sessionResultBox,
-    el('div', { className: 'ttd-workspace-foot' }, [
-      el('div', { className: 'ttd-live-grid' }, [
-        el('div', { className: 'ttd-live-cell', style: { '--cell-accent': '#38bdf8' } }, [
-          el('span', { className: 'ttd-live-index', textContent: '01' }),
-          el('span', { className: 'ttd-live-label', textContent: 'WPM' }),
-          wpmValue,
-        ]),
-        el('div', { className: 'ttd-live-cell', style: { '--cell-accent': '#34d399' } }, [
-          el('span', { className: 'ttd-live-index', textContent: '02' }),
-          el('span', { className: 'ttd-live-label', textContent: 'ACCURACY' }),
-          accuracyValue,
-        ]),
-        el('div', { className: 'ttd-live-cell', style: { '--cell-accent': '#f59e0b' } }, [
-          el('span', { className: 'ttd-live-index', textContent: '03' }),
-          el('span', { className: 'ttd-live-label', textContent: 'TIME LEFT' }),
-          timeValue,
+  function renderResults(result, { pace, previousBest, saved, newLicence }) {
+    const wpm = Math.round(result.avgWpm);
+    const earns = result.durationSec >= LICENCE_MIN_SECONDS;
+    const licence = licenceFor(result.avgWpm);
+    const gap = wpm - Math.round(previousBest);
+    const verdict = !saved ? 'Not saved: too few correct keys to score'
+      : !previousBest ? 'First time on the board'
+      : gap > 0 ? `New best, up ${gap} WPM`
+      : gap === 0 ? 'Level with your best'
+      : `${-gap} WPM off your best`;
+    const wpmNode = el('strong');
+    const stat = (label, value, hint) => el('div', { className: 'tt-stat', title: hint }, [el('span', {}, [label]), el('strong', {}, [value])]);
+    const hero = el('div', { className: 'tt-score' }, [
+      earns ? licenceBadge(licence, 'is-large') : null,
+      el('div', { className: 'tt-score-wpm' }, [wpmNode, el('span', {}, ['WPM'])]),
+      el('p', { className: `tt-verdict${saved && (gap > 0 || !previousBest) ? ' is-best' : ''}` }, [verdict]),
+      el('p', { className: 'tt-muted' }, [
+        newLicence ? `${licence.name} licence earned!`
+          : earns ? `${licence.name} pace${licence.next ? `. ${Math.max(1, Math.ceil(licence.next.wpm - result.avgWpm))} more for ${licence.next.name}.` : ''}`
+          : `Licences need a test of ${LICENCE_MIN_SECONDS} seconds or longer.`,
+      ]),
+    ]);
+    hero.classList.toggle('has-licence', Boolean(newLicence));
+    hero.style.setProperty('--licence', licence.color);
+
+    resultsView.replaceChildren(el('div', { className: 'tt-card tt-report' }, [
+      el('h2', {}, [`${durationLabel(result.durationSec)}, ${TEST_LEVELS.find(level => level.id === result.level).name}`]),
+      el('div', { className: 'tt-report-grid' }, [
+        hero,
+        el('div', { className: 'tt-report-side' }, [
+          el('div', { className: 'tt-stats' }, [
+            stat('Accuracy', `${result.accuracy.toFixed(1)}%`, 'Correct key presses out of all key presses, including typos you fixed'),
+            stat('Raw', String(Math.round(result.rawWpm)), 'Speed counting every key, right or wrong'),
+            stat('Consistency', `${Math.round(result.consistency)}%`, 'How steady your speed was from second to second'),
+            stat('Words', String(result.wordsTyped), 'Words typed correctly'),
+            stat('Best streak', String(result.bestStreak), 'Words in a row without a single wrong key'),
+          ]),
+          buildChart(result, pace),
         ]),
       ]),
-      el('div', { style: { display: 'flex', alignItems: 'center', gap: '12px' } }, [restartButton, startButton]),
-    ]),
-  ]);
+      result.missedKeys.length ? el('div', { className: 'tt-missed' }, [
+        el('span', {}, ['Keys to practise']),
+        ...result.missedKeys.map(({ key, misses }) => el('span', { className: 'tt-keycap' }, [
+          el('kbd', {}, [key === ' ' ? 'Space' : key]), `×${misses}`,
+        ])),
+      ]) : null,
+      el('div', { className: 'tt-actions' }, [
+        el('button', { className: 'tt-primary', onclick: () => onRestart() }, ['Go again', el('kbd', {}, ['Enter'])]),
+        el('button', { className: 'tt-secondary', onclick: () => onExit() }, ['Change test', el('kbd', {}, ['Esc'])]),
+      ]),
+    ]));
+    countUp(wpmNode, wpm);
+    // Lands with the badge, once the finish fanfare has made its point.
+    if (newLicence) setTimeout(() => onSound('licence'), 600);
+  }
 
-  const historyPanel = el('div', { className: 'ttd-history-panel' }, [historyList]);
-  const summaryPanel = el('div', { className: 'ttd-history-panel' }, [
-    el('div', { className: 'ttd-live-label', textContent: 'PERSONAL BEST WPM' }),
-    el('div', { style: { font: `700 34px ${FONT_STAT}`, fontVariantNumeric: 'tabular-nums', color: '#65dce6', margin: '5px 0 18px' } }, [statBest]),
-    el('div', { className: 'ttd-live-label', textContent: 'AVERAGE WPM' }),
-    el('div', { style: { font: `700 26px ${FONT_STAT}`, fontVariantNumeric: 'tabular-nums', color: '#ffc27c', margin: '5px 0 18px' } }, [statAverage]),
-    el('div', { className: 'ttd-live-label', textContent: 'BEST ACCURACY' }),
-    el('div', { style: { font: `700 26px ${FONT_STAT}`, fontVariantNumeric: 'tabular-nums', color: '#34d399', margin: '5px 0 18px' } }, [statAccuracy]),
-    el('div', { className: 'ttd-live-label', textContent: 'TESTS COMPLETED' }),
-    el('div', { style: { font: `700 26px ${FONT_STAT}`, fontVariantNumeric: 'tabular-nums', color: '#f59e0b' } }, [statCount]),
-  ]);
+  // ---- Page --------------------------------------------------------------
+  const page = el('div', { id: 'typing-test-page' }, [setupView, liveView, resultsView]);
+  page.style.display = 'none';
 
-  shell.appendChild(el('header', { className: 'ttd-test-hero' }, [
-    el('div', {}, [
-      el('div', { className: 'ttd-test-kicker', textContent: 'DRIVER DEVELOPMENT' }),
-      el('h1', { className: 'ttd-test-title', textContent: 'TYPING TEST' }),
-      el('p', { className: 'ttd-test-subtitle', textContent: 'Feed the TypeBlitz GT as words glide down the strip. Keep your rhythm clean, build turbo flame, and put a lap on the board.' }),
-    ]),
-    el('div', { className: 'ttd-test-badge-card' }, [
-      el('div', { className: 'ttd-test-number', textContent: 'TT' }),
-      el('div', { className: 'ttd-test-number-label', textContent: 'TIME TRIAL' }),
-    ]),
-  ]));
-  shell.appendChild(el('div', { className: 'ttd-session-rail' }, [
-    el('span', { className: 'ttd-session-label', textContent: 'SESSION LENGTH' }),
-    ...durationButtons.map(({ button }) => button),
-  ]));
-  shell.appendChild(workspace);
-  shell.appendChild(el('section', { className: 'ttd-history' }, [
-    el('div', { className: 'ttd-history-head' }, [
-      el('h2', { className: 'ttd-history-title', textContent: 'TIMING BOARD' }),
-      el('span', { className: 'ttd-history-sub', textContent: 'PERSONAL PERFORMANCE HISTORY' }),
-    ]),
-    el('div', { className: 'ttd-history-grid' }, [historyPanel, summaryPanel]),
-  ]));
-  page.appendChild(shell);
-
-  startButton.addEventListener('click', () => onStart && onStart(selectedDuration));
-
-  const prefersReducedMotion = () =>
-    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-  const triggerChomp = () => {
-    if (prefersReducedMotion()) return;
-    clearTimeout(chompTimer);
-    carBay.classList.remove('is-chomping');
-    void carBay.offsetWidth;
-    carBay.classList.add('is-chomping');
-    chompTimer = setTimeout(() => carBay.classList.remove('is-chomping'), 150);
-
-    tapeTrack.style.transition = 'none';
-    tapeTrack.style.transform = 'translateX(1ch)';
-    requestAnimationFrame(() => {
-      tapeTrack.style.transition = 'transform 90ms cubic-bezier(0.22, 1, 0.36, 1)';
-      tapeTrack.style.transform = 'translateX(0)';
-    });
-  };
-
-  const clearTypoState = () => {
-    clearTimeout(typoTimer);
-    clearTimeout(brakeTimer);
-    current.classList.remove('is-typo');
-    arcadeStage.classList.remove('is-typo-flash');
-    carBay.classList.remove('is-braking');
-    typoBadge.hidden = true;
-  };
+  function setPhase(next) {
+    phase = next;
+    page.dataset.phase = next;
+    setupView.hidden = next !== 'setup';
+    liveView.hidden = next !== 'live';
+    resultsView.hidden = next !== 'results';
+    // The 3D world shows through during a run and behind its results.
+    page.closest('#menu-overlay')?.classList.toggle('is-test-live', next !== 'setup');
+  }
 
   return {
     el: page,
-    show() { page.style.display = 'block'; },
-    hide() { page.style.display = 'none'; },
-    setRunning(value) {
-      running = Boolean(value);
-      arcadeStage.classList.toggle('is-running', running);
-      if (!running) carBay.dataset.turbo = '0';
-      startButton.textContent = running ? 'SESSION LIVE' : 'START SESSION';
-      startButton.disabled = running;
-      startButton.style.opacity = running ? '0.55' : '1';
-      restartButton.disabled = !running;
-      restartButton.style.opacity = running ? '1' : '0.45';
+    show() {
+      page.style.display = 'block';
+      setPhase('setup');
+      noticeEl.hidden = true;
+      const { carId, paintHex } = getCar();
+      const car = CAR_SUMMARY_LIST.find(item => item.id === carId) || CAR_SUMMARY_LIST[0];
+      const paint = PAINT_PALETTE.find(item => item.hex === paintHex)?.name || 'Cobalt';
+      carImage.hidden = false;
+      carImage.alt = `${car.name} in ${paint}`;
+      const scene = sceneUrl(car.id, paint.toLowerCase());
+      if (carImage.getAttribute('src') !== scene) carImage.src = scene;
+      carNameEl.textContent = car.name;
+      carPaintEl.textContent = paint;
+      renderSetup();
+      startButton.focus({ preventScroll: true });
     },
-    restart() { onRestart && onRestart(); },
-    showTypo(_expected, typedKey) {
-      clearTimeout(typoTimer);
-      clearTimeout(brakeTimer);
-      current.classList.remove('is-typo');
-      carBay.classList.remove('is-braking');
-      void current.offsetWidth;
-      current.classList.add('is-typo');
-      arcadeStage.classList.add('is-typo-flash');
-      carBay.classList.add('is-braking');
-      const label = typedKey === ' ' ? 'SPACE' : typedKey === '\t' ? 'TAB' : (typedKey === '\n' || typedKey === '\r') ? 'ENTER' : (typedKey ? String(typedKey) : '');
-      typoBadge.textContent = label ? `✗ ${label}` : '✗';
-      typoBadge.hidden = false;
-      brakeTimer = setTimeout(() => {
-        carBay.classList.remove('is-braking');
-        arcadeStage.classList.remove('is-typo-flash');
-      }, 280);
-      typoTimer = setTimeout(() => {
-        current.classList.remove('is-typo');
-        typoBadge.hidden = true;
-      }, 900);
+    hide() {
+      page.style.display = 'none';
+      liveSession = null;
+      setPhase('setup');
     },
-    clearTypo() {
-      clearTypoState();
+    showNotice(text) {
+      noticeEl.textContent = text;
+      noticeEl.hidden = false;
     },
-    updateSentence(sentence = '', charIndex = 0) {
-      clearTypoState();
-      const advanced = sentence === lastSentence && charIndex > lastCharIndex;
-      lastSentence = sentence;
-      lastCharIndex = charIndex;
-
-      typed.textContent = sentence.slice(0, charIndex);
-      current.textContent = sentence[charIndex] || ' ';
-      remaining.textContent = sentence.slice(charIndex + 1);
-
-      const pct = sentence.length > 0 ? Math.min(100, (charIndex / sentence.length) * 100) : 0;
-      progressFill.style.width = `${pct}%`;
-      if (advanced) triggerChomp();
+    startRun(session) {
+      page.style.display = 'block';
+      document.activeElement?.blur?.();
+      liveSession = session;
+      wordNodes.forEach(node => node.remove());
+      wordNodes = [];
+      activeIndex = 0;
+      lastNumbersAt = 0;
+      setPhase('live');
+      panel.classList.remove('is-typo');
+      refresh(session);
     },
-    updateMetrics({ liveWpm = 0, accuracy = 100, timeRemainingSec = selectedDuration } = {}) {
-      const wpm = Math.max(0, Number(liveWpm) || 0);
-      wpmValue.textContent = `${Math.round(wpm)}`;
-      accuracyValue.textContent = `${Math.round(accuracy)}%`;
-      timeValue.textContent = timeLabel(timeRemainingSec);
-
-      const turboTier = wpm >= 90 ? '3' : wpm >= 60 ? '2' : wpm >= 25 ? '1' : '0';
-      carBay.dataset.turbo = running ? turboTier : '0';
-      const wheelDur = Math.max(0.14, 0.55 - Math.min(wpm, 120) * 0.0032);
-      const roadDur = Math.max(0.18, 0.68 - Math.min(wpm, 120) * 0.004);
-      arcadeStage.style.setProperty('--wheel-dur', `${wheelDur.toFixed(2)}s`);
-      arcadeStage.style.setProperty('--road-dur', `${roadDur.toFixed(2)}s`);
+    refresh,
+    showTypo() {
+      if (reducedMotion()) return;
+      panel.animate([
+        { transform: 'translateX(0)' }, { transform: 'translateX(-4px)' },
+        { transform: 'translateX(3px)' }, { transform: 'translateX(0)' },
+      ], { duration: 150 });
     },
-    showResults({ durationSec = selectedDuration, avgWpm = 0, peakWpm = 0, accuracy = 100, wordsTyped = 0 } = {}) {
-      resLen.textContent = timeLabel(durationSec);
-      resAvg.textContent = Number(avgWpm).toFixed(1);
-      resPeak.textContent = Number(peakWpm).toFixed(1);
-      resAcc.textContent = `${Number(accuracy).toFixed(1)}%`;
-      resWords.textContent = `${Math.max(0, Math.round(wordsTyped))}`;
-      sessionResultBox.hidden = false;
+    setCapsLock(on) { capsEl.hidden = !on; },
+    // Runs every frame. The WPM itself only changes four times a second, so it stays readable.
+    tick(session, pace, now) {
+      const elapsed = session.elapsedSec(now);
+      const left = Math.ceil(session.durationSec - elapsed);
+      setText(timeEl, clock(left));
+      timeEl.classList.toggle('is-low', session.started && left <= 5);
+      timeBar.style.transform = `scaleX(${1 - elapsed / session.durationSec})`;
+      if (lastNumbersAt && now - lastNumbersAt < 250) return;
+      lastNumbersAt = now;
+      // An average over the first moments means nothing yet.
+      const settled = elapsed >= 2;
+      const wpm = settled ? session.netWpm(now) : 0;
+      const licence = licenceFor(wpm);
+      setText(wpmEl, settled ? String(Math.round(wpm)) : '–');
+      setText(licenceEl, settled ? `${licence.name} pace` : 'Settling in');
+      licenceEl.style.setProperty('--licence', licence.color);
+      setText(accuracyEl, `${Math.round(session.accuracy())}%`);
+      const gap = Math.round(wpm) - Math.round(pace.wpm);
+      setText(gapEl, settled ? `${signed(gap)} WPM vs ${pace.label.toLowerCase()}` : `Ghost: ${pace.label}, ${Math.round(pace.wpm)} WPM`);
+      gapEl.dataset.side = !settled ? '' : gap >= 0 ? 'ahead' : 'behind';
     },
-    clearResults() {
-      sessionResultBox.hidden = true;
+    showResults(result, context) {
+      liveSession = null;
+      renderResults(result, context);
+      setPhase('results');
+      page.scrollTop = 0;
     },
-    updateRecords({ user = null, recentTypingTests = [], localTypingStats = {} } = {}) {
-      const stats = user?.stats || localTypingStats;
-      const tests = recentTypingTests || [];
-      const average = tests.length ? tests.reduce((sum, test) => sum + (Number(test.avgWpm) || 0), 0) / tests.length : 0;
-      statBest.textContent = stats.bestWpm ? `${Math.round(stats.bestWpm)}` : '—';
-      statAverage.textContent = average ? `${Math.round(average)}` : '—';
-      statAccuracy.textContent = stats.bestAccuracy ? `${Number(stats.bestAccuracy).toFixed(1)}%` : '—';
-      statCount.textContent = `${stats.typingTests || 0}`;
-      historyList.innerHTML = '';
-      if (!tests.length) {
-        historyList.appendChild(el('div', { className: 'ttd-history-empty', textContent: 'No completed sessions yet. Your verified laps will appear here.' }));
+    updateRecords({ recentTypingTests = [], typingTestBests = {} } = {}) {
+      bests = typingTestBests;
+      renderSetup();
+      if (!recentTypingTests.length) {
+        historyList.replaceChildren(el('li', { className: 'tt-empty' }, ['Finish a test and it will show up here.']));
         return;
       }
-      const maxWpm = Math.max(1, ...tests.map(test => Number(test.peakWpm || test.avgWpm) || 0));
-      tests.slice(0, 8).forEach(test => {
-        const wpm = Number(test.avgWpm || 0);
-        historyList.appendChild(el('div', { className: 'ttd-history-row' }, [
-          el('span', { className: 'ttd-history-date', textContent: test.completedAt ? new Date(test.completedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'SESSION' }),
-          el('span', { className: 'ttd-history-bar' }, [el('span', { style: { width: `${Math.max(3, (wpm / maxWpm) * 100)}%` } })]),
-          el('span', { className: 'ttd-history-wpm', textContent: `${Math.round(wpm)} WPM` }),
-          el('span', { className: 'ttd-history-accuracy', textContent: `${Math.round(Number(test.accuracy) || 0)}%` }),
-        ]));
-      });
+      const tests = recentTypingTests.slice(0, 7);
+      const top = Math.max(1, ...tests.map(test => Number(test.avgWpm) || 0));
+      historyList.replaceChildren(...tests.map(test => {
+        const wpm = Number(test.avgWpm) || 0;
+        const bar = el('i');
+        bar.style.width = `${Math.max(2, (wpm / top) * 100)}%`;
+        const isBest = Math.round(wpm) === Math.round(bests[bestKey(test.level || 'standard', test.durationSec)] || -1);
+        return el('li', {}, [
+          el('span', {}, [test.completedAt ? new Date(test.completedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '']),
+          el('span', {}, [durationLabel(test.durationSec)]),
+          el('span', { className: 'tt-bar' }, [bar]),
+          el('strong', {}, [`${Math.round(wpm)} WPM`]),
+          el('span', {}, [isBest ? 'Best' : `${Math.round(Number(test.accuracy) || 0)}%`]),
+        ]);
+      }));
     },
   };
 }

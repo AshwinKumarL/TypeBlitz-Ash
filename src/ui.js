@@ -63,9 +63,6 @@ export class UIController {
     this.cursorSpan = null;
     this.remainingSpan = null;
     this.typoIndicatorEl = null;
-    this.typingTestHintEl = null;
-    this.defaultTypingHint = null;
-    this._typingTestHUD = false;
 
     this.speedValueEl = null;
     this.speedometerEl = null;
@@ -105,6 +102,9 @@ export class UIController {
     this.onLogout = null;
     this.onOpenTypingTest = null;
     this.onLeaveTypingTest = null;
+    this.onExitTypingTest = null;
+    this.onShowTypingTest = null;
+    this.onTypingTestSound = null;
     this.onModeHover = null;
     this.onModeClick = null;
 
@@ -186,6 +186,10 @@ export class UIController {
     this.hudRoot.appendChild(topLeft);
 
     const typingRibbonWrapper = el('div', { id: 'typing-ribbon-wrapper' });
+    this.comboCountEl = el('strong', { textContent: '0' });
+    this.comboEl = el('div', { id: 'word-combo' }, this.comboCountEl, el('span', { textContent: 'COMBO' }));
+    this.comboEl.setAttribute('aria-hidden', 'true');
+    this.hudRoot.appendChild(this.comboEl);
 
     const topRight = el('div', {
       id: 'hud-top-right',
@@ -376,8 +380,6 @@ export class UIController {
         textShadow: '0 2px 4px rgba(0,0,0,0.8)',
       },
     });
-    this.typingTestHintEl = hintEl;
-    this.defaultTypingHint = hintEl.textContent;
 
     this.zoneBannerEl = el('div', {
       id: 'zone-banner',
@@ -489,7 +491,10 @@ export class UIController {
       onRoomMatch: () => openRoomMatchDialog((action, code) => this.onRoomMatch?.(action, code)),
       onPlaySolo: () => this.onPlay && this.onPlay(),
       onPlayEndless: () => this.onPlayEndless && this.onPlayEndless(),
-      onOpenTypingTest: () => this.showTypingTestPage(),
+      onOpenTypingTest: () => {
+        this.onTypingTestSound?.('open');
+        this.showTypingTestPage();
+      },
       onOpenAuth: () => this.onOpenAuth && this.onOpenAuth(),
       onOpenSettings: () => this.onOpenSettings?.(),
       onLogout: () => this.onLogout && this.onLogout(),
@@ -520,12 +525,11 @@ export class UIController {
     this.container.appendChild(this.menuOverlay);
 
     this.typingTestPage = buildTypingTestOverlay({
-      onStart: (durationSec) => {
-        this.setTypingTestPageRunning(true);
-        if (this.onPlayTypingTest) this.onPlayTypingTest(durationSec);
-      },
-      onRestart: () => this.onRestart && this.onRestart(),
-      onBack: () => this.onReturnHome && this.onReturnHome(),
+      getCar: () => ({ carId: this.selectedCarId, paintHex: this.selectedPaintHex }),
+      onStart: (setup) => this.onPlayTypingTest?.(setup),
+      onRestart: () => this.onRestart?.(),
+      onExit: () => this.onExitTypingTest?.(),
+      onSound: (name, step) => this.onTypingTestSound?.(name, step),
     });
     if (this.typingTestPage) {
       (this.menuOverlay || this.container).appendChild(this.typingTestPage.el);
@@ -571,6 +575,14 @@ export class UIController {
 
   hideGarage() {
     if (this.garageOverlay) this.garageOverlay.style.display = 'none';
+  }
+
+  isTypingTestOpen() {
+    return Boolean(this.typingTestPage && this.typingTestPage.el.style.display !== 'none');
+  }
+
+  isMenuOpen() {
+    return Boolean(this.menuOverlay && this.menuOverlay.style.display !== 'none');
   }
 
   isGarageOpen() {
@@ -724,7 +736,7 @@ export class UIController {
   showRaceIntro(mapId) {
     if (!this.raceIntroEl) return;
     this.hideRaceIntro();
-    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY', snowworld: 'SNOW WORLD', meridian: 'THE MERIDIAN RUN' };
+    const names = { alpine: 'ALPINE PASS', forest: 'REDWOOD FOREST', nightcity: 'NIGHT CITY', snowworld: 'SNOW WORLD', meridian: 'THE MERIDIAN RUN', castle: 'CASTLE RUN', ember: 'EMBER CIRCUIT', whiteout: 'SNOW WORLD' };
     this.raceIntroTitle.textContent = names[mapId] || 'RACE GRID';
     this.raceIntroEl.style.display = 'flex';
     this.raceIntroEl.style.opacity = '1';
@@ -850,7 +862,7 @@ export class UIController {
 
   updateProfileBadge(name, user = null) {
     if (this.profilePillEl) {
-      const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : ' (Guest)';
+      const statsHint = user && user.stats ? ` • ${user.stats.wins}W / ${user.stats.bestWpm} WPM` : (name === 'Guest' ? '' : ' (Guest)');
       this.profilePillEl.textContent = `${name}${statsHint}`;
     }
     if (this.signOutBtnEl) this.signOutBtnEl.style.display = user ? 'inline-flex' : 'none';
@@ -1136,28 +1148,37 @@ export class UIController {
     if (this.menuOverlay) this.menuOverlay.style.display = 'flex';
     this.homeView?.showTypingTestTab?.();
     this.typingTestPage.show();
-    this.typingTestPage.setRunning(false);
+    this.onShowTypingTest?.();
   }
 
   hideTypingTestPage() {
     if (!this.typingTestPage) return;
     this.typingTestPage.hide();
-    this.typingTestPage.setRunning(false);
   }
 
-  setTypingTestPageRunning(enabled) {
-    this.typingTestPage?.setRunning(enabled);
-  }
-
-  updateTypingTestPageRecords(data) {
-    this.typingTestPage?.updateRecords(data);
+  // Counts words typed without a mistake. Returns true when the combo has just grown.
+  setCombo(count) {
+    const before = this._combo || 0;
+    if (!this.comboEl || count === before) return false;
+    this._combo = count;
+    this.comboEl.dataset.tier = count >= 20 ? '3' : count >= 10 ? '2' : count >= 5 ? '1' : '0';
+    this.comboEl.classList.toggle('is-on', count > 0);
+    // A broken combo keeps its number while it drops away.
+    this.comboEl.classList.toggle('is-lost', count === 0 && before >= 3);
+    if (count > 0) this.comboCountEl.textContent = String(count);
+    const grew = count > before;
+    if (grew && this.comboCountEl.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this._comboPop?.cancel();
+      this._comboPop = this.comboCountEl.animate(
+        [{ transform: count % 5 ? 'scale(1.15)' : 'scale(1.3)' }, { transform: 'scale(1)' }],
+        { duration: count % 5 ? 190 : 300, easing: 'cubic-bezier(.2,.9,.3,1)' });
+    }
+    return grew;
   }
 
   showHUD() {
-    if (this._typingTestHUD) {
-      this.hideHUD();
-      return;
-    }
+    this._combo = 0;
+    this.comboEl?.classList.remove('is-on', 'is-lost');
     if (this.hudRoot) this.hudRoot.style.display = 'block';
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => this._centerTypingTrack(false));
@@ -1179,26 +1200,6 @@ export class UIController {
       this.positionBadgeEl.textContent = '♾️ SOLO';
       this.positionBadgeEl.style.color = EMERALD;
       this.positionBadgeEl.style.textShadow = `0 0 12px color-mix(in srgb, ${EMERALD} 55%, transparent)`;
-    }
-  }
-
-  setTypingTestHUD(enabled) {
-    this._typingTestHUD = Boolean(enabled);
-    if (this.elapsedTimeLabelEl) this.elapsedTimeLabelEl.textContent = enabled ? 'TIME LEFT' : 'ELAPSED TIME';
-    if (this.positionCardEl) this.positionCardEl.style.display = enabled ? 'none' : 'flex';
-    if (this.distanceRowEl) this.distanceRowEl.hidden = enabled;
-    this.hudRoot?.classList.toggle('is-typing-test', enabled);
-    if (this.speedometerEl) this.speedometerEl.hidden = enabled;
-    if (this.typingTestHintEl) this.typingTestHintEl.style.display = enabled ? 'none' : '';
-    if (this.typingTestHintEl) this.typingTestHintEl.textContent = this.defaultTypingHint;
-    if (this.leaveEndlessBtn) {
-      this.leaveEndlessBtn.style.display = enabled ? 'none' : (this._isEndlessHUD ? 'inline-flex' : 'none');
-      this.leaveEndlessBtn.textContent = 'LEAVE';
-    }
-    if (enabled) {
-      this.hideHUD();
-      this._lastSentenceText = '';
-      this._trackOffsetPx = 0;
     }
   }
 
@@ -1278,7 +1279,7 @@ export class UIController {
     const avgWpmVal = stats.avgWpm !== undefined ? stats.avgWpm.toFixed(1) : '0.0';
     const peakWpmVal = stats.peakWpm !== undefined ? stats.peakWpm.toFixed(1) : '0.0';
     const accuracyVal = stats.accuracy !== undefined ? `${stats.accuracy.toFixed(1)}%` : '100%';
-    const totalWordsVal = (stats.isEndless || stats.isTypingTest || stats.isTimedQuickMatch)
+    const totalWordsVal = (stats.isEndless || stats.isTypingTest || stats.isDistanceRace)
       ? `${stats.wordsTyped ?? 0}`
       : (stats.wordsTyped !== undefined ? `${stats.wordsTyped} / ${stats.totalWords || stats.wordsTyped}` : (stats.totalWords || '60'));
 
@@ -1291,12 +1292,12 @@ export class UIController {
         { label: 'WORDS TYPED', value: totalWordsVal, color: 'var(--ink)' },
       ]
       : [
-        { label: stats.isTimedQuickMatch ? 'MATCH TIME' : stats.isEndless ? 'RUN TIME' : 'FINISH TIME', value: finishTimeStr, color: CYAN },
+        { label: stats.isEndless ? 'RUN TIME' : stats.isDistanceRace && stats.distance < stats.raceDistance ? 'RACE TIME' : 'FINISH TIME', value: finishTimeStr, color: CYAN },
         { label: 'AVERAGE WPM', value: avgWpmVal, color: 'var(--ink)' },
         { label: 'PEAK WPM', value: peakWpmVal, color: EMERALD },
         { label: 'ACCURACY', value: accuracyVal, color: 'var(--ink)' },
         { label: 'TOTAL WORDS TYPED', value: `${totalWordsVal}`, color: 'var(--ink)' },
-        { label: stats.isEndless || stats.isTimedQuickMatch ? 'DISTANCE TRAVELED' : 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance ?? (stats.isEndless ? 0 : 1250))} M`, color: 'var(--ink)' },
+        { label: stats.isEndless ? 'DISTANCE TRAVELED' : 'RACE DISTANCE', value: stats.distance >= 1000 ? `${(stats.distance / 1000).toFixed(2)} KM` : `${Math.round(stats.distance ?? (stats.isEndless ? 0 : 1250))} M`, color: 'var(--ink)' },
       ];
 
     statItems.forEach(item => {
@@ -1355,7 +1356,7 @@ export class UIController {
           },
         });
         const left = el('span', { textContent: `#${s.rank}  ${s.name} (${s.carName || 'Racer'})`, style: { fontWeight: '700', color: 'var(--ink)' } });
-        const right = el('span', { textContent: stats.isTimedQuickMatch ? `${Math.round(s.z || 0)} m • ${s.wpm} WPM` : `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : 'Racing'}`, style: { color: CYAN } });
+        const right = el('span', { textContent: `${s.wpm} WPM • ${s.finishTime ? `${s.finishTime}s` : `${Math.max(1, Math.round(stats.raceDistance - (s.z || 0)))} m to go`}`, style: { color: CYAN } });
         row.appendChild(left);
         row.appendChild(right);
         podiumBox.appendChild(row);
@@ -1441,7 +1442,6 @@ export class UIController {
     }
 
     this.cursorSpan.classList.remove('race-cursor-error');
-    this.typingTestPage?.clearTypo?.();
     const typedPart = sentence.slice(0, charIndex);
     const cursorChar = charIndex < sentence.length ? sentence[charIndex] : '';
     const remainingPart = charIndex < sentence.length ? sentence.slice(charIndex + 1) : '';
@@ -1455,7 +1455,6 @@ export class UIController {
     }
 
     this.remainingSpan.textContent = remainingPart;
-    this.typingTestPage?.updateSentence(sentence, charIndex);
 
     // Keep the active character smoothly centered inside the typing tape
     this._centerTypingTrack(!isNewSentence);
@@ -1489,7 +1488,6 @@ export class UIController {
     if (!this.typingContainerEl) return;
     clearTimeout(this._typoTimeout);
     this.cursorSpan?.classList.add('race-cursor-error');
-    this.typingTestPage?.showTypo?.();
     this.typingContainerEl.classList.add('race-typing-error');
     // Animate the viewport independently of the scrolling track's transform.
     this._typoShake?.cancel();
@@ -1520,17 +1518,12 @@ export class UIController {
     totalWords = 60,
     position = 1,
     distanceM = 0,
-    timeRemainingSec = undefined,
     isEndless = false,
-    isTimedQuickMatch = false,
-    isTypingTest = false,
-    typingTestLap = 1,
+    isDistanceRace = false,
+    raceDistance = 2000,
   } = {}) {
     if (this.wpmValueEl) {
       this.wpmValueEl.textContent = Math.round(liveWpm);
-    }
-    if (isTypingTest) {
-      this.typingTestPage?.updateMetrics({ liveWpm, accuracy, timeRemainingSec });
     }
     const accClamped = Math.max(0, Math.min(100, accuracy));
     if (this.accuracyValueEl) {
@@ -1548,14 +1541,13 @@ export class UIController {
 
     // 1. Timer
     if (this.elapsedTimeValueEl) {
-      this.elapsedTimeValueEl.textContent = formatTime(isTypingTest ? (timeRemainingSec ?? 0) : elapsedTimeSec);
-      if (isTypingTest && timeRemainingSec <= 10) this.elapsedTimeValueEl.style.color = 'var(--orange)';
-      else this.elapsedTimeValueEl.style.color = CYAN;
+      this.elapsedTimeValueEl.textContent = formatTime(elapsedTimeSec);
+      this.elapsedTimeValueEl.style.color = CYAN;
     }
 
     // 2. Words Counter
     if (this.wordsCounterValueEl) {
-      this.wordsCounterValueEl.textContent = (isEndless || isTypingTest || isTimedQuickMatch)
+      this.wordsCounterValueEl.textContent = (isEndless || isDistanceRace)
         ? `${wordsTyped} WORDS`
         : `${wordsTyped} / ${totalWords}`;
     }
@@ -1589,11 +1581,11 @@ export class UIController {
     }
 
 
-    if (this.distanceValueEl && !isTypingTest) {
+    if (this.distanceValueEl) {
       const meters = Math.max(0, distanceM);
-      this.distanceValueEl.textContent = meters >= 1000
-        ? `${(meters / 1000).toFixed(2)} km`
-        : `${Math.floor(meters)} m`;
+      this.distanceValueEl.textContent = isDistanceRace
+        ? `${(meters / 1000).toFixed(2)} / ${raceDistance / 1000} km`
+        : meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.floor(meters)} m`;
     }
   }
 

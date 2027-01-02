@@ -2,7 +2,7 @@ import { makeQuickMatchPassage, QUICK_MATCH_WORD_COUNT } from '../shared/passage
 import assert from 'node:assert/strict';
 import { RoomManager } from '../server/roomManager.js';
 const manager = new RoomManager({ roomCleanupDelayMs: 1 });
-assert.equal(manager._raceTimeLimit({}), 60);
+assert.equal(manager._raceTimeLimit({}), 240);
 assert.equal(manager._raceTimeLimit({ privateCode: 'FRIENDS' }), 360);
 assert.equal(new RoomManager({ raceTimeoutSec: 2 })._raceTimeLimit({}), 2);
 const room = { id: 'test', status: 'COUNTDOWN', racers: [], passage: 'test' };
@@ -14,13 +14,13 @@ const result = new Promise(resolve => {
   };
 });
 manager._startRace(room);
-room.raceStartMs -= 60000;
+room.raceStartMs -= 240000;
 // Keep one unfinished human so the time limit determines the result.
 room.racers.push({ isSimulated: false, ws: null, speed: 0, z: 0, finished: false });
 const finished = await result;
 assert.equal(finished.reason, 'timeout');
-assert.ok(finished.elapsed >= 60 && finished.elapsed < 61);
-console.log('Quick Match 60-second limit and private-room isolation passed.');
+assert.ok(finished.elapsed >= 240 && finished.elapsed < 241);
+console.log('Quick Match 4-minute safety limit and private-room isolation passed.');
 
 for (const selection of [0, 0.25, 0.5, 0.75]) {
   const passage = makeQuickMatchPassage(() => selection);
